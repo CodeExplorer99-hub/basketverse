@@ -1,5 +1,5 @@
 /* generato da tools/build.mjs */
-const CACHE = "basketverse-vmx0y1dwd";
+const CACHE = "basketverse-vmx0z4f4y";
 const ASSETS = [
   "./index.html",
   "./vendor/three.min.js",
@@ -10,9 +10,14 @@ const ASSETS = [
   "./icon/icon-512.png",
   "./models/mani_metahuman.glb?h=c64925dd97",
   "./models/palestra_cotta.glb?h=72d7288228",
+  "./models/cotta_garage.glb?h=9ae479f422",
   "./ui/statscard.jpg?h=347e4b3afb",
   "./ui/minigun-tv.png?h=42a7642d30",
-  "./ui/trunk-tv.png?h=afec283f45"
+  "./ui/trunk-tv.png?h=afec283f45",
+  "./portali/mare.jpg?h=ddd35c1652",
+  "./portali/spazio.jpg?h=d498710693",
+  "./portali/galassia.jpg?h=cd7615ade7",
+  "./portali/palestra.jpg?h=3a1009c789"
 ];
 
 self.addEventListener("install", (e) => {

@@ -9,7 +9,7 @@
 <link rel="apple-touch-icon" href="icon/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
 <script>
-window.__BV_ASSETS={};window.__BV_ASSETS_READY=Promise.all([["mani_metahuman.glb","models/mani_metahuman.glb?h=c64925dd97"],["palestra_cotta.glb","models/palestra_cotta.glb?h=72d7288228"]].map(function(m){
+window.__BV_ASSETS={};window.__BV_ASSETS_READY=Promise.all([["mani_metahuman.glb","models/mani_metahuman.glb?h=c64925dd97"],["palestra_cotta.glb","models/palestra_cotta.glb?h=72d7288228"],["cotta_garage.glb","models/cotta_garage.glb?h=9ae479f422"]].map(function(m){
 return fetch(m[1]).then(function(r){if(!r.ok)throw new Error(m[0]+" "+r.status);return r.arrayBuffer();})
 .then(function(b){window.__BV_ASSETS[m[0]]=new Uint8Array(b);});}));
 </script>
@@ -10050,6 +10050,353 @@ const Remaster = (function () {
     leafTexture, leafMaterial, leafSet, crown, leafMesh, tuftMaterial, wind: uWind,
     sun, withOwner, SURF
   };
+})();
+/* ============================================================
+   LUCE COTTA IN UNREAL — sistema generico per i livelli
+   ------------------------------------------------------------
+   Come la vecchia palestra (21-hub-5a-gym-baked.js), ma per qualsiasi
+   livello: la geometria STATICA del livello (le sole mesh con un materiale
+   dal prefisso stabile del livello, es. "gar…" nel garage) è esportata da
+   tools/esporta-cotta-unreal.cjs, ricostruita nel laboratorio Unreal
+   (BasketVerse_Lab/Script/cotta_*.py) con le STESSE luci del gioco e cotta
+   con Lightmass (ombre morbide, rimbalzi, occlusione negli angoli). Il
+   risultato è assets/da-unreal/modelli/cotta_<livello>.glb: le mesh con le
+   UV della lightmap + gli atlanti di luce già decodificati (JPEG).
+
+   Baked.apply(gruppo, "<livello>") alla fine del build del livello:
+   - le mesh del codice coi materiali cotti spariscono, al loro posto quelle
+     cotte coi MATERIALI ORIGINALI (cloni) più la lightmap;
+   - luci COTTE = le luci del livello che fanno ombra (spot e direzionali):
+     la loro luce diretta diffusa sulle superfici cotte viene tolta e
+     sostituita dalla lightmap; la loro ombra in tempo reale (palla, mani,
+     oggetti che si muovono) scurisce la lightmap (uBakedShadowK = quota
+     della luce diretta nella luce cotta);
+   - TUTTO IL RESTO si somma sopra come prima: luce emisferica, riflessi,
+     lampi speculari, luci dinamiche senza ombra (palla, portale,
+     potenziamenti, effetti);
+   - collisioni, groundAt e fisica non si toccano (sono analitiche).
+   Sicurezze: interruttore spento, glb assente/illeggibile o geometria del
+   codice cambiata (area per materiale diversa da quella esportata) → resta
+   la versione del codice, identica a prima.
+   Memoria: gli atlanti sono texture normali del mondo del livello: GpuLife
+   le libera all'uscita e three le ricarica dall'immagine al rientro.
+   ============================================================ */
+const BAKED_ON = {
+  garage: true
+};
+
+const Baked = (function () {
+  const SRC = {
+    garage: "bvasset:cotta_garage.glb"
+  };
+  const GAIN = {};                       // taratura fine per livello (1 = luminosità di prima)
+  const data = new Map();                // livello -> dati letti dal glb
+  const atlasCache = new Map();          // livello -> texture degli atlanti
+
+  function available(id) {
+    return !!(BAKED_ON[id] && SRC[id] && embeddedModel(SRC[id]));
+  }
+
+  /* lettore glb minimo: il formato lo scrive BasketVerse_Lab/Script/cotta_4_decodifica.py
+     (lo stesso della palestra: POSITION uint16 sull'ingombro, NORMAL int8,
+     TEXCOORD_0 int16 × uvs, TEXCOORD_1 uint16, COLOR_0 uint16) */
+  function parse(uri) {
+    const bin = dataUriBytes(uri);
+    const dv = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
+    const jl = dv.getUint32(12, true);
+    const J = JSON.parse(new TextDecoder().decode(bin.subarray(20, 20 + jl)));
+    const bo = 20 + jl + 8;
+    const raw = (i) => { const v = J.bufferViews[i]; return bin.slice(bo + (v.byteOffset || 0), bo + (v.byteOffset || 0) + v.byteLength).buffer; };
+    const TA = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array };
+    const acc = (i) => { const a = J.accessors[i]; return new TA[a.componentType](raw(a.bufferView)); };
+    const meshes = J.meshes.map((m) => {
+      const pr = m.primitives[0], at = pr.attributes, ex = m.extras;
+      const g = new T.BufferGeometry();
+      const p = acc(at.POSITION), [mn, ext] = ex.box, cnt = p.length / 3;
+      const pos = new Float32Array(cnt * 3);
+      for (let i = 0; i < cnt; i++) for (let k = 0; k < 3; k++) pos[i * 3 + k] = mn[k] + p[i * 3 + k] / 65535 * ext[k];
+      g.setAttribute("position", new T.BufferAttribute(pos, 3));
+      const nq = acc(at.NORMAL), nor = new Float32Array(cnt * 3);
+      for (let i = 0; i < cnt; i++) for (let k = 0; k < 3; k++) nor[i * 3 + k] = Math.max(-1, nq[i * 4 + k] / 127);
+      g.setAttribute("normal", new T.BufferAttribute(nor, 3));
+      const uq = acc(at.TEXCOORD_0), uv = new Float32Array(uq.length), us = ex.uvs / 32767;
+      for (let i = 0; i < uq.length; i++) uv[i] = uq[i] * us;
+      g.setAttribute("uv", new T.BufferAttribute(uv, 2));
+      if (at.TEXCOORD_1 !== undefined) g.setAttribute("uv1", new T.BufferAttribute(acc(at.TEXCOORD_1), 2, true));
+      if (at.COLOR_0 !== undefined) g.setAttribute("color", new T.BufferAttribute(acc(at.COLOR_0), 4, true));
+      g.setIndex(new T.BufferAttribute(acc(pr.indices), 1));
+      g.computeBoundingSphere();
+      return { name: m.name, mat: ex.mat, lm: ex.lm, geo: g };
+    });
+    const images = (J.images || []).map((im) => new Blob([raw(im.bufferView)], { type: im.mimeType }));
+    const X = J.extras || {};
+    return { meshes, images, gain: X.gain || 1, shadowK: X.shadowK === undefined ? 1 : X.shadowK,
+             sig: X.sig || null, mats: new Set(meshes.map((m) => m.mat)) };
+  }
+
+  /* atlanti: texture subito pronte (grigio medio), l'immagine vera arriva
+     appena decodificata (stesso oggetto texture: nessuno shader nuovo).
+     Su LOW l'atlante si dimezza (metà memoria video, la luce è morbida). */
+  function atlasTextures(id, d) {
+    let list = atlasCache.get(id);
+    if (list) return list;
+    list = d.images.map((blob) => {
+      const c = makeCanvas(1, 1), g = c.getContext("2d");
+      g.fillStyle = "#808080"; g.fillRect(0, 0, 1, 1);
+      const tex = new T.Texture(c);
+      tex.colorSpace = T.SRGBColorSpace;
+      tex.flipY = false;
+      tex.channel = 1;
+      tex.generateMipmaps = true;
+      tex.minFilter = T.LinearMipmapLinearFilter;
+      tex.magFilter = T.LinearFilter;
+      tex.needsUpdate = true;
+      const done = (img) => { tex.image = img; tex.needsUpdate = true; };
+      if (typeof createImageBitmap === "function") {
+        const o = { imageOrientation: "none", premultiplyAlpha: "none", colorSpaceConversion: "none" };
+        createImageBitmap(blob, o).then((img) => {
+          if (!LOW || img.width < 512) return done(img);
+          return createImageBitmap(img, Object.assign({ resizeWidth: img.width >> 1, resizeHeight: img.height >> 1, resizeQuality: "high" }, o))
+            .then((half) => { if (img.close) img.close(); done(half); });
+        }).catch(() => {});
+      } else {
+        const img = new Image();
+        img.onload = () => done(img);
+        img.src = URL.createObjectURL(blob);
+      }
+      return tex;
+    });
+    atlasCache.set(id, list);
+    return list;
+  }
+
+  /* Shader: la luce diretta diffusa delle luci COTTE (quelle con ombra:
+     spot e direzionali, che three mette sempre per prime) si toglie e al suo
+     posto c'è la lightmap; la loro ombra in tempo reale la scurisce, pesata
+     sulla luce che ogni lampada porta in quel punto. Le altre luci restano. */
+  const FRAG = [
+    "vec3 bkAmb = irradiance;",
+    "#include <lights_fragment_maps>",
+    "vec3 bkLM = irradiance - bkAmb;",
+    "float bkW = 0.0, bkWS = 0.0;",
+    "#if defined( USE_SHADOWMAP ) && ( NUM_SPOT_LIGHT_SHADOWS > 0 || NUM_DIR_LIGHT_SHADOWS > 0 )",
+    "  IncidentLight bkL;",
+    "  vec3 bkE;",
+    "  float bkS, bkY;",
+    "#endif",
+    "#if defined( USE_SHADOWMAP ) && NUM_SPOT_LIGHT_SHADOWS > 0",
+    "  #pragma unroll_loop_start",
+    "  for ( int i = 0; i < NUM_SPOT_LIGHT_SHADOWS; i ++ ) {",
+    "    getSpotLightInfo( spotLights[ i ], geometryPosition, bkL );",
+    "    bkE = saturate( dot( geometryNormal, bkL.direction ) ) * bkL.color;",
+    "    bkS = ( bkL.visible && receiveShadow ) ? getShadow( spotShadowMap[ i ], spotLightShadows[ i ].shadowMapSize, spotLightShadows[ i ].shadowBias, spotLightShadows[ i ].shadowRadius, vSpotLightCoord[ i ] ) : 1.0;",
+    "    reflectedLight.directDiffuse -= bkE * bkS * BRDF_Lambert( material.diffuseColor );",
+    "    bkY = dot( bkE, vec3( 0.2126, 0.7152, 0.0722 ) );",
+    "    bkW += bkY; bkWS += bkY * bkS;",
+    "  }",
+    "  #pragma unroll_loop_end",
+    "#endif",
+    "#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0",
+    "  #pragma unroll_loop_start",
+    "  for ( int i = 0; i < NUM_DIR_LIGHT_SHADOWS; i ++ ) {",
+    "    getDirectionalLightInfo( directionalLights[ i ], bkL );",
+    "    bkE = saturate( dot( geometryNormal, bkL.direction ) ) * bkL.color;",
+    "    bkS = ( bkL.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ], directionalLightShadows[ i ].shadowMapSize, directionalLightShadows[ i ].shadowBias, directionalLightShadows[ i ].shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0;",
+    "    reflectedLight.directDiffuse -= bkE * bkS * BRDF_Lambert( material.diffuseColor );",
+    "    bkY = dot( bkE, vec3( 0.2126, 0.7152, 0.0722 ) );",
+    "    bkW += bkY; bkWS += bkY * bkS;",
+    "  }",
+    "  #pragma unroll_loop_end",
+    "#endif",
+    "reflectedLight.directDiffuse = max( reflectedLight.directDiffuse, vec3( 0.0 ) );",
+    "irradiance = bkAmb + bkLM * mix( 1.0, bkW > 1e-5 ? bkWS / bkW : 1.0, uBakedShadowK );"
+  ].join("\n");
+
+  function bakeMaterial(src, tex, d, gain, vertexColors) {
+    const m = src.clone();
+    m.lightMap = tex;
+    m.lightMapIntensity = d.gain * gain;
+    if (vertexColors) m.vertexColors = true;
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.uBakedShadowK = { value: d.shadowK };
+      sh.fragmentShader = sh.fragmentShader
+        .replace("void main() {", "uniform float uBakedShadowK;\nvoid main() {")
+        .replace("#include <lights_fragment_maps>", FRAG);
+    };
+    m.customProgramCacheKey = () => "bakedLevel";
+    return m;
+  }
+
+  /* area dei triangoli per materiale (spazio del gruppo): deve essere quella
+     esportata, sennò la geometria del codice è cambiata e il glb è vecchio */
+  const _a = new T.Vector3(), _b = new T.Vector3(), _c = new T.Vector3(), _m = new T.Matrix4();
+  function areaOf(geo, matrix, groups, mats, cooked, out) {
+    const P = geo.attributes.position, I = geo.index ? geo.index.array : null;
+    const n = I ? I.length : P.count;
+    const gs = groups && groups.length ? groups : [{ start: 0, count: n, materialIndex: 0 }];
+    for (const gr of gs) {
+      const mat = Array.isArray(mats) ? mats[gr.materialIndex] : mats;
+      if (!mat || !cooked.has(mat.name)) continue;
+      let s = 0;
+      for (let t = gr.start; t < Math.min(n, gr.start + gr.count); t += 3) {
+        _a.fromBufferAttribute(P, I ? I[t] : t).applyMatrix4(matrix);
+        _b.fromBufferAttribute(P, I ? I[t + 1] : t + 1).applyMatrix4(matrix);
+        _c.fromBufferAttribute(P, I ? I[t + 2] : t + 2).applyMatrix4(matrix);
+        s += _b.sub(_a).cross(_c.sub(_a)).length() / 2;
+      }
+      out[mat.name] = (out[mat.name] || 0) + s;
+    }
+  }
+
+  function apply(G, id) {
+    if (!available(id)) return false;
+    let d = data.get(id);
+    if (!d) {
+      try { d = parse(SRC[id]); } catch (e) { console.error("luce cotta di " + id + " non leggibile", e); BAKED_ON[id] = false; return false; }
+      data.set(id, d);
+    }
+
+    // 1) materiali del codice per nome (presenti sia nel livello sia nel glb)
+    const byName = new Map();
+    G.updateMatrixWorld(true);
+    const meshes = [];
+    G.traverse((o) => {
+      if (!o.isMesh) return;
+      const ms = Array.isArray(o.material) ? o.material : [o.material];
+      let any = false;
+      for (const m of ms) if (m && d.mats.has(m.name)) { any = true; if (!byName.has(m.name)) byName.set(m.name, m); }
+      if (any) meshes.push(o);
+    });
+    const cooked = new Set(byName.keys());
+    if (!cooked.size) return false;
+
+    // 2) la geometria del codice è quella esportata? (area per materiale, ±1%)
+    if (d.sig) {
+      const area = {};
+      for (const o of meshes) {
+        if (o.isInstancedMesh) {
+          for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, _m); _m.premultiply(o.matrixWorld); areaOf(o.geometry, _m, o.geometry.groups, o.material, cooked, area); }
+        } else areaOf(o.geometry, o.matrixWorld, o.geometry.groups, o.material, cooked, area);
+      }
+      for (const k of cooked) {
+        const want = d.sig[k], got = area[k] || 0;
+        if (want === undefined || Math.abs(got - want) > Math.max(0.05, want * 0.01)) {
+          console.warn("luce cotta di " + id + ": il materiale " + k + " non corrisponde più al glb (area " + got.toFixed(2) + " invece di " + want + "): resta la versione del codice");
+          return false;
+        }
+      }
+    }
+
+    // 3) via le mesh del codice cotte (box con più materiali: restano le facce non cotte)
+    const isCooked = (m) => !!(m && cooked.has(m.name));
+    for (const o of meshes) {
+      if (Array.isArray(o.material) && o.geometry.groups.length) {
+        const keep = o.geometry.groups.filter((gr) => !isCooked(o.material[gr.materialIndex]));
+        if (keep.length === o.geometry.groups.length) continue;
+        if (!keep.length) { o.parent.remove(o); continue; }
+        o.geometry = o.geometry.clone();
+        o.geometry.clearGroups();
+        for (const gr of keep) o.geometry.addGroup(gr.start, gr.count, gr.materialIndex);
+      } else if ((Array.isArray(o.material) ? o.material : [o.material]).every(isCooked)) o.parent.remove(o);
+    }
+
+    // 4) le mesh cotte coi materiali del codice + lightmap
+    const tex = atlasTextures(id, d);
+    const gain = GAIN[id] === undefined ? 1 : GAIN[id];
+    const cache = new Map();
+    const baked = new T.Group();
+    baked.name = "cotta_" + id;
+    for (const bm of d.meshes) {
+      const src = byName.get(bm.mat);
+      if (!src || bm.lm < 0 || !bm.geo.attributes.uv1) continue;
+      const key = bm.mat + "|" + bm.lm;
+      let mat = cache.get(key);
+      if (!mat) cache.set(key, (mat = bakeMaterial(src, tex[bm.lm], d, gain, !!bm.geo.attributes.color)));
+      const mesh = new T.Mesh(bm.geo, mat);
+      mesh.name = bm.name;
+      mesh.receiveShadow = true;
+      mesh.castShadow = false;
+      mesh.matrixAutoUpdate = false;
+      baked.add(mesh);
+    }
+    G.add(baked);
+    return true;
+  }
+
+  return { apply, available, GAIN };
+})();
+/* ============================================================
+   FOTO DEI PORTALI — immagini FISSE, decise una volta (dal 2026-11-28)
+   ------------------------------------------------------------
+   Dentro ogni portale (makeRiftPortal, 21-hub-9) si vede la "fotografia"
+   del livello di arrivo. Prima il gioco la scattava a ogni avvio: per il
+   portale del mare costruiva l'intero mondo del mare (balena, polpo,
+   Kraken…), per quello del techno l'intero spazio, solo per disegnarlo una
+   volta in una texture. Secondi di schermo nero sul telefono.
+
+   REGOLA (vale per ogni portale, anche i prossimi): la foto è un asset
+   già pronto in assets/portali/<nome>.jpg, che il portale carica e basta.
+   Nessun mondo si costruisce per fare la foto mentre si gioca.
+   - Le foto si ottengono con lo STESSO metodo di prima (portalPhoto(lato)
+     del livello di arrivo: stesso mondo, stessa inquadratura), ma una sola
+     volta, con `node tools/esporta-portali.mjs` (dopo `npm run build`), che
+     le salva in assets/portali/. Da rilanciare se cambia l'aspetto del
+     livello di arrivo.
+   - Il build le incorpora come data URI nel file del PC e come file a parte
+     (portali/…, in cache) nel build web: tools/build.mjs, PORTAL_PHOTOS.
+   - Portale nuovo: una voce in SRC qui sotto + una in PHOTOS di
+     tools/esporta-portali.mjs + `portalPhoto(lato)` nel livello di arrivo
+     + view: () => PortalPhotos.texture("<nome>") nel suo makeRiftPortal.
+
+     mare      hub → mare               (boatLevel.portalPhoto, 15f)
+     spazio    techno → spazio          (spaceLevel.portalPhoto, 18)
+     galassia  prologo: portale nel cielo (gardenLevel.portalPhoto, 20y)
+     palestra  finale del prologo → palestra (hubLevel.portalPhoto, 21)
+
+   PortalPhotos.texture(nome) → texture (subito pronta: scura finché
+   l'immagine non è decodificata, poi la stessa texture si riempie)
+   ============================================================ */
+const PortalPhotos = (function () {
+  const SRC = {
+    mare: "portali/mare.jpg?h=ddd35c1652",
+    spazio: "portali/spazio.jpg?h=d498710693",
+    galassia: "portali/galassia.jpg?h=cd7615ade7",
+    palestra: "portali/palestra.jpg?h=3a1009c789"
+  };
+  const LOW_SIZE = 512;      // sul telefono la foto si riduce (memoria video), come prima
+  const cache = Object.create(null);
+
+  function shrink(img) {
+    if (!LOW || img.width <= LOW_SIZE) return img;
+    const c = makeCanvas(LOW_SIZE, LOW_SIZE);
+    c.getContext("2d").drawImage(img, 0, 0, LOW_SIZE, LOW_SIZE);
+    return c;
+  }
+
+  function texture(name) {
+    if (cache[name]) return cache[name];
+    const c = makeCanvas(1, 1), g = c.getContext("2d");
+    g.fillStyle = "#0b0f16"; g.fillRect(0, 0, 1, 1);
+    const tex = new T.Texture(c);
+    tex.colorSpace = renderer.capabilities.isWebGL2 ? T.SRGBColorSpace : T.NoColorSpace;
+    tex.wrapS = tex.wrapT = T.ClampToEdgeWrapping;
+    tex.minFilter = T.LinearMipmapLinearFilter;
+    tex.magFilter = T.LinearFilter;
+    tex.anisotropy = GpuBake.MAX_ANISO;
+    tex.needsUpdate = true;
+    cache[name] = tex;
+    const src = SRC[name];
+    if (!src) console.error("Foto del portale sconosciuta:", name);
+    else if (src.charAt(0) !== "_") {          // segnaposto non sostituito (sorgenti senza build): resta scura
+      const img = new Image();
+      img.onload = () => { tex.image = shrink(img); tex.needsUpdate = true; };
+      img.onerror = () => console.error("Foto del portale non caricata:", name);
+      img.src = src;
+    }
+    return tex;
+  }
+
+  return { texture, NAMES: Object.keys(SRC) };
 })();
 /* ============================================================
    FUOCO REALISTICO — fiamma volumetrica, braci, fumo
@@ -40948,18 +41295,16 @@ const boatLevel = (function () {
   }
 
   /* =========================================================
-     VEDUTA PER IL PORTALE DELL'HUB (21-hub-9-rift-wall)
+     FOTOGRAFIA PER IL PORTALE DELL'HUB (21-hub-9-rift-wall)
      ---------------------------------------------------------
      Dentro il portale del mare non c'è un disegno: c'è una FOTOGRAFIA del
      livello vero (cielo, mare, balena col canestro e il granchio, la prua
-     della barca), scattata dal punto in cui sta il giocatore. Si scatta una
-     volta sola: il mondo si costruisce in anticipo, si disegna in una
-     texture e si libera subito dalla GPU (torna su da solo quando ci entri).
-     La texture non appartiene a nessun livello: resta finché dura il gioco e
-     si rifà solo se il contesto grafico si perde.
+     della barca), scattata dal punto in cui sta il giocatore: il mondo si
+     costruisce, si disegna in una texture e si libera subito dalla GPU.
+     SOLO per tools/esporta-portali.mjs: nel gioco il portale usa la foto
+     fissa assets/portali/mare.jpg (PortalPhotos, 05h3), mai questa.
 
-     boatLevel.portalView(lato)     → texture quadrata (la crea e la scatta)
-     boatLevel.refreshPortalView()  → la rifà se era rimasta indietro
+     boatLevel.portalPhoto(lato)  → texture quadrata (la crea e la scatta)
      ========================================================= */
   const VIEW = {
     eye: [0, 1.70, 0],            // occhi del giocatore sulla barca
@@ -40967,12 +41312,9 @@ const boatLevel = (function () {
     fov: 58,                      // balena intera dentro il cerchio, con un filo di margine
     whale: [0.9, -9.0]            // balena di profilo, a metà del suo percorso (x, z three)
   };
-  let viewRT = null, viewStale = false;
+  let viewRT = null;
 
   function shootPortalView() {
-    // contesto ripreso mentre si gioca nel mare: si rifà al ritorno nell'hub
-    if (level.current === boatLevel) { viewStale = true; return; }
-    viewStale = false;
 
     // il mondo si costruisce (o si riprende) A NOME DEL MARE: le sue texture
     // generate devono restare sue, non di chi sta chiedendo la veduta (GpuLife)
@@ -41040,7 +41382,7 @@ const boatLevel = (function () {
     }
   }
 
-  function portalView(size) {
+  function portalPhoto(size) {
     if (!viewRT) {
       viewRT = new T.WebGLRenderTarget(size, size, {
         depthBuffer: false, stencilBuffer: false, generateMipmaps: true,
@@ -41050,17 +41392,13 @@ const boatLevel = (function () {
       tx.colorSpace = renderer.capabilities.isWebGL2 ? T.SRGBColorSpace : T.NoColorSpace;
       tx.wrapS = tx.wrapT = T.ClampToEdgeWrapping;
       tx.anisotropy = GpuBake.MAX_ANISO;
-      try { shootPortalView(); } catch (e) { console.error("Veduta del mare:", e); }
-      GpuLife.track(viewRT, shootPortalView, null);
+      shootPortalView();
     }
     return viewRT.texture;
   }
-  function refreshPortalView() {
-    if (viewRT && viewStale) shootPortalView();
-  }
 
   return { id: "whale", enter, exit, update, onShot, onBasket, groundAt, onWater, collideBall, onComplete,
-    portalView, refreshPortalView,
+    portalPhoto,                     // solo per tools/esporta-portali.mjs (foto fissa del portale dell'hub)
     // a schermo coperto (enterLevel): texture di Kraken, cannone e mine sulla GPU
     // subito, non all'emersione (gli shader li ha già compilati ShaderWarm, 04c)
     prewarm: () => ShaderWarm.textures([giantOcto, cannonRig, krakenUI && krakenUI.grp,
@@ -47492,6 +47830,7 @@ const garageLevel = (function () {
     // --- pavimento (cemento grezzo) ---
     const floorGeo = tl(new T.PlaneGeometry(G_W, G_D), G_W, G_D);
     const floorMat = Remaster.material("garageFloor", { envMapIntensity: 0.45 });
+    floorMat.name = "garFloor";              // nome stabile: chiave della luce cotta (05h3)
     const floor = new T.Mesh(floorGeo, floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(0, 0, -G_D / 2);
@@ -47501,6 +47840,7 @@ const garageLevel = (function () {
     // --- soffitto ---
     const ceilGeo = tl(new T.PlaneGeometry(G_W, G_D), G_W, G_D);
     const ceilMat = Remaster.material("garageWall", { color: 0x8a8e94, envMapIntensity: 0.3 });
+    ceilMat.name = "garCeil";
     const ceil = new T.Mesh(ceilGeo, ceilMat);
     ceil.rotation.x = Math.PI / 2;
     ceil.position.set(0, G_H, -G_D / 2);
@@ -47508,6 +47848,7 @@ const garageLevel = (function () {
 
     // --- pareti ---
     const wallMat = Remaster.material("garageWall", { envMapIntensity: 0.4 });
+    wallMat.name = "garWall";
 
     // muro di fondo (z = -G_D)
     const backWall = new T.Mesh(tl(new T.PlaneGeometry(G_W, G_H), G_W, G_H), wallMat);
@@ -47630,6 +47971,10 @@ const garageLevel = (function () {
     ]);
     msgLabel.group.position.set(0, 2.7, -6.5);
     msgLabel.group.visible = false;   // nascosta finché non scatta il timer
+
+    // REMASTER Unreal: pavimento, pareti e soffitto con la luce cotta in
+    // Lightmass (05h3, cotta_garage.glb); se manca resta la stanza di prima
+    Baked.apply(world, "garage");
   }
 
   /* =========================================================
@@ -51117,30 +51462,26 @@ const spaceLevel = (function () {
      - launchScale : 0.6  → la palla parte al 60% della velocità piena.
      ========================================================= */
   /* =========================================================
-     VEDUTA PER IL PORTALE DEL TECHNO (20x, makeRiftPortal di 21-hub-9)
+     FOTOGRAFIA PER IL PORTALE DEL TECHNO (20x, makeRiftPortal di 21-hub-9)
      ---------------------------------------------------------
      Come il mare nel portale della palestra (15f): dentro lo specchio del
      portale c'è una FOTOGRAFIA dello spazio vero (pianeta-canestro col
      canestro conficcato, UFO col cartellone, stelle, nebulose, pianetino
-     rosso), scattata dal punto del giocatore. Il mondo si costruisce in
-     anticipo a nome dello spazio, si disegna in una texture e si libera
-     subito dalla GPU (torna su da solo quando ci entri). La texture resta
-     finché dura il gioco e si rifà solo se il contesto grafico si perde.
+     rosso), scattata dal punto del giocatore: il mondo si costruisce a nome
+     dello spazio, si disegna in una texture e si libera subito dalla GPU.
+     SOLO per tools/esporta-portali.mjs: nel gioco il portale usa la foto
+     fissa assets/portali/spazio.jpg (PortalPhotos, 05h3), mai questa.
 
-     spaceLevel.portalView(lato)     → texture quadrata (la crea e la scatta)
-     spaceLevel.refreshPortalView()  → la rifà se era rimasta indietro
+     spaceLevel.portalPhoto(lato)  → texture quadrata (la crea e la scatta)
      ========================================================= */
   const VIEW = {
     eye: [0, 1.70, 0],            // occhi del giocatore sull'asteroide
     look: [0, 4.2, -10],          // un po' sopra il ferro: pianeta in basso, UFO e cielo sopra
     fov: 70
   };
-  let viewRT = null, viewStale = false;
+  let viewRT = null;
 
   function shootPortalView() {
-    // contesto ripreso mentre si gioca nello spazio: si rifà quando serve di nuovo
-    if (level.current === mod) { viewStale = true; return; }
-    viewStale = false;
 
     // il mondo si costruisce (o si riprende) A NOME DELLO SPAZIO: le sue texture
     // generate devono restare sue, non di chi sta chiedendo la veduta (GpuLife)
@@ -51206,7 +51547,7 @@ const spaceLevel = (function () {
     }
   }
 
-  function portalView(size) {
+  function portalPhoto(size) {
     if (!viewRT) {
       viewRT = new T.WebGLRenderTarget(size, size, {
         depthBuffer: false, stencilBuffer: false, generateMipmaps: true,
@@ -51216,13 +51557,9 @@ const spaceLevel = (function () {
       tx.colorSpace = renderer.capabilities.isWebGL2 ? T.SRGBColorSpace : T.NoColorSpace;
       tx.wrapS = tx.wrapT = T.ClampToEdgeWrapping;
       tx.anisotropy = GpuBake.MAX_ANISO;
-      try { shootPortalView(); } catch (e) { console.error("Veduta dello spazio:", e); }
-      GpuLife.track(viewRT, shootPortalView, null);
+      shootPortalView();
     }
     return viewRT.texture;
-  }
-  function refreshPortalView() {
-    if (viewRT && viewStale) shootPortalView();
   }
 
   // al 5° canestro il sistema livelli chiama onComplete(): true = gestiamo qui il
@@ -51237,7 +51574,7 @@ const spaceLevel = (function () {
                 onComplete,                      // 5° canestro → cutscene finale
                 collideBall,                     // palla contro alieni (danno allo sciame)
                 startSpaceFinale,                // DEV: avvio manuale della cutscene
-                portalView, refreshPortalView,   // fotografia per il portale del techno (20x)
+                portalPhoto,                     // solo per tools/esporta-portali.mjs (foto fissa del portale del techno)
                 // un tiro recuperato sta tornando al contatore: il game over aspetta
                 shotsPending: () => loot.state === "spit" || (loot.state === "magnet" && loot.refund),
                 // potenziamenti volanti (10b): niente dalla cutscene in poi (boss aliena)
@@ -57707,7 +58044,7 @@ const medievalLevel = (function () {
    (makeRiftOpening, 21-hub-9c) apre lo STESSO portale (makeRiftPortal,
    21-hub-9) sospeso sopra il bordo del palco, dietro il canestro piccolo
    che viene risucchiato. Nello specchio del portale si vede lo SPAZIO
-   (fotografia: spaceLevel.portalView, 18); tirandoci dentro la palla si va
+   (foto fissa assets/portali/spazio.jpg, PortalPhotos 05h3); tirandoci dentro la palla si va
    nello spazio. Hook DEV da console: devTechnoRift().
    ============================================================ */
 const technoLevel = (function () {
@@ -59962,8 +60299,7 @@ const technoLevel = (function () {
   function buildRift() {
     rift = makeRiftPortal({
       dim: { H: ROOM.h, HX: 0, HZ: 0, CH: 0, RIFT: RIFT_AT }, id: "space",
-      view: (size) => spaceLevel.portalView(size),
-      refreshView: () => spaceLevel.refreshPortalView()
+      view: () => PortalPhotos.texture("spazio")    // foto fissa (05h3), niente mondo dello spazio costruito qui
     });
     opening = makeRiftOpening(rift, { riseFirst: true });   // il canestro prima sale, poi si tuffa nel portale
     rift.build(world, () => true);
@@ -60159,7 +60495,8 @@ const technoLevel = (function () {
    palla non ci entra. Il canestro NON viene risucchiato (opts.keepHoop).
    Aperto il portale parte il FINALE (20y2-garden-finale.js): alieni in massa,
    fulmini viola, il fulmine grande sugli alberi e le case, il fulmine che
-   prende la palla e il giocatore risucchiato nel portale → palestra.
+   prende la palla (che resta in mano e PARLA, due fumetti), poi un piccolo
+   portale con dentro la palestra davanti al giocatore, che ci entra → palestra.
 
    Livello di INTERMEZZO: tiri infiniti, niente potenziamenti volanti.
 
@@ -61213,8 +61550,7 @@ const gardenLevel = (function () {
     rift = makeRiftPortal({
       dim: { H: 40, HX: 0, HZ: 0, CH: 0, RIFT: RIFT_AT }, id: "hub",
       colors: PORTAL_COLORS,
-      view: (size) => galaxyView(size),
-      refreshView: () => {}                // la galassia è cotta: la rifà GpuLife se serve
+      view: () => PortalPhotos.texture("galassia")   // foto fissa (05h3): la galassia non si cuoce più all'avvio
     });
     // la cutscene guarda (e fa scintille) nel portale vero, quello ingrandito
     const big = {
@@ -61229,9 +61565,9 @@ const gardenLevel = (function () {
     sky.scale.setScalar(SKY_K);
     world.add(sky);
     rift.build(sky, () => true);
-    // il finale: alieni, fulmini, la palla presa dal fulmine e il risucchio (20y2)
+    // il finale: alieni, fulmini, la palla presa dal fulmine che parla e il piccolo portale (20y2)
     finale = makeGardenFinale({
-      world, mod,
+      world, mod, colors: PORTAL_COLORS,
       portal: { x: 0, y: SKY_RIFT.y, z: -SKY_RIFT.z, R: SKY_RIFT.R },
       envTex: () => envTex,
       glowMap: PL.sunGlow.material.map,
@@ -61272,7 +61608,7 @@ const gardenLevel = (function () {
     return out.set(p.x + nx, p.y + dy, p.z + nz);
   }
   function cameraOverride() {
-    if (finale && finale.cameraOverride()) return true;   // palla catturata e risucchio
+    if (finale && finale.cameraOverride()) return true;   // palla folgorata, dialogo e piccolo portale
     const w = opening ? opening.camWeight() : 0;
     if (w <= 0) return false;
     const sh = game.shake;
@@ -61425,6 +61761,7 @@ const gardenLevel = (function () {
      REGISTRAZIONE
      ========================================================= */
   const mod = { id: "garden", enter, exit, update, groundAt, collideBall, handleBasket,
+                portalPhoto: galaxyView,               // solo per tools/esporta-portali.mjs (foto fissa del portale)
                 tapScreen, cameraOverride,
                 get camView() { return playerSpot.on ? null : CAM_VIEW; },
                 walkRail: FloorMove.rail(PAD.x0 + 0.5, PAD.x1 - 0.5),   // movimento standard (09c): sul patio
@@ -61462,18 +61799,22 @@ function startGardenIntro() {
      F 6     un fulmine GRANDE cade sugli alberi e sulle case dei vicini
              davanti al giocatore: lampo, scossone, scintille, fumo e
              braci dove ha colpito;
-     F 10.5  un fulmine più piccolo prende la PALLA del giocatore ovunque
-             sia (in mano, in volo, a terra): la palla si ferma a mezz'aria
-             avvolta nell'AURA DIMENSIONALE dell'oggetto tronco
-             (Substitution.forceAura, 13b) ma molto più grande, sale, vola
-             davanti agli occhi del giocatore e lo TRASCINA in aria: la
-             visuale si alza, accelera verso il portale girando su se
-             stessa e viene inghiottita; dentro, il teletrasporto porta
-             nella PALESTRA (hub, exitLevel).
+     F 10.5  un fulmine più piccolo prende la PALLA del giocatore (se era
+             in volo o a terra torna in mano): resta FRA LE MANI, folgorata
+             ed eterea, avvolta nell'AURA DIMENSIONALE dell'oggetto tronco
+             (Substitution.forceAura, 13b);
+     +1 s    PRIMO PIANO delle mani che guardano la palla, e la palla PARLA
+             con due fumetti in inglese (LINES, si saltano col tocco);
+     poi     la visuale torna su e davanti al giocatore si apre un PICCOLO
+             PORTALE (lo stesso del varco, makeRiftPortal, in piccolo) con
+             dentro la fotografia della PALESTRA (foto fissa assets/portali/palestra.jpg, PortalPhotos 05h3); il
+             giocatore ci cammina dentro con la palla in mano e arriva in
+             palestra (hub, exitLevel).
    Dal fulmine sulla palla in poi i tocchi sono consumati (niente tiri) e
    la camera la guida il finale (cameraOverride).
 
-   ctx (dal livello): world, portal {x, y, z, R} (three), envTex(),
+   ctx (dal livello): world, portal {x, y, z, R} (three), colors {a, b}
+   (colori del portale del prologo), envTex(),
    glowMap, setFlash(f) (lampi sulle luci del giardino), basePos(out) e
    normalLook(out) (camera normale del giocatore), mod (il livello).
    Coordinate: tutto in coordinate THREE (z negativo = lontano).
@@ -61485,8 +61826,17 @@ function makeGardenFinale(ctx) {
   const N_NEAR = LOW ? 2 : 4;           // alieni veri, più vicini
   const T_BIG = 6.0;                    // fulmine grande sugli alberi e sulle case
   const T_BALL = 10.5;                  // fulmine sulla palla
-  const AURA_K = 2.6;                   // aura del tronco, ingrandita
-  const LIFT = 1.4, TO_FACE = 1.2, RISE = 4.2;   // fasi della palla catturata (s)
+  const AURA_K = 2.6;                   // aura del tronco, ingrandita: subito dopo il fulmine
+  const AURA_HELD = 1.6;                // ...poi si posa attorno alla palla in mano
+  const ZAP = 1.0;                      // s folgorata in mano prima del primo piano
+  const ZOOM_IN = 0.9, ZOOM_OUT = 0.9;  // primo piano sulle mani / ritorno alla visuale
+  const LINES = [                       // la palla parla (due fumetti, si saltano col tocco)
+    "HEY YOU! THERE'S NO TIME TO EXPLAIN... THEY HAVE ARRIVED ON YOUR PLANET...",
+    "ALRIGHT KID, I'LL OPEN A PORTAL TO ESCAPE. YOUR PLANET IS ABOUT TO BE DESTROYED. MOVE!"
+  ];
+  const LINE_DUR = [5.2, 5.8];          // s di ogni fumetto
+  const OPEN = 1.3, HOLD = 0.5, WALK = 1.7;      // piccolo portale: apertura, attesa, ci si entra
+  const MINI = { z: 2.8, y: 1.5, R: 1.35 };      // piccolo portale: davanti al giocatore (m, fisiche)
   const PC = new T.Vector3(ctx.portal.x, ctx.portal.y, ctx.portal.z);   // centro del portale
   const PR = ctx.portal.R;
   const VIOLET = new T.Color(0.62, 0.28, 1.0);
@@ -61495,7 +61845,7 @@ function makeGardenFinale(ctx) {
   const clamp01 = (v) => Math.max(0, Math.min(1, v));
   const smooth = (k) => k * k * (3 - 2 * k);
   const _a = new T.Vector3(), _b = new T.Vector3(), _c = new T.Vector3(), _d = new T.Vector3(),
-        _u = new T.Vector3(), _v = new T.Vector3(), _w = new T.Vector3();
+        _u = new T.Vector3(), _v = new T.Vector3();
 
   let built = false, on = false, F = 0, flash = 0, nextFar = 0, bigDone = false, ballDone = false;
   const pending = [];                   // suoni in ritardo (tuono dopo il lampo): [quando, fn]
@@ -61905,15 +62255,24 @@ function makeGardenFinale(ctx) {
   }
 
   /* =========================================================
-     LA PALLA CATTURATA E IL RISUCCHIO
+     LA PALLA PRESA DAL FULMINE, IL DIALOGO E IL PICCOLO PORTALE
+     cap.phase: 0 = folgorata in mano, 1 = primo piano e dialogo,
+     2 = la visuale torna su e si apre il piccolo portale, 3 = ci si entra.
      ========================================================= */
-  const cap = { on: false, t: 0, p0: new T.Vector3(), p1: new T.Vector3(), lift: new T.Vector3(),
-                cam0: new T.Vector3(), camPos: new T.Vector3(), look: new T.Vector3(), lookN: new T.Vector3(),
-                roll: 0, fov: 0, gone: false, hands: true };
-  const ballP = new T.Vector3();
+  const cap = { on: false, t: 0, phase: 0, pt: 0, line: -1, lt: 0, gone: false, moved: false, sounds: 0,
+                camPos: new T.Vector3(), look: new T.Vector3(), look0: new T.Vector3(), fov: 0,
+                spot0: { x: 0, y: 0, z: 0, yaw: 0 } };
+  const ballP = new T.Vector3(), _e = new T.Vector3(), _cl = new T.Vector3(), _lb = new T.Vector3(),
+        _f3 = new T.Vector3(), _pc = new T.Vector3(), _pl = new T.Vector3();
   function ballWorld(out) { return out.set(ball.x, ball.y, -ball.z); }
 
   function ballStrike() {
+    // fuori dalle mani (in volo, a terra): il fulmine la prende e la rimette in mano
+    if (ball.state !== "ready") {
+      spawnSparks(ball.x, ball.y, ball.z, 18, false);
+      resetBall();
+      ballMesh.position.set(ball.x, ball.y, -ball.z);
+    }
     ballWorld(_b);
     _a.set(_b.x + rr(-6, 6), _b.y + 34, _b.z - 30);
     strike(ballBolt, _a, _b, { w: 0.32, dur: 0.95, power: 0.65, hit: 1.3, amp: 0.08,
@@ -61923,81 +62282,236 @@ function makeGardenFinale(ctx) {
     AudioFX.playArcSnap(1);
     game.shake = Math.max(game.shake, 0.7);
     Haptics.pulse(120);
-    // la palla si ferma dov'è: da qui la muove il finale
-    cap.on = true; cap.t = 0; cap.gone = false;
-    ballWorld(cap.p0);
-    ball.state = "captured";
-    ball.vx = ball.vy = ball.vz = 0;
-    ball.wx = 7; ball.wy = 15; ball.wz = -5;
-    game.resetTimer = 999;
+    // da qui niente tiri: la palla resta in mano, folgorata ed eterea
+    cap.on = true; cap.t = 0; cap.phase = 0; cap.pt = 0; cap.line = -1; cap.gone = false; cap.sounds = 0;
     if (drag) drag.active = false;
+    game.camBaseYaw = 0; game.camBasePitch = 0;       // lo sguardo torna dritto sulla palla
     Substitution.forceAura(AURA_K);
-    ctx.basePos(cap.cam0);
+    camera.getWorldDirection(_a);
+    cap.look0.copy(camera.position).addScaledVector(_a, 10);
+  }
+
+  /* ---------- i fumetti della palla (stile buildTauntBubble, 16-level-shop) ---------- */
+  const BUB_W = 900, BUB_H = 420;
+  let bubble = null;
+  // la frase su una, due o tre righe, il più possibile bilanciate
+  function splitLines(g, text, usable) {
+    if (g.measureText(text).width <= usable) return [text];
+    const w = text.split(" ");
+    const wid = (a) => g.measureText(a).width;
+    let two = [text], twoW = 1e9;
+    for (let i = 1; i < w.length; i++) {
+      const a = w.slice(0, i).join(" "), b = w.slice(i).join(" ");
+      const m = Math.max(wid(a), wid(b));
+      if (m < twoW) { twoW = m; two = [a, b]; }
+    }
+    if (twoW <= usable) return two;
+    let three = two, threeW = 1e9;
+    for (let i = 1; i < w.length - 1; i++) {
+      for (let j = i + 1; j < w.length; j++) {
+        const a = w.slice(0, i).join(" "), b = w.slice(i, j).join(" "), c = w.slice(j).join(" ");
+        const m = Math.max(wid(a), wid(b), wid(c));
+        if (m < threeW) { threeW = m; three = [a, b, c]; }
+      }
+    }
+    return three;
+  }
+  function buildBubble() {
+    const c = makeCanvas(BUB_W, BUB_H);
+    const tex = canvasTexture(c, true);
+    const mesh = new T.Mesh(new T.PlaneGeometry(1, BUB_H / BUB_W), new T.MeshBasicMaterial({
+      map: tex, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false, side: T.DoubleSide
+    }));
+    mesh.renderOrder = 20;
+    mesh.visible = false;
+    mesh.frustumCulled = false;
+    ctx.world.add(mesh);
+    bubble = { mesh, tex, c };
+    // clic sul fumetto: battuta dopo (dopo l'ultima si apre il portale)
+    SpeechSkip.register(mesh, () => { if (cap.line >= 0) nextLine(); });
+  }
+  function drawBubble(text) {
+    const g = bubble.c.getContext("2d");
+    g.clearRect(0, 0, BUB_W, BUB_H);
+    const bx = 24, by = 20, bw = BUB_W - 48, bh = BUB_H - 100, r = 50;
+    g.beginPath();
+    g.moveTo(bx + r, by);
+    g.arcTo(bx + bw, by,      bx + bw, by + bh, r);
+    g.arcTo(bx + bw, by + bh, bx,      by + bh, r);
+    g.arcTo(bx,      by + bh, bx,      by,      r);
+    g.arcTo(bx,      by,      bx + bw, by,      r);
+    g.closePath();
+    // coda verso la palla (in basso, al centro: la palla sta sotto il fumetto)
+    g.moveTo(BUB_W * 0.44, by + bh - 2);
+    g.lineTo(BUB_W * 0.50, BUB_H - 14);
+    g.lineTo(BUB_W * 0.58, by + bh - 2);
+    g.closePath();
+    g.fillStyle = "#ffffff"; g.fill();
+    g.lineJoin = "round"; g.lineWidth = 10; g.strokeStyle = "#111111"; g.stroke();
+    // testo nero grassetto, righe della STESSA misura, ridotte finché stanno dentro
+    g.fillStyle = "#151515"; g.textAlign = "center"; g.textBaseline = "middle";
+    const usable = bw - 70;
+    let fs = 64, lines;
+    for (;;) {
+      g.font = "700 " + fs + "px Arial, sans-serif";
+      lines = splitLines(g, text, usable);
+      const fitsH = lines.length * fs * 1.18 <= bh - 30;
+      if (fs <= 22 || (fitsH && Math.max(...lines.map((l) => g.measureText(l).width)) <= usable)) break;
+      fs -= 2;
+    }
+    const cx = bx + bw / 2, step = fs * 1.18, y0 = by + bh / 2 - step * (lines.length - 1) / 2;
+    lines.forEach((l, i) => g.fillText(l, cx, y0 + step * i));
+    bubble.tex.needsUpdate = true;
+  }
+  function startLine(i) {
+    cap.line = i; cap.lt = 0;
+    drawBubble(LINES[i]);
+    bubble.mesh.visible = true;
+    AudioFX.playArcSnap(0.35);                        // la palla "sfrigola" quando parla
+    Haptics.pulse(80);
+  }
+  function nextLine() {
+    if (cap.line + 1 < LINES.length) { startLine(cap.line + 1); return; }
+    cap.line = -1;
+    bubble.mesh.visible = false;
+    cap.phase = 2; cap.pt = 0; cap.sounds = 0;
+    placeMini();
+  }
+  // fumetto sopra la palla, sempre rivolto alla camera e a misura di schermo
+  function layBubble() {
+    if (cap.line < 0) return;
+    const m = bubble.mesh, d = 0.6;
+    const visH = 2 * d * Math.tan(camera.fov * Math.PI / 360), visW = visH * camera.aspect;
+    const pop = Math.min(1, cap.lt / 0.2), dur = LINE_DUR[cap.line];
+    const fade = clamp01((dur - cap.lt) / 0.2);
+    const grow = pop < 1 ? 0.6 + 0.4 * (1 - Math.pow(1 - pop, 3)) + 0.08 * Math.sin(Math.PI * pop) : 1;
+    const wdt = Math.min(visW * 0.9, visH * 1.25) * grow;
+    const hgt = wdt * BUB_H / BUB_W;
+    camera.getWorldDirection(_f3);
+    _a.set(0, 1, 0).applyQuaternion(camera.quaternion);
+    m.position.copy(camera.position).addScaledVector(_f3, d).addScaledVector(_a, visH / 2 - hgt / 2 - visH * 0.06);
+    m.quaternion.copy(camera.quaternion);
+    m.scale.setScalar(wdt);
+    m.material.opacity = Math.min(pop * 1.5, fade);
+  }
+
+  /* ---------- il piccolo portale verso la palestra ---------- */
+  let mini = null, miniG = null;
+  function buildMini() {
+    mini = makeRiftPortal({
+      dim: { H: 40, HX: 0, HZ: 0, CH: 0, RIFT: { x: 0, z: MINI.z, y: MINI.y, R: MINI.R } }, id: "hub",
+      colors: ctx.colors,
+      view: () => PortalPhotos.texture("palestra")   // foto fissa della palestra (05h3)
+    });
+    miniG = new T.Group();
+    miniG.visible = false;
+    ctx.world.add(miniG);
+    mini.build(miniG, () => true);
+  }
+  // davanti al giocatore, ovunque sia sul patio, rivolto verso di lui
+  function placeMini() {
+    miniG.position.set(playerSpot.x, playerSpot.y, -playerSpot.z);
+    miniG.rotation.set(0, playerSpot.yaw, 0);
+    miniG.visible = true;
+    mini.setTear(0, 0, 0, 0, 0);
+    mini.setReveal(0, 0);
+    miniG.updateMatrixWorld(true);
+    mini.seaCenter(_pc);
+    miniG.localToWorld(_pc);
+    // dove guarda il giocatore: dritto attraverso il portale
+    _pl.set(-Math.sin(playerSpot.yaw), 0, -Math.cos(playerSpot.yaw)).multiplyScalar(6).add(_pc);
   }
 
   // posa della camera e della palla per il frame (chiamata dall'update)
   function updateCapture(dt, t) {
     cap.t += dt;
     const c = cap.t;
-    ball.state = "captured";                    // anche durante il teletrasporto: la fisica non la tocca
-    ball.vx = ball.vy = ball.vz = 0;
-    const R1 = LIFT, R2 = LIFT + TO_FACE;
-    if (c < R2) {
-      // la visuale resta dov'era il giocatore (con lo scossone)
-      ctx.basePos(cap.camPos);
-      cap.roll = 0;
+    // l'aura esplode grande col fulmine, poi si posa attorno alla palla in mano
+    Substitution.forceAura(AURA_HELD + (AURA_K - AURA_HELD) * Math.exp(-c * 2.0));
+    if (cap.phase === 3) walkStep(dt);
+    ctx.basePos(_e);
+    ballWorld(ballP);
+    // primo piano: un po' più avanti e più in alto degli occhi, sguardo sulla palla
+    _cl.copy(_e).sub(ballP).multiplyScalar(0.55).add(ballP);
+    _cl.y += 0.12;
+    _lb.copy(ballP); _lb.y += 0.05;
+
+    if (cap.phase === 0) {
+      // folgorata in mano; dopo ZAP s il primo piano sulle mani
+      cap.camPos.copy(_e);
+      cap.look.lerpVectors(cap.look0, ballP, 0.25 * smooth(clamp01(c / ZAP)));
       cap.fov = 0;
-    }
-    if (c < R1) {
-      // 1. la palla si solleva a mezz'aria, avvolta nell'aura, e trema
-      const e = 1 - Math.pow(1 - c / R1, 2);
-      ballP.copy(cap.p0);
-      ballP.y += 0.9 * e;
-      ballP.x += (Math.random() - 0.5) * 0.04;
-      ballP.y += (Math.random() - 0.5) * 0.04;
-      ballP.z += (Math.random() - 0.5) * 0.04;
-      cap.lift.copy(ballP);
-      ctx.normalLook(cap.lookN);
-      cap.look.lerpVectors(cap.lookN, ballP, smooth(clamp01(c / 0.5)));
-    } else if (c < R2) {
-      // 2. vola davanti agli occhi del giocatore, che si gira verso il portale
-      const u = smooth((c - R1) / TO_FACE);
-      _a.subVectors(PC, cap.camPos).normalize();
-      cap.p1.copy(cap.camPos).addScaledVector(_a, 1.15);
-      cap.p1.y -= 0.18;
-      ballP.lerpVectors(cap.lift, cap.p1, u);
-      ballP.y += Math.sin(Math.PI * u) * 0.5;
-      cap.look.lerpVectors(ballP, PC, u);
-      if (c - dt < R1) { AudioFX.playSurge(); game.fovKick = Math.max(game.fovKick, 1); }
-    } else {
-      // 3. il giocatore è trascinato in aria e inghiottito dal portale
-      if (cap.hands) { cap.hands = false; if (ballHandsGroup) ballHandsGroup.visible = false; }
-      const u = clamp01((c - R2) / RISE);
-      const e = Math.pow(u, 2.2);
-      const k = 1 - e, k2 = k * k, e2 = e * e;
-      // curva: prima su, poi dritta nel portale
-      _a.copy(cap.cam0).add(_w.set(0, 11, -5));
-      _b.copy(PC).add(_w.set(0, -4, 42));
-      _c.copy(PC).add(_w.set(0, 0, -6));
-      cap.camPos.copy(cap.cam0).multiplyScalar(k2 * k)
-        .addScaledVector(_a, 3 * k2 * e).addScaledVector(_b, 3 * k * e2).addScaledVector(_c, e2 * e);
-      cap.camPos.x += (Math.random() - 0.5) * 0.05 * (1 + 3 * e);
-      cap.camPos.y += (Math.random() - 0.5) * 0.05 * (1 + 3 * e);
-      cap.look.copy(PC).add(_w.set(0, 0, -30));
-      cap.roll = 2.6 * e * e;
-      cap.fov = 26 * e;
-      _a.subVectors(cap.look, cap.camPos).normalize();
-      ballP.copy(cap.camPos).addScaledVector(_a, 1.15);
-      ballP.y -= 0.18 * (1 - e);
-      game.shake = Math.max(game.shake, 0.25 + 0.5 * e);
-      if (!cap.gone && u >= 0.8) {
-        cap.gone = true;
-        Haptics.pulse(200);
-        runTransition(exitLevel, "");          // dentro il portale: si arriva in palestra
+      if (c >= ZAP) { cap.phase = 1; cap.pt = 0; }
+    } else if (cap.phase === 1) {
+      cap.pt += dt;
+      const u = smooth(clamp01(cap.pt / ZOOM_IN));
+      _a.lerpVectors(cap.look0, ballP, 0.25);
+      cap.camPos.lerpVectors(_e, _cl, u);
+      cap.look.lerpVectors(_a, _lb, u);
+      cap.fov = -7 * u;
+      if (cap.line < 0 && cap.pt >= ZOOM_IN * 0.75) startLine(0);
+      if (cap.line >= 0) {
+        cap.lt += dt;
+        // la palla parla: piccoli sobbalzi (e le mani con lei)
+        const talk = Math.max(0, Math.sin(cap.lt * 19)) * clamp01(1 - cap.lt / (LINE_DUR[cap.line] * 0.8));
+        ballP.y += 0.012 * talk;
+        if (cap.lt >= LINE_DUR[cap.line]) nextLine();
       }
+    } else if (cap.phase === 2) {
+      // la visuale torna su, verso il portale che si apre davanti al giocatore
+      cap.pt += dt;
+      const p = cap.pt;
+      const u = smooth(clamp01(p / ZOOM_OUT));
+      cap.camPos.lerpVectors(_cl, _e, u);
+      cap.look.lerpVectors(_lb, _pl, u);
+      cap.fov = -7 * (1 - u);
+      const a = clamp01((p - 0.15) / 0.4);            // fessura di luce → cerchio
+      const k = clamp01((p - 0.5) / OPEN);            // il portale cresce e si apre
+      if (a > 0 && cap.sounds === 0) {
+        cap.sounds = 1;
+        AudioFX.playSurge(); AudioFX.playArcSnap(0.8); Haptics.pulse(90);
+      }
+      if (k > 0 && cap.sounds === 1) {
+        cap.sounds = 2;
+        AudioFX.playMagicPoof(); game.fovKick = Math.max(game.fovKick, 0.8);
+      }
+      const e = 1 - Math.pow(1 - k, 3);
+      mini.setTear(smooth(a), a > 0 ? 1.2 * (1 - k) : 0, a > 0 ? 0.9 * (1 - 0.7 * k) : 0,
+        k > 0 && k < 1 ? k : 0, a > 0 ? Math.max(0, 1 - Math.abs(p - 0.55) * 3) : 0);
+      mini.setReveal(e + 0.12 * Math.sin(Math.PI * k), smooth(clamp01(k * 1.3)));
+      if (p >= 0.5 + OPEN + HOLD) {
+        cap.phase = 3; cap.pt = 0;
+        cap.spot0.x = playerSpot.x; cap.spot0.y = playerSpot.y; cap.spot0.z = playerSpot.z; cap.spot0.yaw = playerSpot.yaw;
+      }
+    } else {
+      // dentro il portale, con la palla in mano
+      cap.camPos.copy(_e);
+      const bob = 0.022 * Math.abs(Math.sin(cap.pt * Math.PI * 1.9)) * clamp01(cap.pt / 0.3);
+      cap.camPos.y -= bob;
+      ballP.y -= bob;
+      cap.look.copy(_pl);
+      cap.fov = 12 * smooth(clamp01(cap.pt / WALK));
     }
+    // runTransition parcheggia la palla ("done"): qui resta in mano fino al vortice
+    if (cap.gone) { ball.state = "ready"; ball.vx = ball.vy = ball.vz = 0; }
     ball.x = ballP.x; ball.y = ballP.y; ball.z = -ballP.z;
     ballMesh.position.copy(ballP);
+  }
+  // il giocatore cammina dritto nel portale: la postazione si sposta (palla e mani la seguono)
+  function walkStep(dt) {
+    cap.pt += dt;
+    const w = clamp01(cap.pt / WALK);
+    const yaw = cap.spot0.yaw, fx = -Math.sin(yaw), fz = Math.cos(yaw);   // avanti, coordinate fisiche
+    const dist = (MINI.z - 0.18) * Math.pow(w, 1.6);                        // mai oltre il disco: lo riempie
+    setPlayerSpot(cap.spot0.x + fx * dist, cap.spot0.y, cap.spot0.z + fz * dist, yaw);
+    cap.moved = true;
+    // la palla a riposo segue subito la postazione nuova (niente un frame di ritardo)
+    if (!(game.viewYaw || 0) && !yaw) { ball.x = BALL_START.x; ball.z = BALL_START.z; }
+    if (!cap.gone && w >= 0.62) {
+      cap.gone = true;
+      Haptics.pulse(200);
+      runTransition(exitLevel, "");          // dentro il portale: si arriva in palestra
+    }
   }
 
   function cameraOverride() {
@@ -62005,9 +62519,10 @@ function makeGardenFinale(ctx) {
     camera.position.copy(cap.camPos);
     camera.up.set(0, 1, 0);
     camera.lookAt(cap.look);
-    if (cap.roll) camera.rotateZ(cap.roll);
     camera.fov = baseFov(camera.aspect) + game.fovKick * 4 + cap.fov;
     camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    layBubble();
     return true;
   }
 
@@ -62026,6 +62541,8 @@ function makeGardenFinale(ctx) {
     bakeImpostor();
     buildSwarm();
     buildNear();
+    buildBubble();
+    buildMini();
   }
 
   function start() {
@@ -62056,6 +62573,7 @@ function makeGardenFinale(ctx) {
     updateBolt(ballBolt, dt);
     updatePlumes(dt, t);
     updateAliens(dt, t);
+    if (mini) mini.update(dt, t);
     if (cap.on) updateCapture(dt, t);
     ctx.setFlash(Math.min(1.2, flash));
   }
@@ -62079,9 +62597,15 @@ function makeGardenFinale(ctx) {
     if (cap.on) {
       cap.on = false;
       Substitution.forceAura(0);
-      if (ball.state === "captured") { ball.state = "done"; game.resetTimer = 0; }   // torna in mano
     }
-    if (!cap.hands) { cap.hands = true; if (ballHandsGroup) ballHandsGroup.visible = true; }
+    cap.line = -1;
+    bubble.mesh.visible = false;
+    // il portale piccolo di nuovo chiuso (fotografia della palestra pronta, nascosto)
+    mini.enter();
+    mini.setTear(0, 0, 0, 0, 0);
+    miniG.visible = false;
+    // il giocatore era entrato nel portale: di nuovo al suo posto
+    if (cap.moved) { cap.moved = false; setPlayerSpot(0, 0, 0, 0); }
   }
 
   return { build, start, update, reset, cameraOverride,
@@ -67383,7 +67907,8 @@ function collideSticks() {
      (il raggio ondeggia piano), senza bordi netti: sfuma in veli di luce
      verso l'acqua e verso la muratura, con un filo bianco che serpeggia
      al centro. Dentro, la veduta del livello attraverso uno specchio
-     d'acqua: è una FOTOGRAFIA del mare vero (boatLevel.portalView, 15f),
+     d'acqua: è una FOTOGRAFIA del mare vero (foto fissa assets/portali/mare.jpg,
+     PortalPhotos 05h3, scattata una volta da boatLevel.portalPhoto, 15f),
      nitida, appena mossa dalle onde. Attorno il muro è SFONDATO: bordo a
      schegge, muratura in vista nello spessore, crepe che corrono
      nell'intonaco, e i pezzi staccati che fluttuano davanti alla parete
@@ -67416,15 +67941,15 @@ function collideSticks() {
    crea uno nuovo, sempre in modo libero. cfg:
      dim          misure della sala ({ H, RIFT: { x, z, y, R } } basta in modo libero)
      id           livello in cui porta (RIFTS[0].id)
-     view(lato)   texture quadrata con la FOTOGRAFIA del livello di arrivo
-     refreshView  la rifà se era rimasta indietro
+     view(lato)   texture quadrata con la FOTOGRAFIA del livello di arrivo:
+                  SEMPRE una foto fissa, PortalPhotos.texture("<nome>") (05h3).
+                  Mai costruire il livello di arrivo per fotografarlo nel gioco.
      colors       facoltativo { a, b }: colori della fascia (prologo 20y); di base azzurro
    Oggi: HubRift (palestra → mare) e il portale del TECHNO (→ spazio, 20x).
    ============================================================ */
 const HubRift = makeRiftPortal({
   dim: HubGym.DIM, id: "whale",
-  view: (size) => boatLevel.portalView(size),
-  refreshView: () => boatLevel.refreshPortalView()
+  view: () => PortalPhotos.texture("mare")         // foto fissa (05h3): niente mondo del mare costruito nell'hub
 });
 function makeRiftPortal(cfg) {
   const D = cfg.dim;
@@ -67434,7 +67959,6 @@ function makeRiftPortal(cfg) {
   const X = D.HX - 0.06;                  // appena davanti alla parete
   const OPEN_S = 2.4;                     // durata dell'apertura entrando nell'hub
   const TEX_CRACK = LOW ? 1024 : 2048;    // parete crepata (lato lungo, px)
-  const TEX_SEA = LOW ? 512 : 1024;       // fotografia del mare (lato, px)
   /* Portale del MARE: chiuso (parete normale, la palla rimbalza) finché i 5
      canestri dell'hub non lo aprono (setSeaOpen). Chiuso, non esiste nemmeno:
      niente disco, muro sfondato, detriti né fotografia del mare. */
@@ -67929,7 +68453,7 @@ function makeRiftPortal(cfg) {
 
   /* Il portale del mare: muro sfondato, disco con la fotografia e detriti in
      seaG (nascosto finché non serve), più lo squarcio della cutscene. La
-     fotografia costruisce il mondo del mare: è il passo pesante. */
+     fotografia è un'immagine fissa (PortalPhotos): nessun mondo da costruire. */
   function buildSea() {
     if (seaG || !group) return;
     const sea = RIFTS[0];
@@ -67947,7 +68471,7 @@ function makeRiftPortal(cfg) {
     if (!FREE) seaG.add(breakM = panel(new T.RingGeometry(SEA.R - SEA.WOB, SEA.R + SEA.EXT, 72, 1),
       material(VERT_BREAK, FRAG_BREAK, UB), SEA.a, SEA.y, 0, 2));
     US = {
-      tView: { value: cfg.view(TEX_SEA) },                  // fotografia del livello vero (mare: 15f)
+      tView: { value: cfg.view() },                         // foto fissa del livello di arrivo (PortalPhotos, 05h3)
       uT, uOpen: { value: 1 }, uLit: { value: 1 }, uDrop: drop(),
       uC1: { value: lin(sea.a) }, uC2: { value: lin(sea.b) }
     };
@@ -67987,13 +68511,12 @@ function makeRiftPortal(cfg) {
     openT = 0;
     for (const r of RIFTS) r.taken = false;
     /* Portale ancora chiuso: lo si prepara ADESSO, a schermo coperto (vortice del
-       teletrasporto o caricamento), e non al 5° canestro: la fotografia costruisce
-       e disegna un mondo intero e, fatta dentro la cutscene del varco, la
-       congelava per secondi. Resta nascosto finché la cutscene non lo apre. */
+       teletrasporto o caricamento), e non al 5° canestro (shader e geometrie
+       nuove dentro la cutscene del varco la facevano scattare). La foto del
+       mare è fissa (PortalPhotos). Resta nascosto finché la cutscene non lo apre. */
     if (!seaOn) { buildSea(); setReveal(0, 0); return; }
     if (!seaG) return;
     US.uOpen.value = 0;
-    cfg.refreshView();                              // rifatta qui se il contesto grafico si era perso nel livello
   }
 
   function update(dt, t) {
@@ -69673,6 +70196,61 @@ const hubLevel = (function () {
     }
   }
 
+  /* =========================================================
+     FOTOGRAFIA DELLA PALESTRA — per il piccolo portale del finale del
+     prologo (20y2), che fa intravedere la palestra prima di entrarci:
+     un render dalla postazione del giocatore (palla e mani nascoste), con
+     la sala in scena con le sue luci, il suo sfondo e la sua nebbia.
+     SOLO per tools/esporta-portali.mjs: nel gioco il portale usa la foto
+     fissa assets/portali/palestra.jpg (PortalPhotos, 05h3). Prima si
+     scattava a ogni uscita dall'hub (e chi veniva dal prologo senza essere
+     mai passato dall'hub vedeva solo un legno marrone).
+       hubLevel.portalPhoto(lato) → texture quadrata
+     ========================================================= */
+  const GYM_VIEW_FOV = 66;
+  function portalPhoto(size) {
+    if (!world || world.parent !== scene) throw new Error("foto della palestra: l'hub non è in scena");
+    const gymRT = new T.WebGLRenderTarget(size, size, {
+      depthBuffer: false, stencilBuffer: false, generateMipmaps: true,
+      minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter
+    });
+    const tx = gymRT.texture;
+    tx.colorSpace = renderer.capabilities.isWebGL2 ? T.SRGBColorSpace : T.NoColorSpace;
+    tx.wrapS = tx.wrapT = T.ClampToEdgeWrapping;
+    // via palla, mani e tutto ciò che le sta attaccato (aura del tronco, fuoco,
+    // scia, mira…): nella foto la palestra è vuota, senza bagliori in primo piano
+    const hide = [ballMesh, ballHandsGroup, blobShadow, reticle, aimDots, ballFireGroup, ...trailMeshes];
+    for (const o of scene.children) {
+      if (o === world || o === hoopGroup || o.isLight || hide.includes(o)) continue;
+      if (o.position.distanceTo(ballMesh.position) < 1.0) hide.push(o);
+    }
+    const was = hide.map((o) => o.visible);
+    for (const o of hide) o.visible = false;
+    const cam = new T.PerspectiveCamera(GYM_VIEW_FOV, 1, 0.05, HUB_FAR);
+    cam.position.set(CAM_VIEW.x, 1.70 + CAM_VIEW.y, CAM_VIEW.z);
+    cam.lookAt(CAM_VIEW.lookX, CAM_VIEW.lookY != null ? CAM_VIEW.lookY : 2.55, -4.8);
+    // disegnata al doppio e ridotta: bordi puliti senza multisample
+    const S2 = size * 2;
+    const big = new T.WebGLRenderTarget(S2, S2, {
+      depthBuffer: true, stencilBuffer: false, generateMipmaps: false,
+      minFilter: T.LinearFilter, magFilter: T.LinearFilter
+    });
+    big.texture.colorSpace = tx.colorSpace;
+    const prev = renderer.getRenderTarget();
+    try {
+      renderer.setRenderTarget(big);
+      renderer.clear();
+      renderer.render(scene, cam);
+      renderer.setRenderTarget(prev);
+      GpuLife.copyTarget(big, gymRT);
+    } finally {
+      renderer.setRenderTarget(prev);
+      big.dispose();
+      hide.forEach((o, i) => { o.visible = was[i]; });
+    }
+    return tx;
+  }
+
   function exit() {
     zoom.open = false; zoom.k = 0;
     HubCrowd.calm();                       // rabbia e penalità non escono dall'hub
@@ -69692,6 +70270,7 @@ const hubLevel = (function () {
   return {
     id: "hub", enter, exit, update, groundAt, collideBall, tapScreen, cameraOverride, refreshWon,
     onComplete, setSeaOpen,
+    portalPhoto,                           // solo per tools/esporta-portali.mjs (foto fissa della palestra, 20y2)
     get seaOpen() { return HubRift.seaOpen; },
     camView: CAM_VIEW,
     walkRail: RAIL,                        // camminata (09c): solo lungo il binario, di fronte al canestro
