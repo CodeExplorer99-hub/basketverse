@@ -885,6 +885,35 @@ return fetch(m[1]).then(function(r){if(!r.ok)throw new Error(m[0]+" "+r.status);
   @keyframes ssDeny { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-5px); } 40% { transform: translateX(5px); } 60% { transform: translateX(-3px); } 80% { transform: translateX(3px); } }
   .ss-row.ss-deny { animation: ssDeny .42s ease; }
 
+  /* ---------- DIALOGHI A SOTTOTITOLI (stile GTA, 05p-subtitles.js) ----------
+     Una battuta alla volta in sovrimpressione, al centro in basso: testo
+     bianco con contorno nero, nessun riquadro. Il contenitore non intercetta
+     i tocchi: il salto della battuta lo fa 09-input col rettangolo del testo. */
+  #subtitles {
+    position: fixed; left: 0; right: 0; z-index: 38;
+    bottom: calc(max(env(safe-area-inset-bottom, 0px), 0px) + 8vh);
+    display: flex; justify-content: center;
+    padding: 0 16px;
+    pointer-events: none;
+    opacity: 0; transition: opacity .18s ease;
+  }
+  #subtitles.on { opacity: 1; }
+  #subtitles-text {
+    max-width: min(88vw, 980px);
+    text-align: center;
+    font-family: "Segoe UI", system-ui, Arial, sans-serif;
+    font-weight: 700;
+    font-size: clamp(19.5px, min(2.99vw, 5.72vh), 36.4px);   /* +30% (2026-11-29) */
+    line-height: 1.28;
+    letter-spacing: .2px;
+    color: #fff;
+    text-shadow:
+      -2px -2px 0 #000,  2px -2px 0 #000, -2px 2px 0 #000,  2px 2px 0 #000,
+       0   -2px 0 #000,  0    2px 0 #000, -2px 0   0 #000,  2px 0   0 #000,
+       0    3px 6px rgba(0,0,0,.6);
+    overflow-wrap: break-word;
+  }
+
   #portalfx {
     position: fixed; inset: 0; z-index: 40;
     pointer-events: none; opacity: 0;
@@ -1865,6 +1894,8 @@ html.q-lite #mainmenu .mm-slots { -webkit-backdrop-filter: none; backdrop-filter
   </div>
 </div>
 
+<!-- DIALOGHI a sottotitoli (stile GTA): testo in sovrimpressione al centro in basso. Vedi 05p-subtitles.js -->
+<div id="subtitles" aria-live="polite"><span id="subtitles-text"></span></div>
 <div id="portalfx"><div id="portalfxlabel"></div></div>
 <!-- CORTOCIRCUITO (schermo del negozio rotto): fondo nero sotto il canvas di
      gioco alzato + canvas di archi/scintille/scritta. Vedi 16c-shop-shortcircuit.js -->
@@ -8230,6 +8261,55 @@ const CrowdFans = (function () {
   const IRIS_LIGHT = [0x5a3a1e, 0x7a5530, 0x8a7440, 0x6f8a4a, 0x6f95bd, 0x8a949c];
   const pickOther = (arr, not) => { let c; do c = pick(arr); while (c === not && arr.length > 1); return c; };
 
+  /* ---------------- TIPI DI TIFOSO (2026-11-29) ----------------
+     Il pubblico non è più fatto di busti tutti uguali: ogni spettatore è
+     uno di questi tipi, normali o stravaganti (corpo pitturato).
+       casual    — spettatore qualunque, abiti casual, bibita in mano
+       replica   — canotta replica, cappellino, manona "#1" alzata
+       popcorn   — papà con la maglietta della squadra e il secchiello di popcorn
+       kid       — bambino (seduto accanto al papà), guance pitturate, saluta
+       nonno     — abbonato anziano: coppola, occhiali, sciarpa, scettico
+       tifosa    — canotta, coda di cavallo, guance pitturate, pompon
+       ultraHalf — ultras a torso nudo pitturato metà e metà, pugni al cielo
+       blueMan   — tifoso ospite tutto pitturato di blu, parrucca afro oro,
+                   stelle sul petto, occhiali a stella
+       stripes   — torso nudo a strisce, cresta colorata, nero sotto gli occhi
+       jester    — cappello da giullare a tre punte, faccia da arlecchino
+       rainbow   — parrucca arcobaleno, occhialoni a cuore
+     `TYPE_W` = peso nel pubblico che cresce: per ora tutti uguali (l'utente
+     li deve vedere; poi si tarano sul tasso di comparsa di prima). */
+  const TYPES = ["ultraHalf", "tifosa", "popcorn", "kid", "casual", "replica", "blueMan", "nonno", "stripes", "jester", "rainbow"];
+  const TYPE_W = { casual: 1, replica: 1, popcorn: 1, kid: 1, nonno: 1, tifosa: 1, ultraHalf: 1, blueMan: 1, stripes: 1, jester: 1, rainbow: 1 };
+  // in piedi dietro il parapetto (prima fila, striscioni): niente bambini né secchielli
+  const STANDING_OK = ["casual", "replica", "tifosa", "ultraHalf", "blueMan", "stripes", "jester", "rainbow"];
+  function randomType(standing) {
+    const list = standing ? STANDING_OK : TYPES;
+    let tot = 0;
+    for (const t of list) tot += TYPE_W[t];
+    let r = R() * tot;
+    for (const t of list) { r -= TYPE_W[t]; if (r <= 0) return t; }
+    return list[list.length - 1];
+  }
+  const TYPE_SIDE = { casual: null, blueMan: "away", rainbow: "away", tifosa: "any" };
+  const TYPE_EXPR = { kid: "cheer", nonno: "skeptic", ultraHalf: "cheer", blueMan: "laugh", stripes: "cheer",
+                      jester: "grin", rainbow: "laugh", tifosa: "grin", popcorn: "smile" };
+
+  /* pose delle braccia (rotazione spalla x / apertura z / gomito x, vedi
+     21-hub-6 buildFanArm): "lap" = mani appoggiate sulle cosce */
+  const POSE = {
+    hang: { sx: 0, sz: 0.14, ex: 0.12 },
+    lap:  { sx: -0.15, sz: -0.10, ex: -0.95 },
+    hold: { sx: -0.55, sz: 0.02, ex: -1.45 },      // mano davanti al petto (bibita)
+    pom:  { sx: -1.0, sz: 0.25, ex: -1.3 },        // pompon all'altezza delle spalle
+    clap: { sx: -0.85, sz: -0.38, ex: -0.95 },     // mani giunte davanti al petto
+    up:   { sx: -2.75, sz: 0.30, ex: -0.25 },      // braccio dritto al cielo
+    wave: { sx: -2.2, sz: 0.55, ex: -0.9 },        // saluta
+    vee:  { sx: -2.55, sz: 0.62, ex: -0.1 }        // braccia a V
+  };
+  /* seduti: piano della seduta sopra la pedata (m) e quota della seduta nel
+     modello (il busto parte da y = 0, l'anca è a -0.06) */
+  const SEAT_TOP = 0.42, SEAT_Y = -0.13;
+
   /* ---------------- espressioni ----------------
      br = [interno, esterno] spostamento verticale delle sopracciglia (m, a
      testa "standard"); pinch = sopracciglia aggrottate verso il centro;
@@ -8291,6 +8371,10 @@ const CrowdFans = (function () {
                  top: 0.012, side: 0.010, curtain: true, hideEars: true },
     pony:      { lim: LIM_BACK, top: 0.006, side: 0.004, tail: "pony" },
     bun:       { lim: LIM_BACK, top: 0.006, side: 0.004, tail: "bun" },
+    // cresta: lati rasati, la cresta vera la fa buildHead (punte lungo la linea mediana)
+    mohawk:    { lim: LIM_SHORT, top: 0.0025, side: 0.0015, scalp: 0.9, crest: true },
+    // parrucca da stadio: riccia e gonfissima, copre le orecchie
+    wig:       { lim: LIM_SHORT, top: 0.062, side: 0.050, bumps: 0.30, hideEars: true },
     bald:      null
   };
   const tableAt = (tab, a) => {
@@ -8405,6 +8489,22 @@ const CrowdFans = (function () {
     const browC = new T.Color(o.browColor);
     const scalpC = new T.Color(o.hairColor).lerp(base, 0.35);
     const paintA = o.paint ? new T.Color(o.paint[0]) : null, paintB = o.paint ? new T.Color(o.paint[1]) : null;
+    /* trucco da stadio sul viso (coordinate "standard" della faccia: occhi a
+       X = ±0.031, Y = 0.017; bocca a Y ≈ -0.07):
+       eyeblack  = strisce nere sotto gli occhi (come i giocatori di football)
+       harlequin = faccia bianca da arlecchino, rombi colorati sugli occhi */
+    const FP = o.facePaint;
+    const fpA = FP ? new T.Color(FP.a) : null, fpB = FP ? new T.Color(FP.b || FP.a) : null, fpC = FP ? new T.Color(FP.c || FP.b || FP.a) : null;
+    const diamond = (X, Y) => Math.abs(Math.abs(X) - 0.031) / 0.021 + Math.abs(Y - 0.012) / 0.044;
+    function facePaintAt(X, Y, ax, nz, C) {
+      if (FP.mode === "eyeblack") {
+        const w = sstep(0.0050, 0.0030, Math.abs(Y + 0.003 + 0.08 * (ax - 0.031))) * sstep(0.013, 0.017, ax) * sstep(0.054, 0.049, ax);
+        C.lerp(fpA, w * sstep(-0.2, 0.3, nz));
+      } else if (FP.mode === "harlequin") {
+        C.lerp(fpA, 0.9);
+        C.lerp(X < 0 ? fpB : fpC, sstep(1.04, 0.96, diamond(X, Y)) * sstep(-0.2, 0.3, nz));
+      }
+    }
     K.colorize(geo, (x, y, z, i, C) => {
       const nx = dirs[i * 3], ny = dirs[i * 3 + 1], nz = dirs[i * 3 + 2];
       const X = x / k, Y = y / k, ax = Math.abs(X), fw = faceW(nz);
@@ -8426,8 +8526,9 @@ const CrowdFans = (function () {
         C.lerp(paintA, fw * sstep(0.0058, 0.0036, Math.abs(s + 0.014)));
         C.lerp(paintB, fw * sstep(0.0058, 0.0036, Math.abs(s + 0.027)));
       }
+      if (FP) facePaintAt(X, Y, ax, nz, C);
     });
-    L.skin.push({ g: geo, c: null });
+    L.skin.push({ g: geo, c: null, pt: 1 });
 
     /* ---- occhi: bulbo col polo in avanti (anelli = pupilla/iride/sclera) ---- */
     const EYE_R = 0.0118 * k;
@@ -8453,14 +8554,15 @@ const CrowdFans = (function () {
       const lu = ex.lidUp[si], ll = ex.lidLo[si];
       const up = new T.SphereGeometry(EYE_R * 1.1, 20, 8, 0, PI * 2, 0, PI * lu);
       up.rotateX(-0.1); up.translate(exX, exY, ez);
-      L.skin.push({ g: up, c: lidC });
+      const lc = FP && FP.mode === "harlequin" ? (sx < 0 ? fpB : fpC) : lidC;
+      L.skin.push({ g: up, c: lc, pt: 1 });
       const rimR = EYE_R * 1.1 * Math.sin(PI * lu), rimY = EYE_R * 1.1 * Math.cos(PI * lu);
       const lash = new T.TorusGeometry(rimR, 0.0009 * k * (o.female ? 1.7 : 1), 4, 16, PI);
       lash.rotateX(PI / 2); lash.translate(0, rimY, 0); lash.rotateX(-0.1); lash.translate(exX, exY, ez);
       L.skin.push({ g: lash, c: lashC });
       const lo = new T.SphereGeometry(EYE_R * 1.08, 20, 5, 0, PI * 2, PI * ll, PI * (1 - ll));
       lo.rotateX(0.06); lo.translate(exX, exY, ez);
-      L.skin.push({ g: lo, c: lidC });
+      L.skin.push({ g: lo, c: lc, pt: 1 });
     }
 
     /* ---- sopracciglia: tubi rastremati che seguono l'espressione ---- */
@@ -8513,14 +8615,15 @@ const CrowdFans = (function () {
 
     /* ---- orecchie (nascoste dai capelli lunghi) + orecchini ---- */
     if (!(style && style.hideEars)) {
-      const earC = base.clone().lerp(warm, 0.25), earIn = base.clone().multiplyScalar(0.72);
+      const earBase = FP && FP.mode === "harlequin" ? fpA : base;
+      const earC = earBase.clone().lerp(warm, FP && FP.mode === "harlequin" ? 0.08 : 0.25), earIn = earBase.clone().multiplyScalar(0.72);
       for (const sx of [-1, 1]) {
         const ey = -0.004 * k, ez = -0.012 * k, ny = ey / HB, nz = ez / HC;
         const sideX = Math.sqrt(1 - ny * ny - nz * nz) * HA * (1 - o.jaw * sstep(0.05, -0.85, ny));
         const M = new T.Matrix4().compose(new T.Vector3(sx * (sideX - 0.004 * k), ey, ez),
           new T.Quaternion().setFromEuler(new T.Euler(0, sx * (PI / 2 - 0.30), -sx * 0.2)), new T.Vector3(1, 1, 1));
         const fx = sx > 0 ? -1 : 1;
-        const part = (g, c) => { g.applyMatrix4(M); L.skin.push({ g, c }); };
+        const part = (g, c) => { g.applyMatrix4(M); L.skin.push({ g, c, pt: 1 }); };
         const sph = (sxx, syy, szz, x, y, z, c) => { const g = new T.SphereGeometry(1, 10, 6); g.scale(sxx * k, syy * k, szz * k); g.translate(x * k, y * k, z * k); part(g, c); };
         sph(0.019, 0.029, 0.006, 0, 0, 0.004, earC);                    // padiglione
         const hx = new T.TorusGeometry(0.018 * k, 0.0042 * k, 6, 18, PI * 1.7);
@@ -8541,6 +8644,11 @@ const CrowdFans = (function () {
     const hc = new T.Color(o.hairColor), grey = new T.Color(0x9c9a96);
     const hairShade = (x, y, z, C) => {
       const n = 0.5 + 0.5 * Math.sin(x * 310 + y * 170) * Math.sin(z * 290 - x * 130);
+      if (o.rainbow) {                                // parrucca arcobaleno: fasce di colore attorno alla testa
+        const h = (Math.atan2(x, z) / (2 * PI) + 0.5) * 2 + y * 6;
+        C.setHSL(((h % 1) + 1) % 1, 0.9, 0.42 + 0.16 * n);
+        return;
+      }
       C.copy(hc).multiplyScalar(0.8 + 0.4 * n);
       if (o.grey) C.lerp(grey, o.grey * (0.6 + 0.4 * n));
     };
@@ -8565,6 +8673,26 @@ const CrowdFans = (function () {
       const hs = K.filterTris(hg, (a, b, c) => ins[a] > 0.02 || ins[b] > 0.02 || ins[c] > 0.02);
       hs.computeVertexNormals();
       L.hair.push({ g: K.colorize(hs, (x, y, z, i, C) => hairShade(x, y, z, C)), c: null });
+
+      // cresta: punte inclinate all'indietro lungo la linea mediana, dalla fronte alla nuca
+      if (style.crest) {
+        const N = LOW ? 8 : 11, up = new T.Vector3(0, 1, 0), dir = new T.Vector3(), q = new T.Quaternion();
+        const crestC = new T.Color(o.hairColor), tipC = crestC.clone().lerp(new T.Color(0xffffff), 0.25);
+        for (let i = 0; i < N; i++) {
+          const t = i / (N - 1), ph = lerp(-0.27, 0.60, t) * PI;
+          baseShape(0, Math.cos(ph), -Math.sin(ph), P);
+          ellN(P, dir);
+          const h = (0.050 + 0.030 * Math.sin(PI * lerp(0.15, 1, t))) * k;
+          const cone = new T.ConeGeometry(0.013 * k, h, 7, 1);
+          cone.translate(0, h / 2, 0);
+          cone.scale(0.55, 1, 1);                       // lama sottile vista di lato
+          dir.lerp(new T.Vector3(0, 0, -1), 0.25).normalize();
+          q.setFromUnitVectors(up, dir);
+          cone.applyQuaternion(q);
+          cone.translate(P.x, P.y, P.z);
+          L.hair.push({ g: K.colorize(cone, (x, y, z, j, C) => C.copy(crestC).lerp(tipC, sstep(0.3, 1, (new T.Vector3(x, y, z).sub(P)).length() / h))), c: null });
+        }
+      }
 
       // capelli lunghi: tenda che scende dietro fino alle spalle
       if (style.curtain) {
@@ -8643,12 +8771,44 @@ const CrowdFans = (function () {
 
     /* ---- occhiali ---- */
     if (o.glasses) {
-      const frame = o.glasses === "sun" ? 0x111214 : pick([0x22252b, 0x5a3a22, 0x8a8f96]);
-      const zr = fz(0.031 * k, 0.017 * k) + 0.011 * k;
+      const fancy = o.glasses === "star" || o.glasses === "heart";   // occhialoni da festa
+      const frame = fancy ? o.glassesColor : o.glasses === "sun" ? 0x111214 : pick([0x22252b, 0x5a3a22, 0x8a8f96]);
+      const zr = fz(0.031 * k, 0.017 * k) + (fancy ? 0.014 : 0.011) * k;
       for (const sx of [-1, 1]) {
-        const rim = new T.TorusGeometry(0.0155 * k, 0.0014 * k, 6, 22);
-        rim.scale(1.2, 1, 1); rim.translate(sx * 0.031 * k, 0.017 * k, zr);
-        L.gloss.push({ g: rim, c: frame });
+        if (fancy) {
+          // montatura sagomata (stella a 5 punte / cuore) con lente scura
+          const shape = (sc) => {
+            const s = new T.Shape();
+            if (o.glasses === "star") {
+              for (let i = 0; i < 10; i++) {
+                const a = PI / 2 + i * PI / 5, r = (i % 2 ? 0.0125 : 0.0285) * k * sc;
+                const px = Math.cos(a) * r, py = Math.sin(a) * r;
+                if (i) s.lineTo(px, py); else s.moveTo(px, py);
+              }
+            } else {
+              const r = 0.025 * k * sc;
+              s.moveTo(0, -0.95 * r);
+              s.bezierCurveTo(-0.35 * r, -0.55 * r, -1.05 * r, -0.15 * r, -0.95 * r, 0.35 * r);
+              s.bezierCurveTo(-0.85 * r, 0.85 * r, -0.2 * r, 0.95 * r, 0, 0.45 * r);
+              s.bezierCurveTo(0.2 * r, 0.95 * r, 0.85 * r, 0.85 * r, 0.95 * r, 0.35 * r);
+              s.bezierCurveTo(1.05 * r, -0.15 * r, 0.35 * r, -0.55 * r, 0, -0.95 * r);
+            }
+            s.closePath();
+            return s;
+          };
+          const outer = shape(1);
+          outer.holes.push(new T.Path(shape(0.72).getPoints(8).reverse()));
+          const fr = new T.ExtrudeGeometry(outer, { depth: 0.003 * k, bevelEnabled: false, curveSegments: 8 });
+          fr.translate(sx * 0.033 * k, 0.018 * k, zr - 0.0015 * k);
+          L.gloss.push({ g: fr, c: frame });
+          const lens = new T.ShapeGeometry(shape(0.74), 8);
+          lens.translate(sx * 0.033 * k, 0.018 * k, zr - 0.001 * k);
+          L.gloss.push({ g: lens, c: o.lensColor || 0x1a1020 });
+        } else {
+          const rim = new T.TorusGeometry(0.0155 * k, 0.0014 * k, 6, 22);
+          rim.scale(1.2, 1, 1); rim.translate(sx * 0.031 * k, 0.017 * k, zr);
+          L.gloss.push({ g: rim, c: frame });
+        }
         if (o.glasses === "sun") {
           const lens = new T.CircleGeometry(0.0155 * k, 20);
           lens.scale(1.2, 1, 1); lens.translate(sx * 0.031 * k, 0.017 * k, zr - 0.0006 * k);
@@ -8712,9 +8872,52 @@ const CrowdFans = (function () {
         C.copy(bc).multiplyScalar(Math.sin(Math.atan2(x, z) * 40) > 0 ? 1 : 0.8);
       }), c: null });
       L.acc.push({ g: shellHat(0.43 * PI, 0.53 * PI, hatOff + 0.008, 40, 3), c: shade(o.hatColor, 0.85) });   // risvolto
-      if (R() < 0.5) {
+      if (o.pom !== undefined ? o.pom : R() < 0.5) {
         const pom = new T.SphereGeometry(0.028 * k, 12, 10); pom.translate(0, HB + hatOff + 0.022 * k, -0.004);
         L.acc.push({ g: pom, c: o.hatLogo });
+      }
+    } else if (o.hat === "flatcap") {
+      // coppola di tweed: calotta che si gonfia in avanti + visierina corta
+      const hatOff = (style ? style.top : 0) + 0.005;
+      const tw = new T.Color(o.hatColor);
+      const cap = K.paramSurface(36, 10, (u, v, out) => {
+        const az = lerp(-PI, PI, u), th = lerp(0.47 * PI, 0.0001, v), fr = Math.max(0, Math.cos(az));
+        baseShape(Math.sin(az) * Math.sin(th), Math.cos(th), Math.cos(az) * Math.sin(th), out);
+        out.addScaledVector(ellN(out, E3), hatOff + 0.016 * k * fr * sstep(0.05 * PI, 0.30 * PI, th) * sstep(0.47 * PI, 0.36 * PI, th));
+        out.y = Math.min(out.y, HB * 0.95 + hatOff) + Math.max(0, out.y - HB * 0.95 - hatOff) * 0.55;   // cima schiacciata
+        return out;
+      });
+      L.acc.push({ g: K.colorize(cap, (x, y, z, i, C) => {          // spina di pesce del tweed
+        C.copy(tw).multiplyScalar(0.85 + 0.15 * Math.sign(Math.sin(x * 900 + Math.abs(Math.sin(z * 450)) * 6)));
+      }), c: null });
+      const brim = K.paramSurface(14, 3, (u, v, out) => {
+        const a = lerp(-0.9, 0.9, u), th = 0.45 * PI;
+        baseShape(Math.sin(a) * Math.sin(th), Math.cos(th), Math.cos(a) * Math.sin(th), out);
+        out.addScaledVector(ellN(out, E3), hatOff);
+        const L0 = v * 0.040 * k * (1 - 0.4 * a * a);
+        return out.set(out.x + Math.sin(a) * L0, out.y - 0.010 * v * k, out.z + Math.cos(a) * L0);
+      });
+      L.acc.push({ g: brim, c: shade(o.hatColor, 0.75) });
+    } else if (o.hat === "jester") {
+      // cappello da giullare: calotta divisa in due colori, tre punte molli coi sonagli
+      const hatOff = (style ? style.top : 0) + 0.006;
+      const [ja, jb] = o.jester, CA = new T.Color(ja), CB = new T.Color(jb);
+      const dome = shellHat(0.0001, 0.50 * PI, hatOff, 40, 10);
+      L.acc.push({ g: K.colorize(dome, (x, y, z, i, C) => C.copy(x < 0 ? CA : CB)), c: null });
+      L.acc.push({ g: shellHat(0.44 * PI, 0.53 * PI, hatOff + 0.007, 40, 3), c: o.team.dark });   // fascia
+      const V3 = (x, y, z) => new T.Vector3(x * k, y * k, z * k);
+      const horns = [
+        { pts: [V3(-0.035, 0.105, 0), V3(-0.085, 0.165, 0.005), V3(-0.150, 0.150, 0.01), V3(-0.175, 0.090, 0.02)], c: ja },
+        { pts: [V3(0.035, 0.105, 0), V3(0.085, 0.165, 0.005), V3(0.150, 0.150, 0.01), V3(0.175, 0.090, 0.02)], c: jb },
+        { pts: [V3(0, 0.112, -0.03), V3(0, 0.180, -0.065), V3(0.005, 0.165, -0.135), V3(0.01, 0.105, -0.160)], c: ja === o.team.main ? o.team.alt : o.team.main }
+      ];
+      for (const h of horns) {
+        const curve = new T.CatmullRomCurve3(h.pts);
+        L.acc.push({ g: K.taperTube(curve, (t) => lerp(0.034, 0.007, Math.pow(t, 0.8)) * k, LOW ? 10 : 16, 10, 1), c: h.c });
+        const bell = new T.SphereGeometry(0.0125 * k, 10, 8);
+        const tip = h.pts[3];
+        bell.translate(tip.x, tip.y - 0.010 * k, tip.z);
+        L.gloss.push({ g: bell, c: 0xe8b923 });
       }
     }
 
@@ -8748,6 +8951,7 @@ const CrowdFans = (function () {
       if (c > 0) {
         z += o.belly * c * c * Math.exp(-Math.pow((y - 0.28 * sh) / (0.22 * sh), 2));
         if (o.bust) z += o.bust * c * (gauss(x, y, 0.42 * bw, 0.70 * sh, 0.30 * bw, 0.13 * sh) + gauss(x, y, -0.42 * bw, 0.70 * sh, 0.30 * bw, 0.13 * sh));
+        if (o.pecs) z += o.pecs * c * (gauss(x, y, 0.40 * bw, 0.72 * sh, 0.36 * bw, 0.10 * sh) + gauss(x, y, -0.40 * bw, 0.72 * sh, 0.36 * bw, 0.10 * sh));
       }
       return out.set(x, y, z);
     }
@@ -8767,12 +8971,27 @@ const CrowdFans = (function () {
     const baseOff = o.clothes === "hoodie" || o.clothes === "varsity" ? 0.006 : 0;
     const topOff = baseOff + (o.clothes === "jersey" ? 0.0045 : 0);   // strato più esterno (accessori sopra)
 
-    // busto
-    cloth.push({ g: surf(-PI, PI, 0, sh + 0.045, baseOff, Math.round(40 * gl), Math.round(20 * gl)), c: shirt });
+    // busto (a torso nudo: pelle, che la pittura da stadio poi colora)
+    if (o.clothes === "bare") {
+      const sk = new T.Color(o.skin), skD = sk.clone().multiplyScalar(0.80);
+      const torso = K.colorize(surf(-PI, PI, 0, sh + 0.045, 0, Math.round(40 * gl), Math.round(20 * gl)), (x, y, z, i, C) => {
+        C.copy(sk).lerp(skD, 0.5 * (gauss(Math.abs(x), y, 0.40 * bw, 0.60 * sh, 0.34 * bw, 0.035 * sh) * sstep(0, 0.02, z)   // sotto i pettorali
+          + gauss(x, y, 0, 0.42 * sh, 0.05 * bw, 0.22 * sh) * sstep(0, 0.02, z) * 0.5));                                   // linea dell'addome
+      });
+      L.skin.push({ g: torso, c: null, pt: 1 });
+      for (const sx of [-1, 1]) {                                                    // capezzoli
+        const n = new T.CircleGeometry(0.0062, 10), q = chestAt(sx * 0.44 * bw, 0.665 * sh, 0.0006);
+        n.lookAt(new T.Vector3(sx * 0.3, 0, 1)); n.translate(q.x, q.y, q.z);
+        L.skin.push({ g: n, c: shade(o.skin, 0.62), pt: 1 });
+      }
+      const nav = new T.CircleGeometry(0.0055, 10), nq = chestAt(0, 0.20 * sh, 0.0005);   // ombelico
+      nav.translate(nq.x, nq.y, nq.z);
+      L.skin.push({ g: nav, c: shade(o.skin, 0.45), pt: 1 });
+    } else cloth.push({ g: surf(-PI, PI, 0, sh + 0.045, baseOff, Math.round(40 * gl), Math.round(20 * gl)), c: shirt });
     // collo
     const neck = new T.CylinderGeometry(nr, nr * 1.12, 0.11, 14, 1, true);
     neck.translate(0, sh + 0.055, -0.004);
-    L.skin.push({ g: neck, c: shade(o.skin, 0.95) });
+    L.skin.push({ g: neck, c: shade(o.skin, 0.95), pt: 1 });
 
     const ring = (y, rx, rz, tube, dz) => {           // anello chiuso attorno al collo
       const pts = [];
@@ -8963,6 +9182,136 @@ const CrowdFans = (function () {
         acc.push({ g: f, c: o.towel.color });
       }
     }
+
+    // stelle dipinte sul petto (tifoso pitturato di blu)
+    if (o.stars) {
+      const star = (r) => {
+        const s = new T.Shape();
+        for (let i = 0; i < 10; i++) {
+          const a = PI / 2 + i * PI / 5, rs = i % 2 ? r * 0.42 : r;
+          if (i) s.lineTo(Math.cos(a) * rs, Math.sin(a) * rs); else s.moveTo(Math.cos(a) * rs, Math.sin(a) * rs);
+        }
+        s.closePath();
+        return new T.ShapeGeometry(s);
+      };
+      for (const [x, y, r] of [[-0.42 * bw, 0.70 * sh, 0.030], [0.46 * bw, 0.62 * sh, 0.024], [0.05 * bw, 0.40 * sh, 0.034],
+                               [-0.50 * bw, 0.28 * sh, 0.020], [0.40 * bw, 0.18 * sh, 0.022]]) {
+        const g = star(r), q = chestAt(x, y, 0.0012);
+        g.rotateZ(R() * 0.6 - 0.3);
+        g.lookAt(new T.Vector3(x / bw * 0.6, 0, 1));
+        g.translate(q.x, q.y, q.z);
+        L.gloss.push({ g, c: o.stars });
+      }
+    }
+
+    // cintura dei pantaloni: raccorda la maglia (o la pancia) al bacino
+    if (o.seated) {
+      const wr = Rf(0);
+      acc.push({ g: ring(0.004, wr + 0.004, wr * ZS + 0.004 + o.belly * 0.2, 0.010, o.belly * 0.1), c: o.pantsC });
+      buildLegs(o, L);
+    }
+  }
+
+  /* =========================================================
+     GAMBE DA SEDUTO, SCARPE, SEGGIOLINO, SECCHIELLO
+     ---------------------------------------------------------
+     Il busto parte da y = 0 (vita) e l'anca è a -0.06, come per i
+     portatori di pertica (21-hub-8 buildHolderLegs). Il tifoso siede sul
+     seggiolino abbassato (piano a SEAT_Y), le cosce vanno in avanti, gli
+     stinchi scendono fino alla pedata (o.floorY, coordinate del modello:
+     al bambino i piedi restano a penzoloni). Tutto in coordinate del
+     modello, unito nei soliti gruppi di materiale (nessun draw call in più).
+     ========================================================= */
+  const THIGH = 0.34, SHIN = 0.33, ANKLE_Y = 0.075;
+  function buildLegs(o, L) {
+    const bw = o.bodyW, pc = o.pantsC, gl = LOW ? 0.6 : 1;
+    const seg = Math.round(12 * gl), rad = Math.round(12 * gl);
+    // bacino seduto (pantaloni)
+    const pel = new T.SphereGeometry(1, Math.round(20 * gl), Math.round(12 * gl));
+    pel.scale(bw * 1.02, 0.075, bw * 0.80 + 0.02); pel.translate(0, -0.06, -0.025);
+    L.cloth.push({ g: pel, c: pc });
+    const shorts = o.pants === "shorts";
+    const skinC = shade(o.skin, 0.96);
+    const sockC = o.sockC || 0xf2f2f2;
+    for (const sd of [-1, 1]) {
+      const hip = new T.Vector3(sd * bw * 0.50, -0.07, -0.03);
+      // ginocchio: quanto basta perché lo stinco arrivi alla pedata; se la pedata è troppo
+      // in basso (bambino) la coscia resta orizzontale sul seggiolino e i piedi penzolano
+      const reach = o.floorY + SHIN + ANKLE_Y;
+      const kneeY = reach > -0.2 ? Math.min(reach, -0.08) : -0.095;
+      const dy = hip.y - kneeY, hz = Math.sqrt(Math.max(0.01, THIGH * THIGH - dy * dy));
+      const knee = new T.Vector3(sd * bw * (0.56 + 0.04 * R()), kneeY, hip.z + hz);
+      const ankleY = Math.max(o.floorY + ANKLE_Y, kneeY - SHIN);
+      const dangling = ankleY > o.floorY + ANKLE_Y + 0.01;
+      const ankle = new T.Vector3(sd * bw * 0.60, ankleY, knee.z + (dangling ? 0.03 : -0.025));
+      const midT = hip.clone().lerp(knee, 0.5); midT.y += 0.008;
+      const thigh = new T.CatmullRomCurve3([hip, midT, knee]);
+      const shinC = new T.CatmullRomCurve3([knee, knee.clone().lerp(ankle, 0.5).add(new T.Vector3(0, 0, 0.006)), ankle]);
+      if (shorts) {
+        // pantaloncini fino a metà coscia, poi pelle
+        L.cloth.push({ g: K.taperTube(new T.CatmullRomCurve3([hip, hip.clone().lerp(knee, 0.62)]), (t) => lerp(0.074, 0.064, t), seg, rad, 1), c: pc });
+        L.skin.push({ g: K.taperTube(thigh, (t) => lerp(0.064, 0.048, t), seg, rad, 1), c: skinC, pt: 1 });
+        L.skin.push({ g: K.taperTube(shinC, (t) => lerp(0.046, 0.034, t), seg, rad, 1), c: skinC, pt: 1 });
+        const kn = new T.SphereGeometry(0.048, 10, 8); kn.translate(knee.x, knee.y, knee.z);
+        L.skin.push({ g: kn, c: skinC, pt: 1 });
+        L.cloth.push({ g: K.taperTube(new T.CatmullRomCurve3([ankle.clone().lerp(knee, 0.28), ankle]), () => 0.037, 4, rad, 1), c: sockC });
+      } else {
+        L.cloth.push({ g: K.taperTube(thigh, (t) => lerp(0.068, 0.054, t), seg, rad, 1), c: pc });
+        const kn = new T.SphereGeometry(0.055, 12, 8); kn.translate(knee.x, knee.y, knee.z);
+        L.cloth.push({ g: kn, c: pc });
+        L.cloth.push({ g: K.taperTube(shinC, (t) => lerp(0.052, 0.047, t), seg, rad, 1), c: pc });
+        if (o.pantsStripe) {                                                          // bande laterali della tuta
+          for (const [cv, r0] of [[thigh, 0.069], [shinC, 0.053]]) {
+            const pts = [];
+            for (let i = 0; i <= 8; i++) {
+              const t = i / 8, pt = cv.getPointAt(t);
+              pts.push(new T.Vector3(pt.x + sd * lerp(r0, r0 * 0.82, t), pt.y, pt.z));
+            }
+            L.acc.push({ g: new T.TubeGeometry(new T.CatmullRomCurve3(pts), 10, 0.006, 4, false), c: o.pantsStripe });
+          }
+        }
+      }
+      // scarpa: suola, tomaia, collarino (punta verso +z, leggermente in fuori)
+      const yaw = sd * 0.14;
+      const parts = [];
+      const sole = new T.CapsuleGeometry(0.052, 0.18, 4, 10); sole.rotateX(PI / 2); sole.scale(1, 0.36, 1); sole.translate(0, -0.056, 0.055);
+      parts.push({ g: sole, c: o.shoeSole || 0xece9e2 });
+      const up = new T.SphereGeometry(1, 14, 9); up.scale(0.050, 0.048, 0.125); up.translate(0, -0.024, 0.050);
+      parts.push({ g: up, c: o.shoeC });
+      const col = new T.CylinderGeometry(0.046, 0.050, 0.05, 10, 1); col.translate(0, -0.012, -0.012);
+      parts.push({ g: col, c: shorts ? sockC : o.shoeC });
+      if (o.shoeStripe) {
+        for (const sx of [-1, 1]) {
+          const st = new T.BoxGeometry(0.003, 0.016, 0.07); st.rotateX(-0.35); st.translate(sx * 0.049, -0.026, 0.045);
+          parts.push({ g: st, c: o.shoeStripe });
+        }
+      }
+      for (const q of parts) { q.g.rotateY(yaw); q.g.translate(ankle.x, ankle.y, ankle.z); L.acc.push(q); }
+    }
+
+    // seggiolino abbassato (quello vero della palestra resta chiuso dietro)
+    const pan = new T.BoxGeometry(0.34, 0.045, 0.34); pan.translate(0, SEAT_Y - 0.0225, -0.09);
+    L.gloss.push({ g: pan, c: shade(o.seatColor || 0x2257b5, 0.8) });
+
+    // secchiello di popcorn sulle ginocchia
+    if (o.lap === "popcorn") {
+      const H = 0.15, top = 0.068, bot = 0.052, y0 = -0.075, z0 = 0.17;
+      const red = new T.Color(0xd42027), wht = new T.Color(0xf4f1ea);
+      const tub = new T.CylinderGeometry(top, bot, H, 24, 1, false);
+      tub.translate(0, y0 + H / 2, z0);
+      L.gloss.push({ g: K.colorize(tub, (x, y, z, i, C) => C.copy(Math.sin(Math.atan2(x, z - z0) * 6) > 0 ? red : wht)), c: null });
+      const corn = new T.IcosahedronGeometry(1, LOW ? 2 : 3);
+      const cp = corn.attributes.position;
+      for (let i = 0; i < cp.count; i++) {
+        const x = cp.getX(i), y = cp.getY(i), z = cp.getZ(i);
+        const f = 1 + 0.18 * Math.sin(x * 17 + z * 11) * Math.sin(y * 13 + x * 7);
+        cp.setXYZ(i, x * top * 0.98 * f, Math.max(-0.2, y) * 0.045 * f, z * top * 0.98 * f);
+      }
+      corn.computeVertexNormals();
+      corn.translate(0, y0 + H + 0.004, z0);
+      const cream = new T.Color(0xf6e7b8), butter = new T.Color(0xe9b84a);
+      L.acc.push({ g: K.colorize(corn, (x, y, z, i, C) => C.copy(cream).lerp(butter, 0.5 + 0.5 * Math.sin(x * 400 + z * 330 + y * 250))), c: null });
+    }
   }
 
   /* =========================================================
@@ -9002,19 +9351,164 @@ const CrowdFans = (function () {
   }
 
   /* =========================================================
+     TIPI DI TIFOSO: vestiti, trucco e pose (vedi TYPES in alto)
+     ========================================================= */
+  const JEANS = [0x2e4163, 0x3b5a85, 0x50709a, 0x23262c, 0x41464f];
+  const SHOES = [0xf4f3ef, 0x202328, 0xc0392b, 0x6e737b, 0x2f6db3];
+  const noFluff = { scarf: null, lanyard: null, towel: null, headband: null };
+
+  function dressType(type, o, tm) {
+    const other = (c) => (c === tm.main ? tm.alt : tm.main);
+    const noHairUnderHat = () => { if (["afro", "long", "bun", "curly"].includes(o.hair)) o.hair = o.female ? "pony" : "short"; };
+    const track = (c, stripe) => Object.assign(o, { pants: "track", pantsC: c, pantsStripe: stripe, shoeC: 0x1d1f24, shoeStripe: stripe });
+    switch (type) {
+      case "casual":                                                       // abiti casual, bibita in mano
+        break;
+      case "replica":                                                      // canotta replica + cappellino
+        Object.assign(o, noFluff, { clothes: "jersey", jersey: tm.main, ink: tm.alt, shirt: pickOther(UNDER, tm.main),
+                                    hat: "cap", hatColor: tm.main, hatLogo: tm.alt, capFlat: true, capBack: R() < 0.3, paint: null });
+        noHairUnderHat();
+        break;
+      case "popcorn":                                                      // papà col secchiello
+        Object.assign(o, noFluff, { clothes: "tee", shirt: tm.main, ink: tm.alt, print: "ball", belly: rr(0.022, 0.035),
+                                    lap: "popcorn", pantsC: 0x8a7a5a, paint: null, hat: R() < 0.5 ? "cap" : null,
+                                    hatColor: tm.dark, hatLogo: tm.main, capFlat: false, capBack: false });
+        if (o.hat) noHairUnderHat();
+        break;
+      case "kid":                                                          // bambino: guance pitturate, berretto col pon pon
+        Object.assign(o, noFluff, { clothes: "jersey", jersey: tm.main, ink: tm.alt, shirt: 0xf2f2f2, hat: "beanie",
+                                    hatColor: tm.main, hatLogo: tm.alt, pom: true, paint: [tm.main, tm.alt],
+                                    beard: null, mustache: false, stubble: 0, grey: 0, age: 0, glasses: null, belly: 0,
+                                    pants: "shorts", pantsC: tm.dark, shoeC: tm.alt, shoeStripe: tm.main, sockC: 0xf2f2f2 });
+        noHairUnderHat();
+        break;
+      case "nonno":                                                        // abbonato anziano
+        Object.assign(o, noFluff, { hair: "horseshoe", grey: 0.85, hairColor: 0x7a7a78, hat: "flatcap", hatColor: 0x5b5348,
+                                    glasses: "rx", clothes: "polo", shirt: pick([0x3e4b3a, 0x5a6270, 0x6b5442]), ink: 0x23272f,
+                                    scarf: [tm.main, tm.alt], age: 1, beard: null, mustache: R() < 0.6, stubble: 0.15, paint: null,
+                                    belly: rr(0.012, 0.025), pants: "trousers", pantsC: 0x4a4d52, shoeC: 0x4a2f1a,
+                                    shoeSole: 0x2a1d12, shoeStripe: null });
+        o.browColor = 0x8a8884;
+        break;
+      case "tifosa":                                                       // canotta, coda, guance pitturate, pompon
+        Object.assign(o, noFluff, { hair: "pony", hat: null, clothes: "jersey", jersey: pick([tm.main, tm.alt]),
+                                    shirt: pickOther(UNDER, tm.main), paint: [tm.main, tm.alt], earring: true, glasses: null });
+        o.ink = other(o.jersey);
+        break;
+      case "ultraHalf":                                                    // torso nudo pitturato metà e metà
+        Object.assign(o, noFluff, { hair: "buzz", hat: null, glasses: null, clothes: "bare", paint: null,
+                                    bodyPaint: { mode: "half", a: tm.main, b: tm.alt }, belly: rr(0.018, 0.032), pecs: 0.006,
+                                    scarf: [tm.main, tm.alt] });
+        track(0x1d1f24, tm.main);
+        break;
+      case "blueMan":                                                      // tutto blu, afro d'oro, stelle
+        Object.assign(o, noFluff, { hair: "afro", hairColor: 0xf1c40f, grey: 0, hat: null, clothes: "bare", paint: null,
+                                    glasses: "star", glassesColor: 0xf1c40f, lensColor: 0x10183a, stars: 0xf1c40f,
+                                    beard: null, mustache: false, stubble: 0, belly: 0, pecs: 0.008 });
+        o.browColor = 0x123a8a;
+        track(tm.dark, tm.alt);
+        break;
+      case "stripes":                                                      // strisce, cresta, nero sotto gli occhi
+        Object.assign(o, noFluff, { hair: "mohawk", hairColor: tm.main, grey: 0, hat: null, clothes: "bare", paint: null,
+                                    bodyPaint: { mode: "stripes", a: tm.main, b: tm.dark },
+                                    facePaint: { mode: "eyeblack", a: 0x111214 }, pecs: 0.008, belly: 0, glasses: null,
+                                    beard: R() < 0.5 ? "goatee" : null, mustache: false });
+        track(0x141518, tm.main);
+        break;
+      case "jester":                                                       // giullare / arlecchino
+        Object.assign(o, noFluff, { hat: "jester", jester: [tm.main, tm.alt], paint: null, glasses: null,
+                                    facePaint: { mode: "harlequin", a: 0xf4f1ea, b: tm.main, c: tm.dark },
+                                    beard: null, mustache: false, stubble: 0, clothes: "hoodie", shirt: tm.dark, ink: tm.main,
+                                    print: "number" });
+        if (o.hair === "afro") o.hair = "short";
+        break;
+      case "rainbow":                                                      // parrucca arcobaleno, occhialoni a cuore
+        Object.assign(o, noFluff, { hair: "wig", rainbow: true, hat: null, glasses: "heart", glassesColor: 0xff4fa0,
+                                    lensColor: 0x2a0a1a, paint: [0xff3b3b, 0x3bb0ff], beard: null, mustache: false, stubble: 0,
+                                    clothes: "tee", shirt: tm.main, ink: tm.alt, print: "number" });
+        o.earring = false;
+        break;
+    }
+  }
+
+  /* pose a riposo delle braccia ([sinistro, destro]), mani (aperta / pugno)
+     e cosa tengono in mano; in piedi (prima fila) le mani non vanno in grembo */
+  function armsType(type, p, tm, seated) {
+    const base = seated ? POSE.lap : POSE.hang;
+    let rest = [base, base], hand = ["open", "open"], prop = [null, null];
+    const cup = { kind: "drink", color: pick([0xd42027, 0xf4f1ea, tm.main]) };
+    switch (type) {
+      case "casual":    rest = [base, POSE.hold]; prop = [null, cup]; break;
+      case "replica":   rest = [base, POSE.up]; p.foamFinger = { side: 1, color: tm.main, trim: tm.alt }; break;
+      case "kid":       rest = [base, POSE.wave]; break;
+      case "tifosa":    rest = [POSE.pom, POSE.pom]; prop = [{ kind: "pompom", a: tm.main, b: tm.alt }, { kind: "pompom", a: tm.alt, b: tm.main }]; break;
+      case "ultraHalf": rest = [POSE.up, POSE.up]; hand = ["fist", "fist"]; break;
+      case "blueMan":   rest = [POSE.vee, POSE.vee]; break;
+      case "stripes":   rest = [base, POSE.up]; hand = ["open", "fist"]; break;
+      case "jester":    rest = [POSE.clap, POSE.clap]; break;
+      case "rainbow":   rest = [POSE.up, POSE.hold]; prop = [null, cup]; break;
+    }
+    p.rest = rest; p.hand = hand; p.prop = prop;
+  }
+
+  /* pittura del corpo sulla pelle (parti segnate pt): full = tutto un
+     colore, half = metà sinistra / destra, stripes = strisce orizzontali
+     sotto il mento. Tiene le sfumature della pelle (guance, occhiaie…). */
+  function paintBody(list, P, chinY) {
+    const A = new T.Color(P.a), B = new T.Color(P.b || P.a), tmp = new T.Color(), tgt = new T.Color();
+    for (const q of list) {
+      if (!q.pt) continue;
+      const g = q.g;
+      if (q.c !== null && q.c !== undefined) { const c0 = new T.Color(q.c); K.colorize(g, (x, y, z, i, C) => C.copy(c0)); q.c = null; }
+      const pos = g.attributes.position, col = g.attributes.color;
+      // luminosità di riferimento = la pelle più chiara di questa parte
+      let ref = 0;
+      for (let i = 0; i < col.count; i++) ref = Math.max(ref, col.getX(i) + col.getY(i) + col.getZ(i));
+      ref = ref || 1;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i), y = pos.getY(i);
+        let w = 1;
+        if (P.mode === "half") tgt.copy(A).lerp(B, sstep(-0.003, 0.003, x));
+        else if (P.mode === "stripes") {
+          const f = ((y + 10) / 0.09) % 1;                     // una coppia di strisce ogni 9 cm
+          tgt.copy(A).lerp(B, sstep(0.44, 0.5, f) - sstep(0.94, 1.0, f));
+          w = sstep(chinY + 0.01, chinY - 0.01, y);
+        } else tgt.copy(A);
+        tmp.setRGB(col.getX(i), col.getY(i), col.getZ(i));
+        const lum = Math.min(1.15, Math.max(0.45, (tmp.r + tmp.g + tmp.b) / ref * 1.08));
+        tmp.lerp(tgt.multiplyScalar(lum), 0.92 * w);
+        col.setXYZ(i, tmp.r, tmp.g, tmp.b);
+      }
+    }
+  }
+
+  /* =========================================================
      TIFOSO COMPLETO
      ========================================================= */
   function build(p) {
     const holder = p.holderSide || 0;
+    const type = holder ? null : (p.type || null);
+    const seated = !holder && !!p.seated;
     // corporatura: STESSE formule di prima (braccia e bastoni dipendono da qui)
     const bodyW = 0.130 + R() * 0.045;
     const shoulderY = 0.29 + R() * 0.035;
     p.bodyW = bodyW; p.shoulderY = shoulderY;
 
-    const female = !holder && R() < 0.4;
-    const exName = holder === 1 ? "evilGrin" : holder === -1 ? "sneer" : nextExpr();
+    // il bambino è il modello intero in scala (testa un po' più grande)
+    const scale = type === "kid" ? 0.74 : 1;
+    p.scale = scale;
+    if (seated) {
+      // seduto sul seggiolino: p.y passa dalla quota di seatSpot (pedata + 0.24) a quella del busto
+      if (p.tread === undefined) p.tread = p.y - 0.24;
+      p.y = p.tread + SEAT_TOP - SEAT_Y * scale;
+    }
+
+    const MALE_T = ["popcorn", "nonno", "ultraHalf", "blueMan", "stripes"];
+    const female = !holder && (type === "tifosa" || (!MALE_T.includes(type) && R() < 0.4));
+    const exName = holder === 1 ? "evilGrin" : holder === -1 ? "sneer" : (type && TYPE_EXPR[type]) || nextExpr();
     const ex = EXPR[exName];
     p.expression = exName;
+    if (type === "blueMan") p.skin = 0x1f5fd6;                 // pittura blu dalla testa ai piedi
 
     const HB = (female ? 0.108 : 0.114) + R() * 0.010, k = HB / 0.118;
     const darkSkin = [0xa9744b, 0x7c4f2f].includes(p.skin);
@@ -9035,7 +9529,11 @@ const CrowdFans = (function () {
     // tifoseria: CASA (la maggioranza), OSPITI, oppure neutrale in abiti casual.
     // I portatori di bastone sono ultras di casa.
     const tr = R();
-    const side = holder ? "home" : tr < 0.62 ? "home" : tr < 0.88 ? "away" : null;
+    let side = holder ? "home" : tr < 0.62 ? "home" : tr < 0.88 ? "away" : null;
+    if (type) {
+      const ts = type in TYPE_SIDE ? TYPE_SIDE[type] : "home";
+      side = ts === "any" ? (R() < 0.5 ? "home" : "away") : ts;
+    }
     const fanatic = !!side;
     let team;
     if (side) team = TEAMS[side];
@@ -9110,20 +9608,33 @@ const CrowdFans = (function () {
       }
     }
 
-    // colori delle braccia (06-lights / 08-crowd-sticks): manica e avambraccio
+    // gambe da seduto: pantaloni e scarpe di base (i tipi li cambiano)
+    if (seated) {
+      Object.assign(o, { seated: true, floorY: (p.tread - p.y) / scale, seatColor: p.seatColor,
+                         pants: "jeans", pantsC: pick(JEANS), shoeC: pick(SHOES),
+                         shoeStripe: R() < 0.4 ? pick([team.main, 0x1d1f24, 0xf2f2f2]) : null });
+    }
+    if (type) dressType(type, o, team);
+
+    // colori delle braccia (21-hub-6 buildFanArm / 21-hub-8): manica e avambraccio
     p.shirt = o.shirt;
-    p.sleeve = o.sleeve || o.shirt;
-    p.fore = ["tee", "jersey", "polo"].includes(o.clothes) ? p.skin : p.sleeve;   // maniche corte: pelle
+    p.sleeve = o.clothes === "bare" ? null : o.sleeve || o.shirt;
+    p.sleeveLen = o.clothes === "bare" ? 0 : ["tee", "jersey", "polo"].includes(o.clothes) ? 0.5 : 1;
+    p.fore = p.sleeveLen < 1 ? p.skin : p.sleeve;              // maniche corte: pelle
+    p.armPaint = o.bodyPaint || null;
     p.wristband = fanatic && !holder && R() < 0.22 ? pick([team.main, team.alt]) : null;
-    p.foamFinger = fanatic && !holder && R() < 0.22 ? { side: pick([-1, 1]), color: team.main, trim: team.alt } : null;
+    p.foamFinger = fanatic && !holder && !type && R() < 0.22 ? { side: pick([-1, 1]), color: team.main, trim: team.alt } : null;
+    armsType(type, p, team, seated);
 
-    // posizione della testa (come prima: poco sopra le spalle)
-    const headY = shoulderY + 0.058 + HB * 0.95;
-    o.shoulderLocal = shoulderY - headY;
+    // posizione della testa (come prima: poco sopra le spalle); il bambino ha la testa più grande
+    const headS = type === "kid" ? 1.16 : 1;
+    const headY = shoulderY + 0.058 + HB * 0.95 * headS;
+    o.shoulderLocal = (shoulderY - headY) / headS;
 
-    // gli occhi cercano il giocatore (camera ~ (0, 1.7, 0)), tranne chi si annoia
-    const headQ = new T.Quaternion().setFromEuler(new T.Euler(ex.tilt[0] + rr(-0.04, 0.04), ex.tilt[1] + rr(-0.12, 0.12), ex.tilt[2] + rr(-0.05, 0.05)));
-    const look = new T.Vector3(-p.x, 1.7 - (p.y + headY), p.z)
+    // gli occhi cercano il giocatore (camera ~ (0, 1.7, 0)), tranne chi si annoia;
+    // chi è seduto resta col corpo dritto verso il campo e gira solo la testa (p.headYaw)
+    const headQ = new T.Quaternion().setFromEuler(new T.Euler(ex.tilt[0] + rr(-0.04, 0.04), ex.tilt[1] + rr(-0.12, 0.12) + (p.headYaw || 0), ex.tilt[2] + rr(-0.05, 0.05)));
+    const look = new T.Vector3(-p.x, 1.7 - (p.y + headY * scale), p.z)
       .applyAxisAngle(new T.Vector3(0, 1, 0), -(p.baseYaw || 0))
       .applyQuaternion(headQ.clone().invert()).normalize();
     if (ex.look) look.set(pick([-1, 1]) * 0.55, -0.25, 0.8).normalize();
@@ -9134,9 +9645,10 @@ const CrowdFans = (function () {
     const L = { skin: [], gloss: [], hair: [], cloth: [], acc: [] };
     const H = { skin: [], gloss: [], hair: [], cloth: [], acc: [] };
     buildHead(o, H);
-    const M = new T.Matrix4().compose(new T.Vector3(0, headY, 0.01), headQ, new T.Vector3(1, 1, 1));
+    const M = new T.Matrix4().compose(new T.Vector3(0, headY, 0.01), headQ, new T.Vector3(headS, headS, headS));
     for (const key in H) for (const q of H[key]) { q.g.applyMatrix4(M); L[key].push(q); }
     buildBody(o, L);
+    if (o.bodyPaint) paintBody(L.skin, o.bodyPaint, headY - HB * 0.55 * headS);
 
     // un draw call per materiale (su mobile: lucido→pelle, accessori→stoffa)
     const clothMat = o.clothes === "polo" && R() < 0.4 ? MATS.stripes : MATS.plain;
@@ -9156,7 +9668,134 @@ const CrowdFans = (function () {
     return grp;
   }
 
-  return { build, handKit };
+  /* =========================================================
+     BRACCIA E MANI (2026-11-29)
+     ---------------------------------------------------------
+     Prima erano capsule con una pallina per mano (l'effetto manichino):
+     ora deltoide, braccio e avambraccio rastremati, manica corta/lunga
+     col suo orlo, mano con palmo, quattro dita e pollice (o pugno chiuso),
+     pittura da stadio sulla pelle e oggetti in mano (bibita, pompon).
+     Due geometrie per braccio, nei pivot di 21-hub-6 buildFanArm:
+       upper = dalla spalla (origine) lungo -y per Lu;
+       fore  = dal gomito (origine) lungo -y, mano a -Lf.
+     Palmo rivolto verso -z: col braccio in avanti guarda in giù (mano
+     appoggiata sulla coscia), col braccio alzato guarda il campo.
+     ========================================================= */
+  const _qa = new T.Quaternion(), _qb = new T.Quaternion(), _X = new T.Vector3(1, 0, 0), _Z = new T.Vector3(0, 0, 1);
+  function arm(p, s) {
+    const bw = p.bodyW, rA = bw * 0.27;
+    const Lu = 0.22 + bw * 0.2, Lf = 0.20 + bw * 0.16;
+    const si = s < 0 ? 0 : 1;
+    const rest = (p.rest && p.rest[si]) || POSE.hang;
+    const gl = LOW ? 0.65 : 1, rad = Math.round(14 * gl);
+
+    // colore della pelle lungo il braccio (y = distanza dalla spalla, negativa)
+    const P = p.armPaint, A = P ? new T.Color(P.a) : null, B = P ? new T.Color(P.b || P.a) : null;
+    const skin = new T.Color(p.skin), tmp = new T.Color();
+    const skinAt = (y, C) => {
+      if (!P) return C.copy(skin);
+      if (P.mode === "half") return C.copy(s < 0 ? A : B);
+      if (P.mode === "stripes") { const f = ((-y + 10) / 0.09) % 1; return C.copy(A).lerp(B, sstep(0.44, 0.5, f) - sstep(0.94, 1.0, f)); }
+      return C.copy(A);
+    };
+    const sleeve = p.sleeve !== null && p.sleeve !== undefined ? new T.Color(p.sleeve) : null;
+    const len = sleeve ? p.sleeveLen : 0;               // 0 = nudo, 0.5 = manica corta, 1 = lunga
+    const paintG = (g, y0, cut) => K.colorize(g, (x, y, z, i, C) => {
+      const yy = y + y0;                               // distanza dalla spalla
+      if (sleeve && yy > -cut) C.copy(sleeve); else skinAt(yy, C);
+    });
+
+    /* ---- braccio ---- */
+    const U = [];
+    const delt = new T.SphereGeometry(rA * 1.18, rad, Math.round(10 * gl));
+    delt.scale(1, 1.15, 1.05); delt.translate(0, -rA * 0.25, 0);
+    U.push({ g: paintG(delt, 0, len > 0 ? 1 : -1), c: null });
+    const up = new T.CylinderGeometry(rA * 1.08, rA * 0.88, Lu, rad, 6, true);
+    up.translate(0, -Lu / 2, 0);
+    U.push({ g: paintG(up, 0, len >= 1 ? 9 : len * Lu), c: null });
+    if (sleeve && len < 1) {                           // orlo della manica corta
+      const hem = new T.CylinderGeometry(rA * 1.20, rA * 1.17, Lu * len, rad, 1, true);
+      hem.translate(0, -Lu * len / 2, 0);
+      U.push({ g: hem, c: sleeve });
+      const lip = new T.TorusGeometry(rA * 1.15, rA * 0.07, 5, rad); lip.rotateX(PI / 2); lip.translate(0, -Lu * len, 0);
+      U.push({ g: lip, c: shade(p.sleeve, 0.85) });
+    }
+
+    /* ---- avambraccio ---- */
+    const F = [];
+    const elb = new T.SphereGeometry(rA * 0.93, rad, Math.round(8 * gl));
+    F.push({ g: paintG(elb, -Lu, len >= 1 ? 9 : -1), c: null });
+    const fo = new T.CylinderGeometry(rA * 0.92, rA * 0.64, Lf, rad, 5, true);
+    fo.translate(0, -Lf / 2, 0);
+    F.push({ g: paintG(fo, -Lu, len >= 1 ? Lu + Lf * 0.86 : -1), c: null });
+    if (len >= 1) {                                    // polsino della manica lunga
+      const cuff = new T.CylinderGeometry(rA * 0.78, rA * 0.76, Lf * 0.12, rad, 1, true);
+      cuff.translate(0, -Lf * 0.80, 0);
+      F.push({ g: cuff, c: shade(p.sleeve, 0.82) });
+    }
+
+    /* ---- mano (origine al polso, dita verso -y, palmo verso -z) ---- */
+    const ff = p.foamFinger && p.foamFinger.side === s;
+    const H = [];
+    const hc = skinAt(-(Lu + Lf), tmp).clone();
+    const sph = (sx, sy, sz, x, y, z) => { const g = new T.SphereGeometry(1, 12, 8); g.scale(sx, sy, sz); g.translate(x, y, z); H.push({ g, c: hc }); };
+    const cap = (r, l, x, y, z, rx, rz) => {
+      const g = new T.CapsuleGeometry(r, l, 3, 6); g.translate(0, -l / 2 - r, 0);
+      if (rx) g.rotateX(rx); if (rz) g.rotateZ(rz); g.translate(x, y, z); H.push({ g, c: hc });
+    };
+    if (!ff) {
+      if ((p.hand && p.hand[si]) === "fist") {
+        sph(rA * 0.92, rA * 1.0, rA * 0.70, 0, -rA * 0.95, -rA * 0.05);        // dorso e palmo
+        sph(rA * 0.90, rA * 0.52, rA * 0.62, 0, -rA * 1.72, -rA * 0.22);       // dita chiuse
+        for (let i = 0; i < 4; i++) sph(rA * 0.22, rA * 0.24, rA * 0.24, (i - 1.5) * rA * 0.42, -rA * 1.92, -rA * 0.02);   // nocche
+        cap(rA * 0.21, rA * 0.45, -s * rA * 0.55, -rA * 1.45, -rA * 0.55, 0, s * PI / 2);   // pollice sulle dita
+      } else {
+        sph(rA * 0.92, rA * 1.12, rA * 0.40, 0, -rA * 1.0, 0);                 // palmo
+        for (let i = 0; i < 4; i++) {
+          const l = rA * (i === 1 || i === 2 ? 0.95 : i === 0 ? 0.72 : 0.80);
+          cap(rA * 0.185, l, (i - 1.5) * rA * 0.43, -rA * 1.95, -rA * 0.04, 0.32, 0);
+        }
+        cap(rA * 0.21, rA * 0.62, -s * rA * 0.80, -rA * 0.55, -rA * 0.20, 0.25, -s * 0.75);   // pollice
+      }
+    }
+    // polsino / manona di gommapiuma (con l'indice al cielo se il braccio è alzato)
+    const kit = handKit(p, s, rA);
+    if (kit) {
+      if (ff && rest.sx + rest.ex < -PI / 2) kit.rotateY(PI);           // il "1" guarda il campo
+      H.push({ g: kit, c: null });
+    }
+    // oggetto in mano: costruito dritto, poi raddrizzato contro la posa a riposo
+    const pr = p.prop && p.prop[si];
+    if (pr) {
+      const G = [];
+      if (pr.kind === "drink") {
+        const r1 = 0.036, r0 = 0.028, h = 0.115;
+        const cupG = new T.CylinderGeometry(r1, r0, h, 14, 1, false);
+        const c0 = new T.Color(pr.color), band = new T.Color(pr.color === 0xf4f1ea ? 0xd42027 : 0xf4f1ea);
+        G.push({ g: K.colorize(cupG, (x, y, z, i, C) => C.copy(Math.abs(y) < h * 0.12 ? band : c0)), c: null });
+        const lid = new T.CylinderGeometry(r1 * 1.04, r1 * 1.04, 0.007, 14); lid.translate(0, h / 2 + 0.003, 0);
+        G.push({ g: lid, c: 0xf4f1ea });
+        const straw = new T.CylinderGeometry(0.0035, 0.0035, 0.09, 6); straw.rotateZ(0.18); straw.translate(0.008, h / 2 + 0.04, 0);
+        G.push({ g: straw, c: pick([0xd42027, 0x2f6db3, 0xf1c40f]) });
+        _qa.setFromAxisAngle(_X, rest.sx).multiply(_qb.setFromAxisAngle(_Z, s * rest.sz)).multiply(new T.Quaternion().setFromAxisAngle(_X, rest.ex)).invert();
+        for (const q of G) { q.g.applyQuaternion(_qa); q.g.translate(0, -rA * 1.15, -rA * 0.55 - r1); H.push(q); }
+      } else if (pr.kind === "pompom") {
+        const pom = new T.IcosahedronGeometry(rA * 2.3, LOW ? 1 : 2);
+        const pp = pom.attributes.position, CA = new T.Color(pr.a), CB = new T.Color(pr.b);
+        for (let i = 0; i < pp.count; i += 3) {                // un ciuffo per faccia, lunghezze a caso
+          const f = 0.75 + 0.6 * R();
+          for (let j = 0; j < 3; j++) pp.setXYZ(i + j, pp.getX(i + j) * f, pp.getY(i + j) * f, pp.getZ(i + j) * f);
+        }
+        pom.computeVertexNormals();
+        pom.translate(0, -rA * 1.4, 0);
+        H.push({ g: K.colorize(pom, (x, y, z, i, C) => C.copy(((i / 3) | 0) % 3 ? CA : CB)), c: null });
+      }
+    }
+    for (const q of H) { q.g.translate(0, -Lf, 0); F.push(q); }
+    return { upper: K.mergeParts(U), fore: K.mergeParts(F), Lu, Lf };
+  }
+
+  return { build, handKit, arm, TYPES, randomType, POSE };
 })();
 /* ============================================================
    BAKE DI TEXTURE SULLA GPU (condiviso: livello spazio, livello mare)
@@ -13690,27 +14329,77 @@ const SoldierModel = (function () {
   return { build, walk, buildSpear, SPEAR_TIP, ELBOW, FIST };
 })();
 /* ============================================================
-   STANDARD: FUMETTI DI DIALOGO SKIPPABILI
+   STANDARD: DIALOGHI A SOTTOTITOLI (stile GTA)
    ------------------------------------------------------------
-   Regola universale del gioco: ogni fumetto di dialogo (billboard a
-   fumetto, stile buildTauntBubble di 16-level-shop) si SALTA
-   CLICCANDOCI / TOCCANDOCI SOPRA. Vale per ogni fumetto futuro.
-     - register(mesh, onSkip): il mesh del fumetto diventa cliccabile
-       finché è visibile (lui e tutti i genitori); al tocco parte onSkip(),
-       che decide cosa vuol dire "saltare" per quel fumetto (nasconderlo,
-       passare alla battuta dopo, ...).
+   Regola universale del gioco: ogni battuta di dialogo appare in
+   SOVRIMPRESSIONE, testo bianco bordato di nero al centro in basso
+   dello schermo (#subtitles in hud.html, stile in game.css). Niente
+   più fumetti nel mondo 3D. Una battuta alla volta.
+     - say(owner, text, onSkip): mostra la battuta. `owner` è chi la
+       possiede (es. "medieval", "taunt"): richiamarla ogni frame con lo
+       stesso testo non fa nulla. onSkip (facoltativo) decide cosa vuol
+       dire "saltare" la battuta (passare alla dopo, ...); senza, il tocco
+       la nasconde e basta.
+     - clear(owner): la toglie se è ancora di `owner`; clear() senza
+       argomenti toglie qualsiasi battuta (cambio di livello, 14-levels).
      - tap(p): chiamata dall'input (09-input, onDown) a ogni tocco, PRIMA
-       delle altre guardie (cutscene, schermata d'acquisto): se il raggio
-       colpisce un fumetto visibile lo salta e ritorna true = tocco
-       consumato (niente tiro / reset palla).
+       delle altre guardie: un tocco SUL SOTTOTITOLO lo salta e ritorna
+       true = tocco consumato (niente tiro / reset palla).
    ============================================================ */
-const SpeechSkip = (function () {
-  const items = [];                    // { mesh, onSkip }
+const Subtitles = (function () {
+  let el = null, textEl = null;
+  let cur = null;                        // { owner, text, onSkip }
+  const PAD = 22;                        // px di margine attorno al testo per il tocco
+
+  function nodes() {
+    if (!el) {
+      el = document.getElementById("subtitles");
+      textEl = document.getElementById("subtitles-text");
+    }
+    return !!(el && textEl);
+  }
+
+  function say(owner, text, onSkip) {
+    if (cur && cur.owner === owner && cur.text === text) { cur.onSkip = onSkip || null; return; }
+    cur = { owner, text, onSkip: onSkip || null };
+    if (!nodes()) return;
+    textEl.textContent = text;
+    el.classList.add("on");
+  }
+
+  function clear(owner) {
+    if (!cur || (owner !== undefined && cur.owner !== owner)) return;
+    cur = null;
+    if (nodes()) el.classList.remove("on");
+  }
+
+  function tap(p) {
+    if (!cur || !nodes()) return false;
+    const r = textEl.getBoundingClientRect();
+    if (p.x < r.left - PAD || p.x > r.right + PAD || p.y < r.top - PAD || p.y > r.bottom + PAD) return false;
+    const it = cur;
+    if (it.onSkip) it.onSkip(); else clear(it.owner);
+    return true;
+  }
+
+  return { say, clear, tap, active: () => !!cur };
+})();
+
+/* ============================================================
+   BERSAGLI TOCCABILI NEL MONDO 3D
+   ------------------------------------------------------------
+   Un mesh registrato diventa toccabile finché è visibile (lui e tutti
+   i genitori, ed è in scena): al tocco parte onTap(). Lo usa la scala
+   del medioevo (20-level-medieval). tap(p) è chiamata da 09-input
+   subito dopo Subtitles.tap.
+   ============================================================ */
+const TapTargets = (function () {
+  const items = [];                    // { mesh, onTap }
   const _ray = new T.Raycaster();
   const _ndc = new T.Vector2();
 
-  function register(mesh, onSkip) {
-    items.push({ mesh, onSkip });
+  function register(mesh, onTap) {
+    items.push({ mesh, onTap });
   }
 
   // visibile davvero: lui e tutta la catena dei genitori, ed è nella scena
@@ -13728,7 +14417,7 @@ const SpeechSkip = (function () {
     _ndc.y = -(p.y / window.innerHeight) * 2 + 1;
     _ray.setFromCamera(_ndc, camera);
     for (const it of live) {
-      if (_ray.intersectObject(it.mesh, false).length) { it.onSkip(); return true; }
+      if (_ray.intersectObject(it.mesh, false).length) { it.onTap(); return true; }
     }
     return false;
   }
@@ -21857,9 +22546,12 @@ const HandShadow = (() => {
     renderer.render(ballHandsGroup, cam);
     restore();
     if (ballIn) {
+      // al posto del pallone può esserci il compagno (08k): la sagoma è il suo corpo
+      const bc = ballMesh.userData.caster || ballMesh;
+      if (bc !== ballMesh) casters.add(bc);
       renderer.autoClear = false;
-      prepare(ballMesh);
-      renderer.render(ballMesh, cam);
+      prepare(bc);
+      renderer.render(bc, cam);
       restore();
       renderer.autoClear = true;
     }
@@ -21901,17 +22593,16 @@ const HandShadow = (() => {
    Frame locale: +z = faccia (occhi), +y = su (antenne), −z = dietro
    (sedere). Unità: R = raggio del pallone di gioco (ball.r).
 
-   Comportamento: fluttua ACCANTO al giocatore, a sinistra della palla
-   in mano, e ne segue i movimenti (molla: arriva con un filo di ritardo).
-   Mentre la palla vola resta al fianco del giocatore, si sporge un poco
-   verso di lei e si gira a guardarla; tornata la palla, torna a guardare
-   il giocatore e la palla in mano. Le antenne ballonzolano con una molla
-   per antenna (punta che resta indietro quando il corpo accelera o gira,
-   poi rimbalza e si assesta), distribuita su 3 ossa.
+   Comportamento (2026-11-29): È LA PALLA DEL GIOCATORE. Prende il posto
+   del pallone (stessa posizione, in volo la stessa rotazione): in mano
+   tiene la faccia verso il giocatore. Le antenne ballonzolano con una
+   molla per antenna (punta che resta indietro quando il corpo accelera o
+   gira, poi rimbalza e si assesta), distribuita su 3 ossa. Nel PROLOGO il
+   pallone resta normale finché il fulmine non lo prende: finita
+   l'animazione del fulmine compare il compagno (setAwake, 20y / 20y2).
 
    Texture cotte sulla GPU una volta sola (GpuBake, globali: owner null);
    occhi e punte delle antenne sono shader animati, zero texture.
-   Visibile quando sono visibili le mani del tiratore.
    Companion.update(dt, t) dal loop (12-loop), dopo camera e mani.
    ============================================================ */
 const Companion = (function () {
@@ -22212,23 +22903,22 @@ const Companion = (function () {
     });
   }
 
-  /* ---------------- movimento ---------------- */
-  const pos = new T.Vector3(), vel = new T.Vector3();
-  const target = new T.Vector3(), lookPt = new T.Vector3();
-  const _ballLoc = new T.Vector3(0, -0.25, -1.25);   // palla in mano nel frame della camera (aggiornata quando è pronta)
+  /* ---------------- movimento: È LA PALLA DEL GIOCATORE ----------------
+     Il compagno prende il posto del pallone: segue ballMesh (posizione e,
+     in volo, la sua rotazione vera). ballMesh resta l'oggetto della fisica
+     e degli aiuti (i suoi figli, es. il magnete, si vedono ancora), ma il
+     pallone in sé sparisce dal disegno: passa allo strato 1, che né la
+     camera né le ombre disegnano. In mano gira la faccia verso il
+     giocatore; in volo gira con la palla. Palla di pietra accesa = torna il
+     pallone di pietra. Nel PROLOGO resta il pallone normale finché il
+     fulmine non lo ha preso (setAwake, 20y / 20y2). */
+  const _look = new T.Object3D(), _inv = new T.Matrix4();
   const _tmp = new T.Vector3(), _tmp2 = new T.Vector3(), _acc = new T.Vector3();
-  const _look = new T.Object3D(), _qBank = new T.Quaternion(), _qT = new T.Quaternion();
-  const _q = new T.Quaternion(), _qId = new T.Quaternion(), _inv = new T.Matrix4();
-  const _L = new T.Vector3(), _L2 = new T.Vector3();
+  const _q = new T.Quaternion(), _qId = new T.Quaternion();
+  const _L = new T.Vector3(), _L2 = new T.Vector3(), _last = new T.Vector3();
+  const qHold = new T.Quaternion(), qBall0Inv = new T.Quaternion();
   const BONE_SHARE = [0.5, 0.32, 0.25];
-  let placed = false;
-
-  function snap() {
-    pos.copy(target); vel.set(0, 0, 0);
-    g.position.copy(pos);
-    for (const a of antennas) a.ready = false;
-    placed = true;
-  }
+  let awake = true, shown = false, wasReady = true;
 
   function updateAntennas(dt) {
     g.updateMatrixWorld(true);
@@ -22247,63 +22937,62 @@ const Companion = (function () {
       const loc = _tmp2.copy(a.p).applyMatrix4(_inv);
       _L.copy(a.tipRest).sub(a.base);
       _L2.copy(loc).sub(a.base);
-      const len = _L.length();
       // niente pieghe assurde: punta entro ±35° dal riposo
       _q.setFromUnitVectors(_L.normalize(), _L2.normalize());
       const ang = 2 * Math.acos(Math.min(1, Math.abs(_q.w)));
       if (ang > 0.6) _q.slerp(_qId, 1 - 0.6 / ang);
-      if (len > 0) for (let k = 0; k < 3; k++) a.bones[k].quaternion.copy(_qId).slerp(_q, BONE_SHARE[k]);
+      for (let k = 0; k < 3; k++) a.bones[k].quaternion.copy(_qId).slerp(_q, BONE_SHARE[k]);
     }
   }
 
+  function faceCamera(out) {
+    _look.position.copy(g.position);
+    _look.lookAt(camera.position);          // +z (la faccia) verso il giocatore
+    return out.copy(_look.quaternion);
+  }
+
   function update(dt, t) {
-    const show = ballHandsGroup.visible && !level.transitioning;
-    g.visible = show;
     eyeUniforms.uTime.value = t;
-    if (!show) { placed = false; return; }
+    const stone = (typeof stoneActive === "function") && stoneActive();
+    const active = awake && !stone;
+    // il pallone vero sparisce dal disegno solo quando c'è il compagno al suo posto
+    ballMesh.layers.set(active ? 1 : 0);
+    ballMesh.userData.caster = active ? body : null;   // sagoma per l'ombra delle mani (08j)
+    const show = active && ballMesh.visible;
+    g.visible = show;
+    if (!show) { shown = false; return; }
     dt = Math.min(dt, 0.05);
 
-    // palla in mano: ricordo dov'è rispetto alla camera
-    camera.updateMatrixWorld();
-    if (ball.state === "ready" && ballMesh.visible) _ballLoc.copy(ballMesh.position).applyMatrix4(_inv.copy(camera.matrixWorld).invert());
-    // di lato, a sinistra della palla: più stretto sugli schermi stretti
-    const depth = Math.max(0.6, -_ballLoc.z);
-    const halfW = depth * Math.tan(camera.fov * Math.PI / 360) * camera.aspect;
-    const side = Math.min(0.40, halfW * 0.58);
-    target.set(_ballLoc.x - side, _ballLoc.y + 0.13 + 0.012 * Math.sin(t * 2.1), _ballLoc.z - 0.02);
-    camera.localToWorld(target);
-    const flying = ball.state !== "ready";
-    if (flying) {
-      // la palla vola: si sporge un poco verso di lei
-      _tmp.set(ball.x, ball.y, -ball.z).sub(target).multiplyScalar(0.12);
-      if (_tmp.length() > 0.25) _tmp.setLength(0.25);
-      target.add(_tmp);
+    g.position.copy(ballMesh.position);
+    const jump = !shown || _last.distanceToSquared(g.position) > 2.25;
+    _last.copy(g.position);
+    if (ball.state === "ready") {
+      // in mano: la faccia verso il giocatore
+      faceCamera(_q);
+      if (jump || !wasReady) g.quaternion.copy(_q);
+      else g.quaternion.slerp(_q, 1 - Math.exp(-12 * dt));
+      qHold.copy(g.quaternion);
+      wasReady = true;
+    } else {
+      // in volo / a terra: gira con la palla, a partire da come la tenevi
+      if (wasReady) { qBall0Inv.copy(ballMesh.quaternion).invert(); wasReady = false; }
+      g.quaternion.copy(ballMesh.quaternion).multiply(qBall0Inv).multiply(qHold);
     }
-    if (!placed || pos.distanceToSquared(target) > 9) snap();
+    if (jump) for (const a of antennas) a.ready = false;
+    shown = true;
 
-    // corpo a molla verso il bersaglio (segue la palla con un filo di ritardo)
-    _acc.copy(target).sub(pos).multiplyScalar(70).addScaledVector(vel, -12);
-    vel.addScaledVector(_acc, dt);
-    pos.addScaledVector(vel, dt);
-    g.position.copy(pos);
-
-    // sguardo: verso giocatore e palla in mano, o verso la palla in volo
-    if (flying) lookPt.set(ball.x, ball.y, -ball.z);
-    else lookPt.copy(camera.position).lerp(ballMesh.position, 0.35);
-    _look.position.copy(pos);
-    _look.lookAt(lookPt);
-    // si inclina un poco nella direzione in cui si muove
-    _tmp.set(vel.z, 0, -vel.x);
-    const sp = _tmp.length();
-    if (sp > 1e-4) _qBank.setFromAxisAngle(_tmp.multiplyScalar(1 / sp), Math.min(0.35, sp * 0.5));
-    else _qBank.identity();
-    _qT.copy(_qBank).multiply(_look.quaternion);
-    g.quaternion.slerp(_qT, 1 - Math.exp(-(flying ? 7 : 5) * dt));
+    // stessi segnali del pallone: bagliore del tiro a parabola / della palla in fiamme
+    const bm = ballMesh.material;
+    if (bm && bm.emissive) { bodyMat.emissive.copy(bm.emissive); bodyMat.emissiveIntensity = bm.emissiveIntensity; }
+    body.castShadow = ballMesh.castShadow;   // in mano l'ombra la fa la sagoma delle mani (08j)
 
     updateAntennas(dt);
   }
 
-  return { group: g, update };
+  // PROLOGO: false = pallone normale (prima del fulmine), true = il compagno
+  function setAwake(v) { awake = !!v; if (!awake) { g.visible = false; shown = false; ballMesh.layers.set(0); ballMesh.userData.caster = null; } }
+
+  return { group: g, update, setAwake, isAwake: () => awake };
 })();
 /* ============================================================
    INPUT — fionda sulla palla (schermo -> velocità 3D)
@@ -22954,10 +23643,11 @@ function grabbing() { return !!(level.current && level.current.grabHeld && level
 
 function onDown(e) {
   if (game.menuOpen || game.statsOpen || game.gameOver) return;
-  // FUMETTI DI DIALOGO: un tocco sul fumetto lo salta (05p), anche in cutscene
-  // o con la camera d'acquisto sul commerciante. Consuma il tocco.
+  // DIALOGHI: un tocco sul sottotitolo lo salta (05p), anche in cutscene o con
+  // la camera d'acquisto sul commerciante; poi i bersagli 3D toccabili (scala
+  // del medioevo). Consuma il tocco.
   if (!isGhostMouse(e) && !(e.target instanceof Element && e.target.closest("button")) &&
-      SpeechSkip.tap(pointerPos(e))) { e.preventDefault(); return; }
+      (Subtitles.tap(pointerPos(e)) || TapTargets.tap(pointerPos(e)))) { e.preventDefault(); return; }
   // SCHEDA aperta / TIRI FINITI / SCHERMATA D'ACQUISTO: niente tiri/telecamera dietro.
   if (game.buyOpen) return;
   if (e.target === muteEl ||
@@ -30453,6 +31143,7 @@ window.resetCompletedLevels = function () { completedLevels.clear(); };
 /* ingresso in un livello specifico (usato dall'hub e dal salto di debug) */
 function enterLevel(mod) {
   if (!mod) return;
+  Subtitles.clear();                   // nessuna battuta si porta dietro nel mondo nuovo
 
   // 1) snapshot + spegnimento della scena base
   realmSaved.vis.length = 0;
@@ -30497,6 +31188,7 @@ function enterLevel(mod) {
    Smonta il livello attivo e rimette la scena base. Non si chiama da sola: subito
    dopo si entra sempre in un altro mondo (switchLevel / exitLevel qui sotto). */
 function leaveLevel() {
+  Subtitles.clear();                   // le battute del mondo che si lascia spariscono con lui
   const mod = level.current;
   // il mondo del livello = ciò che è in scena e non c'era all'ingresso (scena
   // base e mondi già lasciati) né resta con la palla. Si raccoglie PRIMA di exit(),
@@ -41761,35 +42453,32 @@ const shopLevel = (function () {
   const purchaseCam = { phase: "off", blend: 0 };
 
   /* =========================================================
-     REAZIONE "TROPPO POVERO" — fumetto + lancio della buccia
+     REAZIONE "TROPPO POVERO" — insulto + lancio della buccia
      ---------------------------------------------------------
      Se il giocatore fa canestro in un canestro-acquisto SENZA avere i punti,
-     il commerciante lo insulta con un fumetto sopra la testa e — muovendo il
+     il commerciante lo insulta (sottotitolo, 05p) e — muovendo il
      braccio destro — gli scaglia una buccia di banana contro la camera.
      Vedi startPoorTaunt() / updatePoorTaunt() più in basso. ========= */
   let cashierGroup   = null;   // gruppo Three.js del commerciante (man)
   let cashierArmPivot = null;  // spalla destra incernierata: ruota per il lancio
   let cashierElbowPivot = null; // gomito destro: si piega nella carica, frusta nel lancio
   let cashierHand    = null;   // marker in punta al braccio (spawn della buccia)
-  let cashierMX = 0, cashierMZ = 0;   // posizione (x,z) del commerciante nel mondo
 
   /* ---- BANCHETTO ATTIVO ----
      Lo stesso banchetto (bancone + commerciante) esiste in due posti: il
      negozio e il covo del livello segreto (16-shop-lair.js). Tutta la messa
      in scena d'acquisto (camera sul commerciante, icona sopra la testa,
-     fumetto, buccia di banana) lavora sul banchetto ATTIVO: useStall() lo
+     buccia di banana) lavora sul banchetto ATTIVO: useStall() lo
      sceglie all'ingresso del livello. */
   let stallCX = COUNTER_X, stallCZ = COUNTER_Z, stallCashierZ = CASHIER_Z;
-  let stallRoot = null;        // gruppo-mondo che ospita fumetto e buccia
+  let stallRoot = null;        // gruppo-mondo che ospita la buccia
   let shopStall = null;        // banchetto del negozio (costruito in build)
   function useStall(st) {
     stallCX = st.cx; stallCZ = st.cz; stallCashierZ = st.cashierZ;
     stallRoot = st.root;
     cashierGroup = st.group; cashierArmPivot = st.armPivot; cashierHand = st.hand;
     cashierElbowPivot = st.elbowPivot;
-    cashierMX = st.cx; cashierMZ = st.cashierZ;
   }
-  let tauntBubble = null;      // billboard-fumetto (canvas) sopra la testa
   let tauntBanana = null;      // gruppo Three.js della buccia in volo
   const taunt = {
     phase: "off",              // off | windup | throw | fly
@@ -42575,76 +43264,18 @@ const shopLevel = (function () {
   }
 
   /* =========================================================
-     REAZIONE "TROPPO POVERO": fumetto insultante + buccia di banana
+     REAZIONE "TROPPO POVERO": insulto + buccia di banana
      ---------------------------------------------------------
-     Costruzione pigra (al primo scatto) di due oggetti figli di `world`:
-       - tauntBubble: un billboard "a fumetto" (canvas) con testo inglese e la
-         coda rivolta verso la bocca del commerciante; guarda sempre la camera;
-       - tauntBanana: una buccia di banana 3D (picciolo + collo + tre falde).
+     L'insulto è un sottotitolo in sovrimpressione (05p-subtitles), in
+     inglese. La buccia (tauntBanana: picciolo + collo + tre falde) si
+     costruisce pigra al primo scatto, figlia del banchetto attivo.
      startPoorTaunt() avvia l'animazione: il braccio destro si carica, scatta in
      avanti e rilascia la buccia verso la camera del giocatore; updatePoorTaunt(dt)
-     anima braccio, fumetto e volo della buccia frame per frame. ========= */
-  const TAUNT_TEXT = ["YOU'RE TOO POOR", "DON'T WASTE MY TIME!"];
+     anima braccio, battuta e volo della buccia frame per frame. ========= */
+  const TAUNT_TEXT = "You're too poor! Don't waste my time!";
+  const TAUNT_LIFE = 5.75;                   // s di battuta (reazione -20%: tempi ×1,25)
   const _tauntTmp = new T.Vector3();         // scratch: posizione mondo della mano
   const _tauntFwd = new T.Vector3();         // scratch: versore avanti della camera
-
-  function buildTauntBubble() {
-    const W = 760, H = 300;            // più largo: la frase ci sta tutta su una riga
-    const c = makeCanvas(W, H);
-    const g = c.getContext("2d");
-    g.clearRect(0, 0, W, H);
-
-    // corpo del fumetto: rettangolo arrotondato bianco + coda verso il basso
-    const bx = 24, by = 20, bw = W - 48, bh = H - 96, r = 46;
-    g.beginPath();
-    g.moveTo(bx + r, by);
-    g.arcTo(bx + bw, by,      bx + bw, by + bh, r);
-    g.arcTo(bx + bw, by + bh, bx,      by + bh, r);
-    g.arcTo(bx,      by + bh, bx,      by,      r);
-    g.arcTo(bx,      by,      bx + bw, by,      r);
-    g.closePath();
-    // coda che punta verso la bocca del commerciante (in basso)
-    g.moveTo(W * 0.40, by + bh - 2);
-    g.lineTo(W * 0.28, H - 16);
-    g.lineTo(W * 0.56, by + bh - 2);
-    g.closePath();
-    g.fillStyle = "#ffffff";
-    g.fill();
-    g.lineJoin = "round";
-    g.lineWidth = 10;
-    g.strokeStyle = "#111111";
-    g.stroke();
-
-    // testo su due righe, nero grassetto: STESSA dimensione per entrambe,
-    // ridotta finché la riga più lunga sta dentro al fumetto.
-    g.fillStyle = "#151515";
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    const cx = bx + bw / 2;
-    const usable = bw - 64;                 // margine interno sinistra/destra
-    let fs = 54;
-    const fits = (size) => {
-      g.font = "700 " + size + "px Arial, sans-serif";
-      return Math.max(g.measureText(TAUNT_TEXT[0]).width,
-                      g.measureText(TAUNT_TEXT[1]).width) <= usable;
-    };
-    while (fs > 20 && !fits(fs)) fs -= 2;
-    g.font = "700 " + fs + "px Arial, sans-serif";
-    g.fillText(TAUNT_TEXT[0], cx, by + bh * 0.38);
-    g.fillText(TAUNT_TEXT[1], cx, by + bh * 0.72);
-
-    const tex = canvasTexture(c, true);
-    const mat = new T.MeshBasicMaterial({
-      map: tex, transparent: true, depthTest: false, depthWrite: false,
-      toneMapped: false, side: T.DoubleSide
-    });
-    const mesh = new T.Mesh(new T.PlaneGeometry(2.2, 2.2 * H / W), mat);
-    mesh.renderOrder = 20;             // sopra il resto della scena
-    mesh.visible = false;
-    tauntBubble = mesh;                // il genitore lo sceglie startPoorTaunt (banchetto attivo)
-    // cliccandoci sopra il fumetto sparisce (la buccia parte lo stesso)
-    SpeechSkip.register(mesh, () => { mesh.visible = false; });
-  }
 
   /* BUCCIA DI BANANA 3D — copia fedele di O09LS.jpg (la usano entrambi i
      commercianti, negozio e covo). È costruita come una buccia VERA: un tubo
@@ -42978,15 +43609,14 @@ const shopLevel = (function () {
     tauntBanana = grp;          // il genitore lo sceglie startPoorTaunt (banchetto attivo)
   }
 
-  /* Avvia la reazione (fumetto su + braccio in carica). Chiamata dai rami
+  /* Avvia la reazione (battuta + braccio in carica). Chiamata dai rami
      "punti insufficienti" dei canestri-acquisto. Non si accavalla con sé stessa. */
   function startPoorTaunt() {
     if (!cashierGroup) return;                 // commerciante non ancora costruito
     if (taunt.phase !== "off") return;         // reazione già in corso
-    if (!tauntBubble) buildTauntBubble();
     if (!tauntBanana) buildTauntBanana();
-    // fumetto e buccia vivono nel mondo del banchetto attivo (negozio o covo)
-    stallRoot.add(tauntBubble, tauntBanana);
+    // la buccia vive nel mondo del banchetto attivo (negozio o covo)
+    stallRoot.add(tauntBanana);
 
     // penalità una-tantum: tutti i prezzi salgono di 100 (non cumulabile) e il
     // cartello-prezzo del covo viene ridisegnato col nuovo importo.
@@ -43000,9 +43630,8 @@ const shopLevel = (function () {
     if (cashierArmPivot) cashierArmPivot.rotation.set(0, 0, 0);
     if (cashierElbowPivot) cashierElbowPivot.rotation.set(0, 0, 0);
 
-    tauntBubble.visible = true;
-    tauntBubble.position.set(cashierMX, 2.55, cashierMZ);
-    tauntBubble.scale.setScalar(0.001);
+    // un tocco sul sottotitolo lo toglie (la buccia parte lo stesso)
+    Subtitles.say("taunt", TAUNT_TEXT);
   }
 
   /* Rilascia la buccia dalla mano del commerciante verso la camera, con arco. */
@@ -43062,19 +43691,8 @@ const shopLevel = (function () {
     if (taunt.phase === "off") return;
     taunt.t += dt;
 
-    // ---- fumetto: pop-in, tiene, svanisce; billboard verso la camera ----
-    if (tauntBubble && tauntBubble.visible) {
-      const life = 5.75, pop = 0.275, out = 0.5;  // tempi ×1,25 (reazione -20%)
-      let s;
-      if (taunt.t < pop)             s = taunt.t / pop;
-      else if (taunt.t < life - out) s = 1;
-      else if (taunt.t < life)       s = 1 - (taunt.t - (life - out)) / out;
-      else { s = 0; tauntBubble.visible = false; }
-      const ss = s * s * (3 - 2 * s);
-      tauntBubble.scale.setScalar(Math.max(0.001, ss));
-      tauntBubble.position.y = 2.55 + Math.sin(taunt.t * 4.8) * 0.02;
-      tauntBubble.quaternion.copy(camera.quaternion);
-    }
+    // ---- battuta: resta TAUNT_LIFE s, poi sparisce ----
+    if (taunt.t >= TAUNT_LIFE) Subtitles.clear("taunt");
 
     // ---- braccio: carica (di lato, mano dietro la testa) → scatto a frusta
     //      in avanti e giù → rilascio → torna lungo il fianco ----
@@ -43142,7 +43760,7 @@ const shopLevel = (function () {
     taunt.holdCam = false;
     if (cashierArmPivot) cashierArmPivot.rotation.set(0, 0, 0);
     if (cashierElbowPivot) cashierElbowPivot.rotation.set(0, 0, 0);
-    if (tauntBubble) tauntBubble.visible = false;
+    Subtitles.clear("taunt");
     if (tauntBanana) tauntBanana.visible = false;
   }
 /* =========================================================
@@ -44909,7 +45527,7 @@ function buildShopkeeper(opts) {
       }
     }
     // Yes premuto ma acquisto NON andato a buon fine per punti insufficienti
-    // (e oggetto non già posseduto): il commerciante lo insulta col fumetto e
+    // (e oggetto non già posseduto): il commerciante lo insulta (sottotitolo) e
     // gli scaglia la buccia di banana contro la camera. Copre anche i pulsanti
     // dev, che aprono la presentazione senza controllare il saldo.
     const already   = purchaseItem === "secret" ? secretBought : true;
@@ -44997,7 +45615,7 @@ function buildShopkeeper(opts) {
        - canestro IDENTICO a quello della palestra (hoopGroup globale,
          stessa fisica), ma più lontano: z = 7.0 dal giocatore;
        - canestro con punti sufficienti → presentazione d'acquisto
-         (camera sul commerciante + Yes/No); senza punti → fumetto e
+         (camera sul commerciante + Yes/No); senza punti → insulto e
          buccia di banana + prezzi +100 (stessa penalità del negozio).
      Si vende UN SOLO premio: la MINIGUN (08f-minigun.js), il cui
      modello 3D fluttua sopra il cartello e sopra la testa del
@@ -46803,7 +47421,7 @@ function buildShopkeeper(opts) {
     purchaseCam.phase = "off"; purchaseCam.blend = 0;
     game.buyOpen = false;
 
-    // reset reazione "troppo povero" (fumetto + buccia di banana)
+    // reset reazione "troppo povero" (insulto + buccia di banana)
     resetPoorTaunt();
 
     // reset primo piano schermo-inventario: camera libera, invito visibile
@@ -53482,7 +54100,7 @@ const medievalLevel = (function () {
      All'ingresso parte una piccola cutscene (input bloccato):
        1. il portone si apre e i soldati escono in fila dal cortile,
           schierandosi a ventaglio poco fuori dalle mura;
-       2. la camera ZOOMA su di loro e parlano a turno coi fumetti
+       2. la camera ZOOMA su di loro e parlano a turno (sottotitoli, 05p)
           (lo "stregone oscuro" uscito da un portale magico);
        3. lo zoom si toglie e marciano FRONTALMENTE verso il giocatore:
           partono tutti insieme dalla fila ma ognuno col SUO passo
@@ -53492,7 +54110,7 @@ const medievalLevel = (function () {
      05a-ball-damage.js): il 1° colpo fa VOLARE VIA LO SCUDO, il 2° li
      UCCIDE (cadono all'indietro e spariscono nel prato). Ogni caduto è
      rimpiazzato da uno nuovo che esce dal portone e marcia dritto.
-     I fumetti ci sono SOLO nell'intro.
+     Le battute ci sono SOLO nell'intro.
      Coordinate three (z negativo = verso il castello).
      ========================================================= */
   // m/s: passi della marcia verso il giocatore, uno diverso per soldato. Dalla
@@ -53520,10 +54138,10 @@ const medievalLevel = (function () {
   const ZOOM_FOV = 16;                        // gradi: teleobiettivo sul plotone
   // battute dell'intro: [chi parla (posto), testo, inizio, durata]
   const SPEECH = [
-    [0, "HALT! A DARK SORCERER CAME OUT OF A MAGIC PORTAL!", 4.6, 2.5],
-    [1, "WITCHCRAFT! HE BRINGS CURSED ORANGE ORBS!",        7.2, 2.3],
-    [1, "HE MUST NOT SET FOOT IN OUR KINGDOM!",             9.6, 2.3],
-    [0, "SHIELDS UP, MEN! DRIVE HIM AWAY!",                12.0, 2.3]
+    [0, "Halt! A dark sorcerer came out of a magic portal!", 4.6, 2.5],
+    [1, "Witchcraft! He brings cursed orange orbs!",        7.2, 2.3],
+    [1, "He must not set foot in our kingdom!",             9.6, 2.3],
+    [0, "Shields up, men! Drive him away!",                12.0, 2.3]
   ];
   // corpo per la palla: sfere lungo il busto (altezza dai piedi, raggio)
   // dai piedi alla punta dell'elmo, sovrapposte: nessun buco fra gambe, busto e testa
@@ -53615,7 +54233,7 @@ const medievalLevel = (function () {
     for (const f of flyingShields) dropObj(f.obj);
     soldiers.length = corpses.length = flyingShields.length = 0;
     refillAt = -1;
-    for (const b of bubbles) { b.owner = null; b.mesh.visible = false; }
+    Subtitles.clear("medieval"); subLine = -1;
   }
 
   function updateSoldiers(dt, t) {
@@ -54284,7 +54902,7 @@ const medievalLevel = (function () {
       _avg.set(0, 0, 0);
       for (const s of soldiers) _avg.add(s.g.position);
       _avg.multiplyScalar(1 / soldiers.length);
-      _avg.y += 2.1;                               // all'altezza delle teste (fumetti compresi)
+      _avg.y += 2.1;                               // all'altezza delle teste
       intro.center.lerp(_avg, 1 - Math.exp(-3 * dt));
     }
     const k = intro.zoom * intro.zoom * (3 - 2 * intro.zoom);
@@ -54296,88 +54914,26 @@ const medievalLevel = (function () {
   }
 
   /* =========================================================
-     FUMETTI dell'intro
-     Stile del fumetto del commerciante (buildTauntBubble, 16-level-shop):
-     rettangolo bianco arrotondato, bordo nero, coda verso la bocca,
-     testo nero in grassetto. Billboard verso la camera, sopra la testa.
+     DIALOGHI dell'intro (e di alleanza, dono e stregone)
+     Sottotitoli in sovrimpressione al centro in basso (05p-subtitles):
+     una battuta alla volta, un tocco sul testo la salta.
      ========================================================= */
-  const BUB_W = 760, BUB_H = 300, BUB_POP = 0.2;
-  const bubbles = [];
+  let subLine = -1;                    // battuta mostrata ora (-1 = nessuna)
 
-  function makeBubble() {
-    const c = makeCanvas(BUB_W, BUB_H);
-    const tex = canvasTexture(c, true);
-    const mesh = new T.Mesh(new T.PlaneGeometry(1, BUB_H / BUB_W), new T.MeshBasicMaterial({
-      map: tex, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false, side: T.DoubleSide
-    }));
-    mesh.renderOrder = 20;
-    mesh.visible = false;
-    world.add(mesh);
-    const b = { mesh, tex, c, owner: null, line: -1 };
-    SpeechSkip.register(mesh, () => skipLine(b));
-    return b;
-  }
-
-  // clic sul fumetto: salta subito alla battuta dopo (o, dopo l'ultima, allo
+  // tocco sul sottotitolo: salta subito alla battuta dopo (o, dopo l'ultima, allo
   // zoom d'uscita / all'urrà dei soldati). Si avanza l'orologio della scena: a
-  // fumetti in corso portone, zoom d'ingresso, mura e scala sono già conclusi,
+  // battute in corso portone, zoom d'ingresso, mura e scala sono già conclusi,
   // quindi nient'altro salta.
-  function skipLine(b) {
-    if (b.line < 0) return;
-    if (b.line >= WIZ_LINE0) skipWizardLine(b.line);
-    else if (b.line >= GIFT_LINE0) skipGiftLine(b.line);
-    else if (b.line >= ALLY_LINE0) {
-      const i = b.line - ALLY_LINE0;
+  function skipLine(line) {
+    if (line < 0) return;
+    if (line >= WIZ_LINE0) skipWizardLine(line);
+    else if (line >= GIFT_LINE0) skipGiftLine(line);
+    else if (line >= ALLY_LINE0) {
+      const i = line - ALLY_LINE0;
       finale.t = Math.max(finale.t, i + 1 < ALLY_SPEECH.length ? ALLY_SPEECH[i + 1][2] : ALLY.cheer);
     } else {
-      lvlTime = Math.max(lvlTime, b.line + 1 < SPEECH.length ? SPEECH[b.line + 1][2] : ZOOM_OUT[0]);
+      lvlTime = Math.max(lvlTime, line + 1 < SPEECH.length ? SPEECH[line + 1][2] : ZOOM_OUT[0]);
     }
-  }
-
-  // spezza la frase in (al massimo) due righe il più possibile bilanciate
-  function splitLines(g, text) {
-    const w = text.split(" ");
-    let best = [text], bestW = g.measureText(text).width;
-    for (let i = 1; i < w.length; i++) {
-      const a = w.slice(0, i).join(" "), b = w.slice(i).join(" ");
-      const m = Math.max(g.measureText(a).width, g.measureText(b).width);
-      if (m < bestW) { bestW = m; best = [a, b]; }
-    }
-    return best;
-  }
-
-  function drawBubble(b, text) {
-    const g = b.c.getContext("2d");
-    g.clearRect(0, 0, BUB_W, BUB_H);
-    const bx = 24, by = 20, bw = BUB_W - 48, bh = BUB_H - 96, r = 46;
-    g.beginPath();
-    g.moveTo(bx + r, by);
-    g.arcTo(bx + bw, by,      bx + bw, by + bh, r);
-    g.arcTo(bx + bw, by + bh, bx,      by + bh, r);
-    g.arcTo(bx,      by + bh, bx,      by,      r);
-    g.arcTo(bx,      by,      bx + bw, by,      r);
-    g.closePath();
-    // coda verso la bocca del soldato (in basso)
-    g.moveTo(BUB_W * 0.40, by + bh - 2);
-    g.lineTo(BUB_W * 0.30, BUB_H - 16);
-    g.lineTo(BUB_W * 0.56, by + bh - 2);
-    g.closePath();
-    g.fillStyle = "#ffffff"; g.fill();
-    g.lineJoin = "round"; g.lineWidth = 10; g.strokeStyle = "#111111"; g.stroke();
-
-    g.fillStyle = "#151515"; g.textAlign = "center"; g.textBaseline = "middle";
-    const usable = bw - 64;
-    let fs = 60, lines;
-    for (;;) {
-      g.font = "700 " + fs + "px Arial, sans-serif";
-      lines = splitLines(g, text);
-      if (fs <= 22 || Math.max(...lines.map((l) => g.measureText(l).width)) <= usable) break;
-      fs -= 2;
-    }
-    const cx = bx + bw / 2;
-    if (lines.length === 1) g.fillText(lines[0], cx, by + bh * 0.5);
-    else { g.fillText(lines[0], cx, by + bh * 0.33); g.fillText(lines[1], cx, by + bh * 0.70); }
-    b.tex.needsUpdate = true;
   }
 
   // battuta in corso: { line, text, g (chi parla), tt (s da quando è iniziata), dur } o null.
@@ -54400,25 +54956,15 @@ const medievalLevel = (function () {
     return null;
   }
 
-  // le battute (intro e alleanza), una alla volta, sopra la testa di chi parla
-  function updateBubbles() {
-    if (!bubbles.length) bubbles.push(makeBubble());
-    const b = bubbles[0];
+  // le battute (intro e alleanza), una alla volta, come sottotitoli
+  function updateSubtitles() {
     // solo durante le scene (intro saltata col tasto dev 🐉: le battute non devono uscire dopo)
     const L = currentLine();
-    if (!L) { b.owner = null; b.mesh.visible = false; b.line = -1; return; }
-    if (b.line !== L.line) { drawBubble(b, L.text); b.line = L.line; }
-    b.owner = L.g;
-    b.mesh.visible = true;
-    const tt = L.tt, dur = L.dur;
-    const p = L.g.position;
-    // circa un terzo della larghezza dello schermo, qualunque sia lo zoom
-    const d = camera.position.distanceTo(p);
-    const w = 2 * d * Math.tan(camera.fov * Math.PI / 360) * camera.aspect * 0.32;
-    const pop = Math.max(0.001, Math.min(1, tt / BUB_POP, (dur - tt) / BUB_POP));
-    b.mesh.scale.setScalar(w * pop);
-    b.mesh.position.set(p.x, p.y + (L.h || 2.15) + w * (BUB_H / BUB_W) * 0.5, p.z);   // h: chi è più alto (stregone)
-    b.mesh.quaternion.copy(camera.quaternion);
+    if (!L) { if (subLine >= 0) { Subtitles.clear("medieval"); subLine = -1; } return; }
+    if (L.line !== subLine) {
+      const line = subLine = L.line;
+      Subtitles.say("medieval", L.text, () => skipLine(line));
+    }
   }
 
   function update(dt, t) {
@@ -54458,7 +55004,7 @@ const medievalLevel = (function () {
       BeggarModel.setCount(beggar, Math.min(level.makes | 0, level.goalMakes), level.goalMakes);
       BeggarModel.animate(beggar, t, dt);
     }
-    updateBubbles();
+    updateSubtitles();
     // cortile della boss fight: parte già durante la salita (in cima alla scala)
     if (bossArena.on) updateBossArena(dt, t);
   }
@@ -54475,7 +55021,7 @@ const medievalLevel = (function () {
      cortile, dove sparisce. Un ruggito da dentro le mura.
      L'ombra è un decalco proiettato in avanti rispetto al drago (sole
      basso alle spalle) e adagiato vertice per vertice sul rialzo del prato.
-     Poi l'ALLEANZA (vedi sotto): soldati sulle mura, scala, fumetti, e la
+     Poi l'ALLEANZA (vedi sotto): soldati sulle mura, scala, battute, e la
      SALITA sulla scala al tocco del giocatore.
      Coordinate three (z negativo = verso il castello).
      ========================================================= */
@@ -54639,7 +55185,7 @@ const medievalLevel = (function () {
      nella feritoia accanto al capitano (scudo col leone) e la buttano giù:
      si ribalta in avanti, agganciata al ciglio, e batte sul prato.
      Poi, sempre ZOOMANDO su chi parla (la camera anticipa il prossimo),
-     chiedono l'alleanza al giocatore coi fumetti (skippabili, 05p);
+     chiedono l'alleanza al giocatore coi sottotitoli (skippabili, 05p);
      il capitano chiude invitandolo a salire e tutti alzano le lance.
      Poi la camera torna alla visuale di gioco e si aspetta il tocco
      sulla scala (SALITA, più sotto).
@@ -54670,10 +55216,10 @@ const medievalLevel = (function () {
   const RETREAT_SPEED = 2.6;         // m/s: corsa verso il portone
   // battute dell'alleanza: [feritoia di chi parla, testo, inizio, durata]
   const ALLY_SPEECH = [
-    [14, "STRANGER! THE RED DRAGON HAS COME BACK!",           12.0, 2.5],
-    [12, "OUR ARROWS BOUNCE OFF ITS SCALES...",               14.7, 2.3],
-    [21, "BUT YOUR ORANGE ORBS FLATTENED OUR BEST MEN!",      17.2, 2.6],
-    [18, "CLIMB THE LADDER AND SLAY THE DRAGON WITH US!",     20.1, 2.8]
+    [14, "Stranger! The red dragon has come back!",           12.0, 2.5],
+    [12, "Our arrows bounce off its scales...",               14.7, 2.3],
+    [21, "But your orange orbs flattened our best men!",      17.2, 2.6],
+    [18, "Climb the ladder and slay the dragon with us!",     20.1, 2.8]
   ];
   const wall = [];                   // soldati sulle mura: { g, gap, x, rise0, phase, arm }
   const wallByGap = {};
@@ -54720,7 +55266,7 @@ const medievalLevel = (function () {
                            new T.MeshBasicMaterial({ visible: false }));
     ladderHit.visible = false;
     ladder.add(ladderHit);
-    SpeechSkip.register(ladderHit, startClimb);
+    TapTargets.register(ladderHit, startClimb);
     ladder.visible = false;
     world.add(ladder);
     // inclinazione di riposo: il piede tocca il prato davanti al muro
@@ -54860,14 +55406,14 @@ const medievalLevel = (function () {
     // entra sulle mura; nel finale provvisorio torna alla visuale di gioco
     cine.k = _ss(ALLY.camIn[0], ALLY.camIn[1], at) * (1 - _ss(ALLY.cheer + 1.2, ALLY.end - 0.3, at));
     const footY = hill(LADDER_X, -(LADDER_FRONT + LADDER_L * Math.sin(ladderRest)));
-    // battuta in arrivo (la camera ci arriva un attimo prima del fumetto)
+    // battuta in arrivo (la camera ci arriva un attimo prima della battuta)
     let next = -1;
     for (let i = 0; i < ALLY_SPEECH.length; i++) if (at >= ALLY_SPEECH[i][2] - 0.7) next = i;
     const nextW = next >= 0 ? wallByGap[ALLY_SPEECH[next][0]] : null;
     if (at >= ALLY.cheer) {
       aim(LADDER_X * 0.6, (WALL_TOP + footY) / 2 + 0.8, WALL_Z + 1, 14, 10);       // tutti + la scala
     } else if (nextW) {
-      aim(nextW.x, WALL_TOP + 2.2, WALL_Z, 4.5, 5.2);                             // chi parla + fumetto
+      aim(nextW.x, WALL_TOP + 2.2, WALL_Z, 4.5, 5.2);                             // chi parla
     } else if (at >= ALLY.ladderTip) {
       aim(LADDER_X, (WALL_TOP + footY) / 2 + 0.6, WALL_Z + 1.4, 8, 8.5);          // scala che cade
     } else if (at >= ALLY.ladderUp - 0.4) {
@@ -54902,7 +55448,7 @@ const medievalLevel = (function () {
      Finita l'alleanza la camera è di nuovo quella del giocatore e la
      cutscene si ferma: la scala appoggiata al muro pulsa piano e aspetta
      il tocco (bersaglio invisibile più largo della scala, registrato in
-     SpeechSkip: il raycast al tocco vale per qualsiasi mesh). Al tocco,
+     TapTargets, 05p: il raycast al tocco vale per qualsiasi mesh). Al tocco,
      sempre in prima persona: palla e mani spariscono, il giocatore corre
      sul prato fino al piede della scala, la afferra, sale piolo dopo
      piolo (la testa scatta su a ogni piolo e dondola fra una mano e
@@ -54952,7 +55498,7 @@ const medievalLevel = (function () {
     ladderHit.visible = true;
   }
 
-  // tocco sulla scala (SpeechSkip)
+  // tocco sulla scala (TapTargets)
   function startClimb() {
     if (climb.state !== "wait") return;
     climb.state = "go";
@@ -56760,8 +57306,8 @@ const medievalLevel = (function () {
      ---------------------------------------------------------
      Appena saliti sulle mura il capitano (scudo col leone), rimasto
      nella feritoia accanto, porge al giocatore la BALESTRA di
-     BOSSFIGHT MEDIOEVO.jpg (05r-crossbow.js) e gli parla col fumetto
-     (skippabile, 05p); la camera si volta verso di lui. Finita la
+     BOSSFIGHT MEDIOEVO.jpg (05r-crossbow.js) e gli parla coi sottotitoli
+     (skippabili, 05p); la camera si volta verso di lui. Finita la
      battuta la balestra vola nelle mani del giocatore (aimRig, la
      posa della camera), la visuale torna sul cortile; poi a sinistra
      compare lo STREGONE che incanta i palloni col fulmine (20b2) e
@@ -56772,8 +57318,8 @@ const medievalLevel = (function () {
   const GIFT_LINE0 = 200;              // battute numerate da qui per lo skip (dopo intro e alleanza)
   // [testo, inizio, durata]
   const GIFT_SPEECH = [
-    ["NOW THAT WE ARE ALLIES, TAKE THIS... IT'S FOR YOU!", 1.1, 2.8],
-    ["USE YOUR ORANGE ORBS TO DESTROY THE DRAGON!",        4.0, 2.8]
+    ["Now that we are allies, take this... it's for you!", 1.1, 2.8],
+    ["Use your orange orbs to destroy the dragon!",        4.0, 2.8]
   ];
   const HELD_AT = new T.Vector3(-0.22, 1.4, 0.62);   // balestra in mano al capitano (sua coord. locale)
   // balestra impugnata, nel riferimento della camera (−z avanti): il pallone dove
@@ -57504,7 +58050,7 @@ const medievalLevel = (function () {
      WIZ_GAP, simmetrica a quella del capitano) compare in uno sbuffo di
      stelle uno STREGONE dalla veste blu stellata (05t-wizard.js). La
      visuale si gira verso di lui (la mira della balestra lo segue, così
-     l'arma resta in mano) e lui parla coi fumetti (skippabili, 05p):
+     l'arma resta in mano) e lui parla coi sottotitoli (skippabili, 05p):
      le sfere arancioni arrivano più lontano delle frecce e non si rompono
      sulla corazza del drago, quindi le incanta. Leva il bastone e un
      FULMINE parte dal cristallo e investe il pallone nella balestra: da lì
@@ -57529,12 +58075,11 @@ const medievalLevel = (function () {
   const WIZ_LINE0 = 300;               // battute numerate da qui per lo skip (dopo quelle del capitano)
   // [testo, inizio, durata]
   const WIZ_SPEECH = [
-    ["WAIT, STRANGER! YOUR ORANGE ORBS FLY FARTHER THAN THEIR ARROWS...", 1.6, 3.0],
-    ["...AND THEY DON'T BREAK AGAINST THE DRAGON'S ARMOR!",              4.8, 2.8],
-    ["LET ME CAST A SPECIAL SPELL ON YOUR ORBS TO DESTROY THE DRAGON!",   7.8, 3.0],
-    ["LIGHTNING... WRAP THESE ORBS!",                                    10.9, 1.9]
+    ["Wait, stranger! Your orange orbs fly farther than their arrows...", 1.6, 3.0],
+    ["...and they don't break against the dragon's armor!",              4.8, 2.8],
+    ["Let me cast a special spell on your orbs to destroy the dragon!",   7.8, 3.0],
+    ["Lightning... wrap these orbs!",                                    10.9, 1.9]
   ];
-  const WIZ_BUBBLE_H = 2.45;           // fumetto sopra la punta del cappello
   const SPARKS = 90;                   // stelline degli sbuffi
   const STRANDS = 3, STRAND_PTS = 14;  // 0 = fulmine, 1-2 = rami
   const wiz = { g: null, face: 0, prev: -1, talk: 0, aimY: 0, aimP: 0, look: new T.Vector3(),
@@ -58053,9 +58598,9 @@ const medievalLevel = (function () {
     const wt = gift.t - WIZ_T0;
     const i = WIZ_SPEECH.findIndex(([, t0, dur]) => wt >= t0 && wt < t0 + dur);
     return i < 0 || !wiz.g ? null
-      : { line: WIZ_LINE0 + i, text: WIZ_SPEECH[i][0], g: wiz.g, tt: wt - WIZ_SPEECH[i][1], dur: WIZ_SPEECH[i][2], h: WIZ_BUBBLE_H };
+      : { line: WIZ_LINE0 + i, text: WIZ_SPEECH[i][0], g: wiz.g, tt: wt - WIZ_SPEECH[i][1], dur: WIZ_SPEECH[i][2] };
   }
-  // clic sul fumetto: alla battuta dopo; dopo l'ultima (il grido dell'incantesimo) subito il fulmine
+  // tocco sul sottotitolo: alla battuta dopo; dopo l'ultima (il grido dell'incantesimo) subito il fulmine
   function skipWizardLine(line) {
     const i = line - WIZ_LINE0;
     const next = i + 1 < WIZ_SPEECH.length ? WIZ_SPEECH[i + 1][1] : WIZ.bolt[0];
@@ -60677,7 +61222,7 @@ const technoLevel = (function () {
    palla non ci entra. Il canestro NON viene risucchiato (opts.keepHoop).
    Aperto il portale parte il FINALE (20y2-garden-finale.js): alieni in massa,
    fulmini viola, il fulmine grande sugli alberi e le case, il fulmine che
-   prende la palla (che resta in mano e PARLA, due fumetti), poi un piccolo
+   prende la palla (che resta in mano e PARLA, due sottotitoli), poi un piccolo
    portale con dentro la palestra davanti al giocatore, che ci entra → palestra.
 
    Livello di INTERMEZZO: tiri infiniti, niente potenziamenti volanti.
@@ -61910,6 +62455,7 @@ const gardenLevel = (function () {
     rift.setSeaOpen(false);                    // portale chiuso: si riapre dopo PORTAL_AT_S
     rift.enter();
     finale.reset();                            // finale spento: riparte col portale
+    Companion.setAwake(false);                 // pallone normale finché il fulmine non lo prende (20y2)
     PL.k = -1;
     portalLight(0);                            // di nuovo la luce del mattino
     setFlash(0);
@@ -61918,6 +62464,7 @@ const gardenLevel = (function () {
   function exit() {
     if (opening.active()) opening.finishNow();
     finale.reset();
+    Companion.setAwake(true);                  // fuori dal prologo la palla è sempre il compagno (08k)
     if (world) scene.remove(world);
     if (prevEnv) scene.environment = prevEnv;
     prevEnv = null;
@@ -61986,7 +62533,7 @@ function startGardenIntro() {
              ed eterea, avvolta nell'AURA DIMENSIONALE dell'oggetto tronco
              (Substitution.forceAura, 13b);
      +1 s    PRIMO PIANO delle mani che guardano la palla, e la palla PARLA
-             con due fumetti in inglese (LINES, si saltano col tocco);
+             con due sottotitoli in inglese (LINES, si saltano col tocco);
      poi     la visuale torna su e davanti al giocatore si apre un PICCOLO
              PORTALE (lo stesso del varco, makeRiftPortal, in piccolo) con
              dentro la fotografia della PALESTRA (foto fissa assets/portali/palestra.jpg, PortalPhotos 05h3); il
@@ -62012,11 +62559,11 @@ function makeGardenFinale(ctx) {
   const AURA_HELD = 1.6;                // ...poi si posa attorno alla palla in mano
   const ZAP = 1.0;                      // s folgorata in mano prima del primo piano
   const ZOOM_IN = 0.9, ZOOM_OUT = 0.9;  // primo piano sulle mani / ritorno alla visuale
-  const LINES = [                       // la palla parla (due fumetti, si saltano col tocco)
-    "HEY YOU! THERE'S NO TIME TO EXPLAIN... THEY HAVE ARRIVED ON YOUR PLANET...",
-    "ALRIGHT KID, I'LL OPEN A PORTAL TO ESCAPE. YOUR PLANET IS ABOUT TO BE DESTROYED. MOVE!"
+  const LINES = [                       // la palla parla (due sottotitoli, si saltano col tocco)
+    "Hey you! There's no time to explain... they have arrived on your planet...",
+    "Alright kid, I'll open a portal to escape. Your planet is about to be destroyed. Move!"
   ];
-  const LINE_DUR = [5.2, 5.8];          // s di ogni fumetto
+  const LINE_DUR = [5.2, 5.8];          // s di ogni battuta
   const OPEN = 1.3, HOLD = 0.5, WALK = 1.7;      // piccolo portale: apertura, attesa, ci si entra
   const MINI = { z: 2.8, y: 1.5, R: 1.35 };      // piccolo portale: davanti al giocatore (m, fisiche)
   const PC = new T.Vector3(ctx.portal.x, ctx.portal.y, ctx.portal.z);   // centro del portale
@@ -62445,7 +62992,7 @@ function makeGardenFinale(ctx) {
                 camPos: new T.Vector3(), look: new T.Vector3(), look0: new T.Vector3(), fov: 0,
                 spot0: { x: 0, y: 0, z: 0, yaw: 0 } };
   const ballP = new T.Vector3(), _e = new T.Vector3(), _cl = new T.Vector3(), _lb = new T.Vector3(),
-        _f3 = new T.Vector3(), _pc = new T.Vector3(), _pl = new T.Vector3();
+        _pc = new T.Vector3(), _pl = new T.Vector3();
   function ballWorld(out) { return out.set(ball.x, ball.y, -ball.z); }
 
   function ballStrike() {
@@ -62473,110 +63020,21 @@ function makeGardenFinale(ctx) {
     cap.look0.copy(camera.position).addScaledVector(_a, 10);
   }
 
-  /* ---------- i fumetti della palla (stile buildTauntBubble, 16-level-shop) ---------- */
-  const BUB_W = 900, BUB_H = 420;
-  let bubble = null;
-  // la frase su una, due o tre righe, il più possibile bilanciate
-  function splitLines(g, text, usable) {
-    if (g.measureText(text).width <= usable) return [text];
-    const w = text.split(" ");
-    const wid = (a) => g.measureText(a).width;
-    let two = [text], twoW = 1e9;
-    for (let i = 1; i < w.length; i++) {
-      const a = w.slice(0, i).join(" "), b = w.slice(i).join(" ");
-      const m = Math.max(wid(a), wid(b));
-      if (m < twoW) { twoW = m; two = [a, b]; }
-    }
-    if (twoW <= usable) return two;
-    let three = two, threeW = 1e9;
-    for (let i = 1; i < w.length - 1; i++) {
-      for (let j = i + 1; j < w.length; j++) {
-        const a = w.slice(0, i).join(" "), b = w.slice(i, j).join(" "), c = w.slice(j).join(" ");
-        const m = Math.max(wid(a), wid(b), wid(c));
-        if (m < threeW) { threeW = m; three = [a, b, c]; }
-      }
-    }
-    return three;
-  }
-  function buildBubble() {
-    const c = makeCanvas(BUB_W, BUB_H);
-    const tex = canvasTexture(c, true);
-    const mesh = new T.Mesh(new T.PlaneGeometry(1, BUB_H / BUB_W), new T.MeshBasicMaterial({
-      map: tex, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false, side: T.DoubleSide
-    }));
-    mesh.renderOrder = 20;
-    mesh.visible = false;
-    mesh.frustumCulled = false;
-    ctx.world.add(mesh);
-    bubble = { mesh, tex, c };
-    // clic sul fumetto: battuta dopo (dopo l'ultima si apre il portale)
-    SpeechSkip.register(mesh, () => { if (cap.line >= 0) nextLine(); });
-  }
-  function drawBubble(text) {
-    const g = bubble.c.getContext("2d");
-    g.clearRect(0, 0, BUB_W, BUB_H);
-    const bx = 24, by = 20, bw = BUB_W - 48, bh = BUB_H - 100, r = 50;
-    g.beginPath();
-    g.moveTo(bx + r, by);
-    g.arcTo(bx + bw, by,      bx + bw, by + bh, r);
-    g.arcTo(bx + bw, by + bh, bx,      by + bh, r);
-    g.arcTo(bx,      by + bh, bx,      by,      r);
-    g.arcTo(bx,      by,      bx + bw, by,      r);
-    g.closePath();
-    // coda verso la palla (in basso, al centro: la palla sta sotto il fumetto)
-    g.moveTo(BUB_W * 0.44, by + bh - 2);
-    g.lineTo(BUB_W * 0.50, BUB_H - 14);
-    g.lineTo(BUB_W * 0.58, by + bh - 2);
-    g.closePath();
-    g.fillStyle = "#ffffff"; g.fill();
-    g.lineJoin = "round"; g.lineWidth = 10; g.strokeStyle = "#111111"; g.stroke();
-    // testo nero grassetto, righe della STESSA misura, ridotte finché stanno dentro
-    g.fillStyle = "#151515"; g.textAlign = "center"; g.textBaseline = "middle";
-    const usable = bw - 70;
-    let fs = 64, lines;
-    for (;;) {
-      g.font = "700 " + fs + "px Arial, sans-serif";
-      lines = splitLines(g, text, usable);
-      const fitsH = lines.length * fs * 1.18 <= bh - 30;
-      if (fs <= 22 || (fitsH && Math.max(...lines.map((l) => g.measureText(l).width)) <= usable)) break;
-      fs -= 2;
-    }
-    const cx = bx + bw / 2, step = fs * 1.18, y0 = by + bh / 2 - step * (lines.length - 1) / 2;
-    lines.forEach((l, i) => g.fillText(l, cx, y0 + step * i));
-    bubble.tex.needsUpdate = true;
-  }
+  /* ---------- la palla parla: sottotitoli in sovrimpressione (05p) ---------- */
   function startLine(i) {
     cap.line = i; cap.lt = 0;
-    drawBubble(LINES[i]);
-    bubble.mesh.visible = true;
+    // tocco sul sottotitolo: battuta dopo (dopo l'ultima si apre il portale)
+    Subtitles.say("prologue", LINES[i], () => { if (cap.line >= 0) nextLine(); });
     AudioFX.playArcSnap(0.35);                        // la palla "sfrigola" quando parla
     Haptics.pulse(80);
   }
   function nextLine() {
     if (cap.line + 1 < LINES.length) { startLine(cap.line + 1); return; }
     cap.line = -1;
-    bubble.mesh.visible = false;
+    Subtitles.clear("prologue");
     cap.phase = 2; cap.pt = 0; cap.sounds = 0;
     placeMini();
   }
-  // fumetto sopra la palla, sempre rivolto alla camera e a misura di schermo
-  function layBubble() {
-    if (cap.line < 0) return;
-    const m = bubble.mesh, d = 0.6;
-    const visH = 2 * d * Math.tan(camera.fov * Math.PI / 360), visW = visH * camera.aspect;
-    const pop = Math.min(1, cap.lt / 0.2), dur = LINE_DUR[cap.line];
-    const fade = clamp01((dur - cap.lt) / 0.2);
-    const grow = pop < 1 ? 0.6 + 0.4 * (1 - Math.pow(1 - pop, 3)) + 0.08 * Math.sin(Math.PI * pop) : 1;
-    const wdt = Math.min(visW * 0.9, visH * 1.25) * grow;
-    const hgt = wdt * BUB_H / BUB_W;
-    camera.getWorldDirection(_f3);
-    _a.set(0, 1, 0).applyQuaternion(camera.quaternion);
-    m.position.copy(camera.position).addScaledVector(_f3, d).addScaledVector(_a, visH / 2 - hgt / 2 - visH * 0.06);
-    m.quaternion.copy(camera.quaternion);
-    m.scale.setScalar(wdt);
-    m.material.opacity = Math.min(pop * 1.5, fade);
-  }
-
   /* ---------- il piccolo portale verso la palestra ---------- */
   let mini = null, miniG = null;
   function buildMini() {
@@ -62623,7 +63081,11 @@ function makeGardenFinale(ctx) {
       cap.camPos.copy(_e);
       cap.look.lerpVectors(cap.look0, ballP, 0.25 * smooth(clamp01(c / ZAP)));
       cap.fov = 0;
-      if (c >= ZAP) { cap.phase = 1; cap.pt = 0; }
+      if (c >= ZAP) {
+        cap.phase = 1; cap.pt = 0;
+        // finita l'animazione del fulmine il pallone diventa il COMPAGNO (08k), faccia al giocatore
+        Companion.setAwake(true);
+      }
     } else if (cap.phase === 1) {
       cap.pt += dt;
       const u = smooth(clamp01(cap.pt / ZOOM_IN));
@@ -62704,7 +63166,6 @@ function makeGardenFinale(ctx) {
     camera.fov = baseFov(camera.aspect) + game.fovKick * 4 + cap.fov;
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
-    layBubble();
     return true;
   }
 
@@ -62723,7 +63184,6 @@ function makeGardenFinale(ctx) {
     bakeImpostor();
     buildSwarm();
     buildNear();
-    buildBubble();
     buildMini();
   }
 
@@ -62781,7 +63241,7 @@ function makeGardenFinale(ctx) {
       Substitution.forceAura(0);
     }
     cap.line = -1;
-    bubble.mesh.visible = false;
+    Subtitles.clear("prologue");
     // il portale piccolo di nuovo chiuso (fotografia della palestra pronta, nascosto)
     mini.enter();
     mini.setTear(0, 0, 0, 0, 0);
@@ -65812,6 +66272,19 @@ const OldGym = (function () {
     return { x: st.ox * (st.F + d) + st.rx * u, y: st.t0 + st.rise * row + 0.24, z: st.oz * (st.F + d) + st.rz * u };
   }
   const inAisle = () => false;
+  /* seggiolino più vicino a un posto del pubblico (coordinate di gioco): i
+     tifosi seduti (21-hub-6) si centrano lì e ne copiano il colore */
+  let seatList = null;
+  function seatAt(x, z) {
+    if (!seatList) return null;
+    let best = null, bd = 0.3;
+    for (const st of seatList) {
+      if (Math.abs(-st.z - z) > 0.35) continue;
+      const d = Math.abs(st.x - x);
+      if (d < bd) { bd = d; best = st; }
+    }
+    return best ? { x: best.x, color: best.color } : null;
+  }
 
   /* =========================================================
      COSTRUZIONE — il vecchio 06-lights.js, dentro al gruppo G
@@ -66349,6 +66822,7 @@ const OldGym = (function () {
         }
       }
     }
+    seatList = seats;
     const plastic = new T.MeshStandardMaterial({ name: "gymSeat", roughness: 0.42, metalness: 0.0 });
     const steel = new T.MeshStandardMaterial({ name: "gymSeatLeg", color: 0x2a2f38, roughness: 0.5, metalness: 0.7 });
     const instanced = (geo, material, n) => {
@@ -66478,7 +66952,7 @@ const OldGym = (function () {
   }
 
   return {
-    build, update, refresh, groundAt, standAt, seatSpot, inAisle, STANDS,
+    build, update, refresh, groundAt, standAt, seatSpot, seatAt, inAisle, STANDS,
     look: () => look,
     DIM: {
       HX, HZ, CH: 0, H: CEIL_Y, DIAG: HX + HZ + 50,          // niente smussi d'angolo
@@ -66549,55 +67023,55 @@ function fanColored(geo, hex) {
 }
 
 /* Braccio articolato del tifoso: spalla (pivot del gruppo) + gomito.
-   A riposo pende lungo il fianco come i vecchi moncherini; nelle coreografie
-   (onda / mani in testa) spalla e gomito ruotano — vedi updateCrowd().
-   Colori e accessori vengono dal vestiario del tifoso (CrowdFans.build):
-   manica = p.sleeve, avambraccio = p.fore (pelle con le maniche corte),
-   mano = incarnato; polsino / manona "#1" = CrowdFans.handKit.
+   Geometria (braccio, avambraccio, mano vera, manica, pittura, oggetti in
+   mano) in CrowdFans.arm (05g). Figli del gomito: [0] = avambraccio con la
+   mano, [1] = punto della mano (lo usano gli striscioni di 21-hub-7).
+   Ogni braccio ha la sua posa a riposo (a.rest: in grembo, alzato, a V…),
+   le coreografie lo portano al cielo e poi ce lo riportano.
    s = lato (+1 destra, -1 sx). */
 function buildFanArm(p, s) {
-  const Lu = p.shoulderY * 0.46;         // braccio (spalla → gomito)
-  const Lf = p.shoulderY * 0.44;         // avambraccio (gomito → mano)
-  const rA = p.bodyW * 0.26;
+  const A = CrowdFans.arm(p, s);
   const grp = new T.Group();             // pivot = spalla
   grp.position.set(s * p.bodyW * 1.02, p.shoulderY * 0.9, 0);
 
-  const upper = new T.Mesh(fanColored(new T.CapsuleGeometry(rA, Lu, 3, 8), p.sleeve), fanMat);
-  upper.position.y = -Lu * 0.5;
+  const upper = new T.Mesh(A.upper, fanMat);
   upper.castShadow = true;
   grp.add(upper);
 
   const elbow = new T.Group();           // pivot = gomito
-  elbow.position.y = -Lu;
+  elbow.position.y = -A.Lu;
   grp.add(elbow);
 
-  const fore = new T.Mesh(fanColored(new T.CapsuleGeometry(rA * 0.9, Lf, 3, 8), p.fore), fanMat);
-  fore.position.y = -Lf * 0.5;
+  const fore = new T.Mesh(A.fore, fanMat);
   fore.castShadow = true;
   elbow.add(fore);
 
-  const hand = new T.Mesh(fanColored(new T.SphereGeometry(rA * 1.15, 8, 6), p.skin), fanMat);
-  hand.position.y = -Lf;
+  const hand = new T.Object3D();         // punto della mano
+  hand.position.y = -A.Lf;
   elbow.add(hand);
 
-  const kit = CrowdFans.handKit(p, s, rA);   // polsino / manona di gommapiuma
-  if (kit) {
-    const km = new T.Mesh(kit, fanMat);
-    km.position.y = -Lf;
-    km.castShadow = true;
-    elbow.add(km);
-  }
-
-  return { grp, elbow, side: s };
+  const rest = (p.rest && p.rest[s < 0 ? 0 : 1]) || CrowdFans.POSE.hang;
+  return { grp, elbow, side: s, rest, pose: { sx: rest.sx, sz: rest.sz, ex: rest.ex } };
 }
 
 /* costruisce il modello di UN tifoso già in `fans` e lo mette in scena.
    Usato dal pubblico di base e da quello che cresce (21-hub-7-crowd-growth.js). */
 function spawnFanMesh(p) {
-  // rivolto verso il centro del campo, da qualunque gradinata
-  p.baseYaw = Math.atan2(-p.x, p.z - 1.25) + (Math.random() - 0.5) * 0.25;
-  // corpo + testa (imposta anche p.bodyW / p.shoulderY usati dalle braccia)
+  // rivolto verso il centro del campo, da qualunque gradinata. Chi è seduto
+  // resta dritto sul suo seggiolino (al centro del seggiolino vero, se la sala
+  // lo sa dire) e gira la testa verso il campo.
+  const toCourt = Math.atan2(-p.x, p.z - 1.25);
+  if (p.seated) {
+    const st = HubGym.seatAt ? HubGym.seatAt(p.x, p.z) : null;
+    if (st) { p.x = st.x; p.seatColor = st.color; }
+    const yaw = Math.atan2(-p.x, p.z - 1.25);
+    p.baseYaw = yaw * 0.12 + (Math.random() - 0.5) * 0.06;
+    p.headYaw = Math.max(-0.55, Math.min(0.55, yaw - p.baseYaw));
+  } else p.baseYaw = toCourt + (Math.random() - 0.5) * 0.25;
+  // corpo + testa (imposta anche p.bodyW / p.shoulderY usati dalle braccia, e
+  // per chi è seduto la quota p.y del busto)
   const m = CrowdFans.build(p);
+  if (p.scale && p.scale !== 1) m.scale.setScalar(p.scale);
   m.position.set(p.x, p.y, -p.z);
   m.rotation.set(0, p.baseYaw, 0);
   // i due portatori di bastone non esistono fuori dalla penalità: nascono
@@ -66612,12 +67086,11 @@ function spawnFanMesh(p) {
   m.add(armL.grp);
   m.add(armR.grp);
   p.arms = [armL, armR];
-  // posa corrente delle braccia (lerp verso il target in updateCrowd):
+  // posa corrente di ogni braccio (a.pose, lerp verso il target in updateCrowd):
   // sx = rotazione spalla X, sz = splay spalla Z (specchiato per lato), ex = piega gomito
-  p.armPose = { sx: 0, sz: 0.14, ex: 0.12 };
   for (const a of p.arms) {
-    a.grp.rotation.set(p.armPose.sx, 0, a.side * p.armPose.sz);
-    a.elbow.rotation.set(p.armPose.ex, 0, 0);
+    a.grp.rotation.set(a.pose.sx, 0, a.side * a.pose.sz);
+    a.elbow.rotation.set(a.pose.ex, 0, 0);
   }
 }
 
@@ -66665,10 +67138,9 @@ function updateCrowd(t, dt) {
        sincrono (stesso lato per tutti) */
   const swaying = game.crowdSwayTimer > 0;
   const sway    = swaying ? Math.sin(tt * 3.2) : 0;   // fase condivisa = tutti sincroni
-  // target della posa braccia (uguale per tutti; sz è specchiato per lato)
-  let tSx, tSz, tEx;
-  if (swaying) { tSx = Math.PI * 0.98; tSz = 0.18; tEx = 0.0;  }
-  else         { tSx = 0.0;            tSz = 0.14; tEx = 0.12; }
+  // durante l'onda tutte le braccia al cielo (sz è specchiato per lato);
+  // altrimenti ognuno torna alla SUA posa a riposo (a.rest)
+  const UP = { sx: -Math.PI * 0.98, sz: 0.18, ex: 0.0 };
   const k = 1 - Math.exp(-9 * (dt || 0.016));   // smorzamento del lerp verso il target
 
   for (let i = 0; i < fans.length; i++) {
@@ -66693,10 +67165,10 @@ function updateCrowd(t, dt) {
       p.mesh.position.set(p.x, p.y, -p.z);
       p.mesh.rotation.set(0, p.baseYaw, 0);
       if (p.arms && !p.holderSide) {
-        p.armPose.sx = 0; p.armPose.sz = 0.14; p.armPose.ex = 0.12;
         for (const a of p.arms) {
-          a.grp.rotation.set(0, 0, a.side * 0.14);
-          a.elbow.rotation.set(0.12, 0, 0);
+          Object.assign(a.pose, a.rest);
+          a.grp.rotation.set(a.rest.sx, 0, a.side * a.rest.sz);
+          a.elbow.rotation.set(a.rest.ex, 0, 0);
         }
       }
       continue;
@@ -66715,9 +67187,11 @@ function updateCrowd(t, dt) {
     const jumpAngry = angerFactor > 0.05
       ? Math.abs(Math.sin(tt * 11.0 + p.phase * 1.8)) * 0.24 * angerFactor
       : 0;
-    const jump = Math.max(jumpHype, jumpAngry);
+    // chi è seduto saltella sul seggiolino invece di saltare (i piedi restano giù)
+    const sit  = p.seated ? 0.28 : 1;
+    const jump = Math.max(jumpHype, jumpAngry) * sit;
     const bob  = Math.sin(tt * (1.6 + angerFactor * 6.0) + p.phase)
-               * (0.015 + angerFactor * 0.05);
+               * (0.015 + angerFactor * 0.05) * sit;
 
     // Quando arrabbiato: si sporge e ondeggia (inclinazione sul busto)
     const tilt  = angerFactor > 0.05
@@ -66725,23 +67199,24 @@ function updateCrowd(t, dt) {
       : Math.sin(tt * 1.4 + p.phase) * 0.02;
 
     // ondeggio dell'onda: si sovrappone all'inclinazione base
-    const swayTilt = swaying ? sway * 0.22 : 0;
+    const swayTilt = swaying ? sway * 0.22 * (p.seated ? 0.45 : 1) : 0;
     // durante l'onda un saltello leggero e sincrono dà vita agli spalti
     const swayJump = swaying ? Math.max(0, Math.sin(tt * 3.2 + Math.PI / 2)) * 0.05 : 0;
 
     // ogni tifoso è una mesh a sé: muovo direttamente il suo transform
     p.mesh.position.set(p.x, p.y + jump + bob + swayJump, -p.z);
-    p.mesh.rotation.set(0, p.baseYaw, tilt + swayTilt);
+    p.mesh.rotation.set(0, p.baseYaw, (tilt + swayTilt) * (p.seated ? 0.5 : 1));
 
     // posa delle braccia: i portatori di pertica restano esclusi (le loro
     // braccia servono ai bastoni della penalità), tutti gli altri seguono la coreografia
     if (p.arms && !p.holderSide) {
-      p.armPose.sx += (tSx - p.armPose.sx) * k;
-      p.armPose.sz += (tSz - p.armPose.sz) * k;
-      p.armPose.ex += (tEx - p.armPose.ex) * k;
       for (const a of p.arms) {
-        a.grp.rotation.set(p.armPose.sx, 0, a.side * p.armPose.sz);
-        a.elbow.rotation.set(p.armPose.ex, 0, 0);
+        const tg = swaying ? UP : a.rest, q = a.pose;
+        q.sx += (tg.sx - q.sx) * k;
+        q.sz += (tg.sz - q.sz) * k;
+        q.ex += (tg.ex - q.ex) * k;
+        a.grp.rotation.set(q.sx, 0, a.side * q.sz);
+        a.elbow.rotation.set(q.ex, 0, 0);
       }
     }
   }
@@ -66755,22 +67230,46 @@ const HubCrowd = (function () {
   // luce rossa sul punto colpito: accesa solo mentre il pubblico è furioso
   const angerLight = new T.PointLight(0xff2200, 0, 22, 1.6);
 
-  /* Pubblico di base: pochi tifosi nelle prime due file della gradinata.
-     I quattro della prima fila stanno in piedi contro il parapetto: sono
-     quelli che reggeranno gli striscioni (bannerSide).
+  /* Pubblico di base. I quattro della prima fila stanno in piedi contro il
+     parapetto: sono quelli che reggeranno gli striscioni (bannerSide).
+     Poi, seduti sui seggiolini delle file 1-2, UNO PER OGNI TIPO di tifoso
+     (CrowdFans.TYPES, 05g): per ora ci sono tutti, così si vedono; il
+     bambino siede accanto al papà col popcorn. Le colonne stanno sulla
+     griglia dei posti del pubblico che cresce (u = 0.45 + 0.85·n), così
+     quelli che arrivano dopo non ci si siedono sopra.
      [fila, scostamento laterale, lato dello striscione] */
-  const FRONT = [[0, -9.5, -1], [0, -3.5, -1], [0, 3.5, 1], [0, 9.5, 1], [1, -1.3, 0], [1, 1.3, 0]];
+  const FRONT = [[0, -9.5, -1], [0, -3.5, -1], [0, 3.5, 1], [0, 9.5, 1]];
+  const SEATED = {
+    ultraHalf: [1, -6.4], tifosa: [1, -4.7], popcorn: [1, -3.0], kid: [1, -2.15], casual: [1, -1.3],
+    replica: [1, 1.3], blueMan: [1, 3.0], nonno: [1, 4.7], stripes: [1, 6.4], jester: [2, -5.55], rainbow: [2, 3.85]
+  };
   function build(parent) {
     parent.add(crowdRoot, angerLight);
     if (built) return;
     built = true;
     for (const st of HubGym.STANDS) {
-      for (const [row, u, side] of FRONT.slice(0, LOW ? 4 : 6)) {
-        const q = HubGym.seatSpot(st, row, u, side !== 0);
+      for (const [row, u, side] of FRONT) {
+        const q = HubGym.seatSpot(st, row, u, true);
         const p = pushFan(q.x, q.y, q.z);
         p.x = q.x;                          // posto esatto: gli striscioni si misurano da qui
         p.stand = st; p.row = row;
-        if (side) p.bannerSide = side;
+        p.bannerSide = side;
+        p.type = CrowdFans.randomType(true);
+        // in piedi sulla pedata con le gambe vere (le stesse dei portatori di pertica)
+        p.y = HubGym.DIM.T0 + 0.78;
+        spawnFanMesh(p);
+        p.legs = buildHolderLegs(p);
+        for (const lg of p.legs.legs) lg.foot.y += HubGym.DIM.T0;
+        if (LOW) p.legs.grp.traverse((o) => { o.castShadow = false; });
+        layHolderLegs(p);
+      }
+      for (const type of CrowdFans.TYPES) {
+        const at = SEATED[type];
+        if (!at) continue;
+        const q = HubGym.seatSpot(st, at[0], at[1], false);
+        const p = pushFan(q.x, q.y, q.z);
+        p.stand = st; p.row = at[0];
+        p.type = type; p.seated = true;
         spawnFanMesh(p);
       }
     }
@@ -67077,9 +67576,11 @@ const CrowdGrowth = (function () {
       p.baseYaw = 0;
       m.position.set(p.x, p.y, -p.z);
       m.rotation.set(0, 0, 0);                                  // dritti verso il campo, come il telo
-      p.legs = buildHolderLegs(p);
-      for (const lg of p.legs.legs) lg.foot.y += ROW0_TREAD;    // piedi sulla pedata, non sul parquet
-      if (LOW) p.legs.grp.traverse((o) => { o.castShadow = false; });
+      if (!p.legs) {                                            // (il pubblico di base le ha già da quando è nato)
+        p.legs = buildHolderLegs(p);
+        for (const lg of p.legs.legs) lg.foot.y += ROW0_TREAD;  // piedi sulla pedata, non sul parquet
+        if (LOW) p.legs.grp.traverse((o) => { o.castShadow = false; });
+      }
       layHolderLegs(p);
       for (const a of p.arms) {
         const outer = a.side === s;
@@ -67147,6 +67648,8 @@ const CrowdGrowth = (function () {
       const s = queue.shift();
       const p = pushFan(s.x, s.y, s.z);
       p.stand = s.st; p.row = s.row;
+      p.seated = true;                                          // seduti sul seggiolino, tipo a caso (05g TYPE_W)
+      p.type = CrowdFans.randomType(false);
       spawnFanMesh(p);
     }
     for (const b of banners) if (b.cloth) flutterCloth(b, t);
