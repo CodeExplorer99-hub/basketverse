@@ -4503,12 +4503,14 @@ if (LOW) renderer.shadowMap.autoUpdate = false;
    lo applicherebbe mai da solo su un render target: questa riga resta come
    dichiarazione d'intenti; quella che conta davvero e' l'esposizione, che
    FX rilegge da qui a ogni frame.
-   AgX a 0.66 alzava i neri (0.02 della scena -> 0.10 a schermo: il velo
-   grigio "opaco") e spegneva i colori. Con la curva di Unreal a 0.82 i
-   mezzitoni restano quelli di prima, le ombre tornano nere e le luci
-   brillano. Con AgX di riserva si torna a 0.66. */
+   AgX a 0.66 spegneva i colori e comprimeva le luci. Con la curva di Unreal
+   l'esposizione e' 1.25: le ombre restano chiare come con AgX (0.05 della
+   scena -> 0.21 a schermo), dal grigio medio in su tutto e' piu' luminoso
+   (0.2 -> 0.56 invece di 0.44) e i colori pieni. A 0.82 (prima prova,
+   2026-11-29) la media era uguale ma le scene scure del gioco venivano
+   piu' buie: troppo poco. Con AgX di riserva si torna a 0.66. */
 renderer.toneMapping = T.AgXToneMapping || T.ACESFilmicToneMapping;
-renderer.toneMappingExposure = (typeof UNREAL_LUT_B64 === "string") ? 0.82 : 0.66;
+renderer.toneMappingExposure = (typeof UNREAL_LUT_B64 === "string") ? 1.25 : 0.66;
 if ("outputColorSpace" in renderer) renderer.outputColorSpace = T.SRGBColorSpace;
 if ("useLegacyLights" in renderer) renderer.useLegacyLights = true;
 document.body.appendChild(renderer.domElement);
@@ -65140,7 +65142,7 @@ const GymBaked = (function () {
      superfici cotte. I rimbalzi veri sono già nella lightmap di Lightmass:
      sommarci sopra tutta l'emisferica riempiva ombre e angoli e appiattiva la
      palestra (l'effetto "opaco"). Palla, mani e pubblico la tengono intera. */
-  const AMBIENT_KEEP = 0.35;
+  const AMBIENT_KEEP = 0.6;           // 0.35 (prima prova 2026-11-29) era troppo buio
   let data = null;
 
   /* lettore glb minimo: il formato lo scrive palestra_4_decodifica.py */
