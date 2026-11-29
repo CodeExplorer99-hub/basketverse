@@ -1,5 +1,5 @@
 /* generato da tools/build.mjs */
-const CACHE = "basketverse-dev-vmx0z4f4y";
+const CACHE = "basketverse-dev-vmx2916n2";
 const ASSETS = [
   "./index.html",
   "./vendor/three.min.js",
@@ -8,9 +8,11 @@ const ASSETS = [
   "./icon/icon-192.png",
   "./icon/icon-256.png",
   "./icon/icon-512.png",
-  "./models/mani_metahuman.glb?h=c64925dd97",
-  "./models/palestra_cotta.glb?h=72d7288228",
+  "./models/mani_metahuman.glb?h=4f51216c98",
+  "./models/palestra_cotta.glb?h=69862d9ff5",
   "./models/cotta_garage.glb?h=9ae479f422",
+  "./models/cotta_secret.glb?h=632d07881d",
+  "./models/cotta_shop.glb?h=9515452782",
   "./ui/statscard.jpg?h=347e4b3afb",
   "./ui/minigun-tv.png?h=42a7642d30",
   "./ui/trunk-tv.png?h=afec283f45",
