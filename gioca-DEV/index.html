@@ -16,7 +16,7 @@ window.__BV_MOBILE_CAM__=matchMedia("(pointer:coarse)").matches;})();</script>
 <link rel="apple-touch-icon" href="icon/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
 <script>
-window.__BV_ASSETS={};window.__BV_ASSETS_READY=Promise.all([["mani_metahuman.glb","models/mani_metahuman.glb?h=4f51216c98"],["palestra_cotta.glb","models/palestra_cotta.glb?h=69862d9ff5"],["cotta_garage.glb","models/cotta_garage.glb?h=9ae479f422"],["cotta_secret.glb","models/cotta_secret.glb?h=632d07881d"],["cotta_shop.glb","models/cotta_shop.glb?h=9515452782"]].map(function(m){
+window.__BV_ASSETS={};window.__BV_ASSETS_READY=Promise.all([["mani_metahuman.glb","models/mani_metahuman.glb?h=a40e5405f2"],["palestra_cotta.glb","models/palestra_cotta.glb?h=69862d9ff5"],["cotta_garage.glb","models/cotta_garage.glb?h=9ae479f422"],["cotta_secret.glb","models/cotta_secret.glb?h=5893e8814d"],["cotta_shop.glb","models/cotta_shop.glb?h=d0837c141d"],["cotta_techno.glb","models/cotta_techno.glb?h=b2d830aa6a"]].map(function(m){
 return fetch(m[1]).then(function(r){if(!r.ok)throw new Error(m[0]+" "+r.status);return r.arrayBuffer();})
 .then(function(b){window.__BV_ASSETS[m[0]]=new Uint8Array(b);});}));
 </script>
@@ -10190,14 +10190,16 @@ const Remaster = (function () {
 const BAKED_ON = {
   garage: true,
   shop: true,
-  secret: true
+  secret: true,
+  techno: true
 };
 
 const Baked = (function () {
   const SRC = {
     garage: "bvasset:cotta_garage.glb",
     shop: "bvasset:cotta_shop.glb",
-    secret: "bvasset:cotta_secret.glb"
+    secret: "bvasset:cotta_secret.glb",
+    techno: "bvasset:cotta_techno.glb"
   };
   const GAIN = {};                       // taratura fine per livello (1 = luminosità di prima)
   const data = new Map();                // livello -> dati letti dal glb
@@ -10417,11 +10419,13 @@ const Baked = (function () {
   /* area dei triangoli (spazio del gruppo) per materiale cotto e per gli
      oggetti d'ombra: deve essere quella esportata, sennò il glb è vecchio */
   const _a = new T.Vector3(), _b = new T.Vector3(), _c = new T.Vector3(), _m = new T.Matrix4();
-  function areaOf(geo, matrix, groups, mats, keyOf, out) {
+  function areaOf(geo, matrix, groups, mats, keyOf, out, skip) {
     const P = geo.attributes.position, I = geo.index ? geo.index.array : null;
     const n = I ? I.length : P.count;
     const gs = groups && groups.length ? groups : [{ start: 0, count: n, materialIndex: 0 }];
-    for (const gr of gs) {
+    for (let gi = 0; gi < gs.length; gi++) {
+      const gr = gs[gi];
+      if (skip && skip.includes(gi)) continue;
       const key = keyOf(Array.isArray(mats) ? mats[gr.materialIndex] : mats);
       if (!key) continue;
       let s = 0;
@@ -10437,6 +10441,9 @@ const Baked = (function () {
   const shaded = (o) => { for (let p = o; p; p = p.parent) if (p.userData.cottaOmbra !== undefined) return p.userData.cottaOmbra; return false; };
   const shownIn = (o, G) => { for (let p = o; p && p !== G; p = p.parent) if (!p.visible) return false; return true; };
   const opaque = (m) => !!(m && !m.transparent && m.visible !== false);
+  /* gruppi di una mesh da NON cuocere anche se il materiale è cotto: mesh.userData.cottaEscludi
+     = [indici dei gruppi] (es. il fondo della scatola del club, sotto il pavimento) */
+  const excluded = (o) => o.userData.cottaEscludi || null;
 
   function apply(G, id, opts) {
     if (!READY || !available(id)) return false;
@@ -10466,8 +10473,8 @@ const Baked = (function () {
       const area = {};
       const add = (o, keyOf) => {
         if (o.isInstancedMesh) {
-          for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, _m); _m.premultiply(o.matrixWorld); areaOf(o.geometry, _m, o.geometry.groups, o.material, keyOf, area); }
-        } else areaOf(o.geometry, o.matrixWorld, o.geometry.groups, o.material, keyOf, area);
+          for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, _m); _m.premultiply(o.matrixWorld); areaOf(o.geometry, _m, o.geometry.groups, o.material, keyOf, area, excluded(o)); }
+        } else areaOf(o.geometry, o.matrixWorld, o.geometry.groups, o.material, keyOf, area, excluded(o));
       };
       for (const o of meshes) add(o, (m) => (m && cooked.has(m.name) ? m.name : null));
       for (const o of shades) add(o, (m) => (opaque(m) ? "__ombre" : null));
@@ -10501,7 +10508,8 @@ const Baked = (function () {
     const drop = (o) => { const p = o.parent; for (const c of o.children.slice()) p.attach(c); p.remove(o); };
     for (const o of meshes) {
       if (Array.isArray(o.material) && o.geometry.groups.length) {
-        const keep = o.geometry.groups.filter((gr) => !isCooked(o.material[gr.materialIndex]));
+        const ex = excluded(o) || [];
+        const keep = o.geometry.groups.filter((gr, gi) => ex.includes(gi) || !isCooked(o.material[gr.materialIndex]));
         if (keep.length === o.geometry.groups.length) continue;
         if (!keep.length) { drop(o); continue; }
         o.geometry = o.geometry.clone();
@@ -20218,7 +20226,7 @@ function _mgHandGeometry(pose, mirror, tag = "minigun") {
    dentro la funzione: 08b la chiama prima che questo file sia eseguito. */
 function _mgFingerTip(pose, finger = "indice") {
   const p = {
-    minigun_pulsante: { indice: [0.03802, 0.16341, 0.01345] },
+    minigun_pulsante: { indice: [0.03815, 0.16452, 0.01391] },
     fionda_pizzico:   { indice: [0.03261, 0.10796, 0.07062], pollice: [0.03289, 0.05531, 0.05518] }
   }[pose][finger];
   return new T.Vector3(p[0], p[1], p[2]);
@@ -20229,7 +20237,8 @@ function _mgFingerTip(pose, finger = "indice") {
    posata attorno a questo tondino senza attraversarlo. */
 const MG_FIST_C = new T.Vector3(0, 0.075, 0.030);
 // MANO DESTRA sul fianco (minigun_pulsante): dita distese appoggiate, indice
-// sul pulsante, pollice che aggancia il bordo superiore del castello
+// sul pulsante, pollice in diagonale appoggiato SOPRA il bordo superiore del
+// castello (posa_mani_v3.py: vincolo "castello" = placca + fianco + bordo)
 const _mgHandGeoL = _mgHandGeometry("minigun_pugno", true);
 const _mgHandGeoR = _mgHandGeometry("minigun_pulsante", false);
 
@@ -21902,6 +21911,426 @@ const HandShadow = (() => {
   }
 
   return { update };
+})();
+/* ============================================================
+   COMPAGNO DI VIAGGIO — la creatura celeste a forma di pallone
+   ------------------------------------------------------------
+   Copia dell'immagine dell'utente (foglio a 6 viste, 2026-11-29): un
+   pallone da basket arancione con la buccia a puntini, due OCCHI di
+   materia gassosa blu (una piccola nebulosa che gira dentro ogni occhio,
+   incassata in un bordo scuro), due ORECCHIE-ANTENNE sulla cima con la
+   punta che piega in fuori e finisce in una pallina azzurra luminosa, e
+   dietro, in basso, un SEDERINO: due chiappe grassottelle attaccate fra
+   loro come un sedere vero (piega in mezzo e piega sotto), con le
+   cuciture che seguono le curve. Richiesta dell'utente: chiappe più
+   vicine e più grasse dell'immagine, attaccate.
+
+   Frame locale: +z = faccia (occhi), +y = su (antenne), −z = dietro
+   (sedere). Unità: R = raggio del pallone di gioco (ball.r).
+
+   Comportamento: fluttua ACCANTO al giocatore, a sinistra della palla
+   in mano, e ne segue i movimenti (molla: arriva con un filo di ritardo).
+   Mentre la palla vola resta al fianco del giocatore, si sporge un poco
+   verso di lei e si gira a guardarla; tornata la palla, torna a guardare
+   il giocatore e la palla in mano. Le antenne ballonzolano con una molla
+   per antenna (punta che resta indietro quando il corpo accelera o gira,
+   poi rimbalza e si assesta), distribuita su 3 ossa.
+
+   Texture cotte sulla GPU una volta sola (GpuBake, globali: owner null);
+   occhi e punte delle antenne sono shader animati, zero texture.
+   Visibile quando sono visibili le mani del tiratore.
+   Companion.update(dt, t) dal loop (12-loop), dopo camera e mani.
+   ============================================================ */
+const Companion = (function () {
+  const R = ball.r;
+  const g = new T.Group();
+  g.name = "companion";
+  scene.add(g);
+
+  /* ---------------- texture del pallone (GPU, una volta) ---------------- */
+  const FRAG_SKIN = `
+    uniform int uMode;
+    uniform vec3 uPal[6];
+    uniform float uK;
+    // distanza dal pebble più vicino (Worley F1)
+    float cell(vec3 p) {
+      vec3 i = floor(p), f = fract(p);
+      float m = 9.0;
+      for (int z = -1; z <= 1; z++)
+      for (int y = -1; y <= 1; y++)
+      for (int x = -1; x <= 1; x++) {
+        vec3 o = vec3(float(x), float(y), float(z));
+        vec3 r = o + hash33(i + o) * 0.8 + 0.1 - f;
+        m = min(m, dot(r, r));
+      }
+      return sqrt(m);
+    }
+    // distanza (angolare, circa) dalla cucitura più vicina
+    float seamDist(vec3 d) {
+      float s = abs(d.y);                                        // equatore
+      float pole = smoothstep(0.80, 0.93, abs(d.y));             // le curve si fermano prima dei poli
+      for (int k = 0; k < 4; k++) {                              // curve ai lati: ±50° davanti, ±132° dietro
+        float psi = k == 0 ? 0.8727 : k == 1 ? -0.8727 : k == 2 ? 2.3038 : -2.3038;
+        vec3 fw = vec3(sin(psi), 0.0, cos(psi));
+        vec3 n = vec3(cos(psi), 0.0, -sin(psi));
+        if (dot(d, fw) > 0.0) s = min(s, abs(dot(d, n)) + pole * 2.0);
+      }
+      // cucitura centrale solo DIETRO: scende fra le chiappe (davanti la faccia è libera)
+      if (d.z < 0.0) s = min(s, abs(d.x) + smoothstep(0.93, 0.99, abs(d.y)) * 2.0);
+      return s;
+    }
+    const float W = 0.020;                                       // mezza larghezza della cucitura
+    float pebble(vec3 d) {
+      float f1 = cell(d * uK) / 0.62;
+      return sqrt(max(0.0, 1.0 - f1 * f1));                      // cupolette
+    }
+    float groove(vec3 d) { return 1.0 - smoothstep(W * 0.45, W, seamDist(d)); }
+    float surf(vec3 d) {
+      float sd = seamDist(d);
+      float pm = smoothstep(W, W * 1.9, sd);
+      return pebble(d) * 0.0055 * pm - groove(d) * 0.013;
+    }
+    void main() {
+      vec3 d0 = uvToDir(vUv);
+      if (uMode == 1) {
+        vec2 du = vec2(1.0 / uRes.x, 0.0), dv = vec2(0.0, 1.0 / uRes.y);
+        vec3 da = uvToDir(vUv + du), db = uvToDir(vUv + dv);
+        vec3 a = (da - d0) / du.x, b = (db - d0) / dv.y;
+        float aa = dot(a, a), bb = dot(b, b), ab = dot(a, b);
+        float det = aa * bb - ab * ab;
+        if (det < 1e-10) { gl_FragColor = vec4(0.5, 0.5, 1.0, 1.0); return; }
+        float h0 = surf(d0);
+        float hu = (surf(da) - h0) / du.x, hv = (surf(db) - h0) / dv.y;
+        float M = sqrt(max(aa, bb) / det);
+        gl_FragColor = vec4(normalize(vec3(-hu * M, -hv * M, 1.0)) * 0.5 + 0.5, 1.0);
+        return;
+      }
+      float sd = seamDist(d0);
+      float gr = groove(d0);
+      float pb = pebble(d0) * smoothstep(W, W * 1.9, sd);
+      vec3 c = mix(uPal[1], uPal[0], smoothstep(-0.35, 0.45, fbm(d0 * 2.6 + vec3(4.1, 0.7, 2.2), 4)));
+      c *= mix(0.80, 1.05, pb);                                  // valli fra i puntini più scure
+      c = mix(c, uPal[3], pb * pb * 0.12);                       // cime dei puntini un filo più chiare
+      c *= 1.0 - 0.25 * (1.0 - smoothstep(W, W * 2.4, sd));      // ombra a bordo cucitura
+      c = mix(c, uPal[2], gr);
+      gl_FragColor = vec4(c, 1.0);
+    }
+  `;
+  const SKIN_PAL = GpuBake.palette(["#d06a2c", "#b5521f", "#2c241f", "#ec8a4a"]);
+  const TW = LOW ? 512 : 1024;
+  const skin = GpuLife.withOwner(null, () => {
+    const u = { uPal: { value: SKIN_PAL }, uK: { value: LOW ? 22 : 36 } };
+    const out = (m, srgb) => GpuBake.bake(FRAG_SKIN, Object.assign({ uMode: { value: m } }, u), TW, TW >> 1, srgb, 0);
+    return { map: out(0, true), normal: out(1, false) };
+  });
+  const bodyMat = new T.MeshStandardMaterial({
+    map: skin.map, normalMap: skin.normal, normalScale: new T.Vector2(1, 1),
+    roughness: 0.62, metalness: 0, envMapIntensity: 0.7
+  });
+
+  /* ---------------- corpo: sfera + SEDERINO (spostamento radiale) ---------------- */
+  // centro del sedere: dietro e in basso (~30° sotto l'equatore)
+  const BC = new T.Vector3(0, -0.50, -0.866).normalize();
+  const BU = new T.Vector3(1, 0, 0);
+  const BV = new T.Vector3(0, 1, 0).addScaledVector(BC, -BC.y).normalize();
+  const ss = (e0, e1, x) => { const k = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return k * k * (3 - 2 * k); };
+  const CHEEK_X = 0.24, CHEEK_RX = 0.36, CHEEK_RT = 0.43, CHEEK_RB = 0.33, CHEEK_H = 0.36;
+  function cheek(a, b, a0) {
+    const dx = (a - a0) / CHEEK_RX;
+    const by = b - 0.02;
+    const dy = by / (by > 0 ? CHEEK_RT : CHEEK_RB);
+    const q = dx * dx + dy * dy;
+    if (q >= 1) return 0;
+    const soft = Math.pow(1 - q, 1.25);       // sopra e ai lati: si raccorda dolce alla palla
+    const round = Math.sqrt(1 - q);           // sotto: bordo tondo e pieno → piega sotto la chiappa
+    const w = ss(0.05, -0.55, dy);
+    return CHEEK_H * (soft + (round - soft) * w);
+  }
+  // rilievo (in R) nella direzione d (unitaria)
+  function bump(d) {
+    if (d.dot(BC) < 0.3) return 0;
+    const a = d.dot(BU), b = d.dot(BV);
+    const l = cheek(a, b, -CHEEK_X), r = cheek(a, b, CHEEK_X);
+    if (l <= 0 && r <= 0) return 0;
+    // massimo morbido: le chiappe si toccano e fra loro resta la piega
+    const k = 0.05, h = Math.max(k - Math.abs(l - r), 0) / k;
+    let f = Math.max(l, r) + h * h * k * 0.25;
+    // solco fra le chiappe, solo dove ci sono tutte e due
+    f -= 0.045 * Math.exp(-(a / 0.035) * (a / 0.035)) * ss(0, 0.12, Math.min(l, r));
+    return Math.max(0, f);
+  }
+  const bodyGeo = new T.SphereGeometry(R, LOW ? 80 : 128, LOW ? 60 : 96);
+  {
+    const pos = bodyGeo.attributes.position, nrm = bodyGeo.attributes.normal;
+    const d = new T.Vector3(), t1 = new T.Vector3(), t2 = new T.Vector3(), q = new T.Vector3();
+    const pa = new T.Vector3(), pb = new T.Vector3(), pc = new T.Vector3(), pd = new T.Vector3();
+    const P = (dir, out) => { out.copy(dir).normalize(); return out.multiplyScalar(R * (1 + bump(out))); };
+    const E = 0.004;
+    for (let i = 0; i < pos.count; i++) {
+      d.fromBufferAttribute(pos, i).normalize();
+      const f = bump(d);
+      if (f <= 0) continue;                   // fuori dal sedere: sfera esatta, normale esatta
+      pos.setXYZ(i, d.x * R * (1 + f), d.y * R * (1 + f), d.z * R * (1 + f));
+      t1.crossVectors(d, Math.abs(d.y) < 0.9 ? T.Object3D.DEFAULT_UP : BU).normalize();
+      t2.crossVectors(d, t1);
+      P(q.copy(d).addScaledVector(t1, E), pa); P(q.copy(d).addScaledVector(t1, -E), pb);
+      P(q.copy(d).addScaledVector(t2, E), pc); P(q.copy(d).addScaledVector(t2, -E), pd);
+      pa.sub(pb); pc.sub(pd);
+      const n = pa.cross(pc).normalize();
+      if (n.dot(d) < 0) n.negate();
+      nrm.setXYZ(i, n.x, n.y, n.z);
+    }
+    pos.needsUpdate = true; nrm.needsUpdate = true;
+    bodyGeo.computeBoundingSphere();
+  }
+  const body = new T.Mesh(bodyGeo, bodyMat);
+  body.castShadow = true;
+  body.receiveShadow = true;
+  g.add(body);
+
+  /* ---------------- OCCHI di nebulosa ---------------- */
+  const eyeUniforms = { uTime: { value: 0 } };
+  const EYE_VERT = `
+    uniform float uA;
+    varying vec2 vP; varying vec3 vNw; varying vec3 vVw;
+    void main() {
+      vP = position.xz / uA;
+      vec4 wp = modelMatrix * vec4(position, 1.0);
+      vNw = normalize(mat3(modelMatrix) * normal);
+      vVw = cameraPosition - wp.xyz;
+      gl_Position = projectionMatrix * viewMatrix * wp;
+    }
+  `;
+  const EYE_FRAG = `
+    precision highp float;
+    uniform float uTime, uSeed;
+    varying vec2 vP; varying vec3 vNw; varying vec3 vVw;
+    float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+    float vn(vec2 p) {
+      vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x),
+                 mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
+    }
+    float fbm2(vec2 p) {
+      float s = 0.0, a = 0.5;
+      for (int k = 0; k < 5; k++) { s += a * vn(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; }
+      return s;
+    }
+    void main() {
+      float r = length(vP);
+      float ang = atan(vP.y, vP.x);
+      // vortice: il gas gira, più svelto verso il centro
+      float tw = ang + uTime * 0.55 + (1.0 - r) * 4.0;
+      vec2 q = vec2(cos(tw), sin(tw)) * r;
+      float n = fbm2(q * 3.2 + uSeed + vec2(uTime * 0.07, -uTime * 0.05));
+      float n2 = fbm2(q * 7.0 - uSeed * 1.3 + n * 1.5);
+      float arms = 0.5 + 0.5 * sin(tw * 2.0 + r * 5.0 + n * 4.0);
+      float gas = smoothstep(0.25, 0.95, arms * 0.55 + n * 0.65 + n2 * 0.25);
+      vec3 col = mix(vec3(0.005, 0.02, 0.14), vec3(0.03, 0.20, 0.95), smoothstep(0.1, 0.6, n));
+      col = mix(col, vec3(0.25, 0.85, 1.6), gas * 0.9);
+      col += vec3(0.7, 0.95, 1.6) * exp(-r * r * 14.0) * (0.8 + 0.2 * sin(uTime * 2.3 + uSeed));   // nucleo
+      // polvere di stelle che brilla
+      vec2 sp = q * 18.0; vec2 ci = floor(sp); float hs = h21(ci + uSeed);
+      float st = step(0.93, hs) * (1.0 - smoothstep(0.0, 0.35, length(fract(sp) - 0.5))) * (0.5 + 0.5 * sin(uTime * 4.0 + hs * 40.0));
+      col += vec3(0.8, 0.95, 1.0) * st * 1.6;
+      // bordo dell'incavo più scuro
+      col *= mix(0.25, 1.0, 1.0 - smoothstep(0.78, 1.0, r));
+      // vetro della cupoletta: alone di bordo + riflesso in alto a sinistra
+      vec3 V = normalize(vVw), N = normalize(vNw);
+      col += vec3(0.5, 0.75, 1.0) * pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.35;
+      col += vec3(1.0) * (1.0 - smoothstep(0.0, 0.16, length(vP - vec2(-0.30, -0.38)))) * 0.9;
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `;
+  const EYE_A = 0.29 * R, EYE_H = 0.08 * R;                     // raggio della base e altezza della cupoletta
+  const EYE_RC = (EYE_A * EYE_A + EYE_H * EYE_H) / (2 * EYE_H);
+  const EYE_TH = Math.asin(EYE_A / EYE_RC);
+  const eyeGeo = new T.SphereGeometry(EYE_RC, 40, 10, 0, Math.PI * 2, 0, EYE_TH);
+  const rimGeo = new T.TorusGeometry(EYE_A, 0.035 * R, 8, 48).rotateX(Math.PI / 2);
+  const rimMat = new T.MeshStandardMaterial({ color: 0x24170f, roughness: 0.5, metalness: 0, envMapIntensity: 0.6 });
+  const _basis = new T.Matrix4();
+  for (const sx of [-1, 1]) {
+    const e = new T.Vector3(0.5 * sx, 0.0, Math.sqrt(0.75));
+    const xA = new T.Vector3().crossVectors(T.Object3D.DEFAULT_UP, e).normalize();
+    const zA = new T.Vector3().crossVectors(xA, e);
+    const eye = new T.Group();
+    eye.quaternion.setFromRotationMatrix(_basis.makeBasis(xA, e, zA));
+    const baseY = Math.sqrt(R * R - EYE_A * EYE_A) - 0.01 * R;   // la base tocca la buccia, appena incassata
+    const lens = new T.Mesh(eyeGeo, new T.ShaderMaterial({
+      vertexShader: EYE_VERT, fragmentShader: EYE_FRAG,
+      uniforms: { uTime: eyeUniforms.uTime, uSeed: { value: sx > 0 ? 3.7 : 11.3 }, uA: { value: EYE_A } }
+    }));
+    lens.position.y = baseY - EYE_RC * Math.cos(EYE_TH);
+    const rim = new T.Mesh(rimGeo, rimMat);
+    rim.position.y = baseY;
+    eye.add(lens, rim);
+    g.add(eye);
+  }
+
+  /* ---------------- ORECCHIE-ANTENNE (3 ossa, a molla) ---------------- */
+  const TIP_FRAG = `
+    precision highp float;
+    uniform float uTime, uSeed;
+    varying vec2 vP; varying vec3 vNw; varying vec3 vVw;
+    void main() {
+      float ndv = max(dot(normalize(vNw), normalize(vVw)), 0.0);
+      vec3 col = mix(vec3(0.04, 0.32, 1.2), vec3(0.65, 1.15, 1.9), pow(ndv, 2.5));
+      gl_FragColor = vec4(col * (0.85 + 0.15 * sin(uTime * 3.0 + uSeed)), 1.0);
+    }
+  `;
+  const stalkMat = new T.MeshStandardMaterial({ color: 0xc8642a, roughness: 0.6, metalness: 0, envMapIntensity: 0.6 });
+  const tipGeo = new T.SphereGeometry(0.085 * R, 16, 12);
+  const STALK_R = 0.055 * R, TUB = 40, RAD = 10;
+  const BONE_T = [0, 0.36, 0.70];
+  const antennas = [];
+  for (const s of [-1, 1]) {                    // s = verso l'esterno (−1 sinistra, +1 destra)
+    const b = new T.Vector3(0.42 * s, 0.89, 0.12).normalize().multiplyScalar(0.97 * R);
+    // profilo dell'immagine: sale quasi dritto (un filo verso dentro), poi la punta piega in fuori
+    const pts = [[0, 0, 0], [-0.03 * s, 0.25, 0.0], [0.0, 0.46, 0.02], [0.08 * s, 0.55, 0.04], [0.19 * s, 0.57, 0.05]]
+      .map((p) => new T.Vector3(p[0], p[1], p[2]).multiplyScalar(R).add(b));
+    const curve = new T.CatmullRomCurve3(pts, false, "centripetal");
+    const geo = new T.TubeGeometry(curve, TUB, STALK_R, RAD, false);
+    // assottigliata: base svasata che si attacca alla palla, punta più fine
+    const pos = geo.attributes.position, c = new T.Vector3(), v = new T.Vector3();
+    const skinIdx = [], skinW = [];
+    for (let i = 0; i <= TUB; i++) {
+      const t = i / TUB;
+      curve.getPointAt(t, c);
+      const k = (t < 0.14 ? 1 + 0.75 * Math.pow(1 - t / 0.14, 2) : 1) * (1 - 0.25 * t);
+      // pesi delle ossa lungo il gambo
+      let j = 0; while (j < 2 && t >= BONE_T[j + 1]) j++;
+      const t0 = BONE_T[j], t1 = j < 2 ? BONE_T[j + 1] : 1;
+      const w1 = j < 2 ? ss(0, 1, (t - t0) / (t1 - t0)) : 0;
+      for (let r = 0; r <= RAD; r++) {
+        const idx = i * (RAD + 1) + r;
+        v.fromBufferAttribute(pos, idx).sub(c).multiplyScalar(k).add(c);
+        pos.setXYZ(idx, v.x, v.y, v.z);
+        skinIdx.push(j, Math.min(j + 1, 2), 0, 0);
+        skinW.push(1 - w1, w1, 0, 0);
+      }
+    }
+    geo.setAttribute("skinIndex", new T.Uint16BufferAttribute(skinIdx, 4));
+    geo.setAttribute("skinWeight", new T.Float32BufferAttribute(skinW, 4));
+    // catena di 3 ossa nei punti del gambo
+    const bones = [];
+    let prev = new T.Vector3(), parent = null;
+    for (const bt of BONE_T) {
+      const bn = new T.Bone(), p = curve.getPointAt(bt);
+      bn.position.copy(p).sub(prev);
+      if (parent) parent.add(bn);
+      bones.push(bn); prev = p; parent = bn;
+    }
+    const stalk = new T.SkinnedMesh(geo, stalkMat);
+    stalk.add(bones[0]);
+    g.add(stalk);
+    stalk.updateMatrixWorld(true);
+    stalk.bind(new T.Skeleton(bones));
+    stalk.frustumCulled = false;
+    // pallina luminosa in punta, figlia dell'ultimo osso
+    const tip = new T.Mesh(tipGeo, new T.ShaderMaterial({
+      vertexShader: EYE_VERT, fragmentShader: TIP_FRAG,
+      uniforms: { uTime: eyeUniforms.uTime, uSeed: { value: s > 0 ? 1.3 : 4.1 }, uA: { value: 1 } }
+    }));
+    tip.position.copy(pts[4]).sub(prev);
+    bones[2].add(tip);
+    antennas.push({
+      bones, base: pts[0].clone(), tipRest: pts[4].clone(),
+      p: new T.Vector3(), v: new T.Vector3(), ready: false
+    });
+  }
+
+  /* ---------------- movimento ---------------- */
+  const pos = new T.Vector3(), vel = new T.Vector3();
+  const target = new T.Vector3(), lookPt = new T.Vector3();
+  const _ballLoc = new T.Vector3(0, -0.25, -1.25);   // palla in mano nel frame della camera (aggiornata quando è pronta)
+  const _tmp = new T.Vector3(), _tmp2 = new T.Vector3(), _acc = new T.Vector3();
+  const _look = new T.Object3D(), _qBank = new T.Quaternion(), _qT = new T.Quaternion();
+  const _q = new T.Quaternion(), _qId = new T.Quaternion(), _inv = new T.Matrix4();
+  const _L = new T.Vector3(), _L2 = new T.Vector3();
+  const BONE_SHARE = [0.5, 0.32, 0.25];
+  let placed = false;
+
+  function snap() {
+    pos.copy(target); vel.set(0, 0, 0);
+    g.position.copy(pos);
+    for (const a of antennas) a.ready = false;
+    placed = true;
+  }
+
+  function updateAntennas(dt) {
+    g.updateMatrixWorld(true);
+    _inv.copy(g.matrixWorld).invert();
+    const n = Math.max(1, Math.ceil(dt * 240)), h = dt / n;
+    for (const a of antennas) {
+      const rest = _tmp.copy(a.tipRest).applyMatrix4(g.matrixWorld);   // dove starebbe la punta ferma
+      if (!a.ready) { a.p.copy(rest); a.v.set(0, 0, 0); a.ready = true; }
+      for (let i = 0; i < n; i++) {
+        // molla poco smorzata: resta indietro, rimbalza, si assesta (~2 Hz)
+        _acc.copy(rest).sub(a.p).multiplyScalar(190).addScaledVector(a.v, -4.2);
+        a.v.addScaledVector(_acc, h);
+        a.p.addScaledVector(a.v, h);
+      }
+      // scostamento della punta nel frame del compagno → piega del gambo
+      const loc = _tmp2.copy(a.p).applyMatrix4(_inv);
+      _L.copy(a.tipRest).sub(a.base);
+      _L2.copy(loc).sub(a.base);
+      const len = _L.length();
+      // niente pieghe assurde: punta entro ±35° dal riposo
+      _q.setFromUnitVectors(_L.normalize(), _L2.normalize());
+      const ang = 2 * Math.acos(Math.min(1, Math.abs(_q.w)));
+      if (ang > 0.6) _q.slerp(_qId, 1 - 0.6 / ang);
+      if (len > 0) for (let k = 0; k < 3; k++) a.bones[k].quaternion.copy(_qId).slerp(_q, BONE_SHARE[k]);
+    }
+  }
+
+  function update(dt, t) {
+    const show = ballHandsGroup.visible && !level.transitioning;
+    g.visible = show;
+    eyeUniforms.uTime.value = t;
+    if (!show) { placed = false; return; }
+    dt = Math.min(dt, 0.05);
+
+    // palla in mano: ricordo dov'è rispetto alla camera
+    camera.updateMatrixWorld();
+    if (ball.state === "ready" && ballMesh.visible) _ballLoc.copy(ballMesh.position).applyMatrix4(_inv.copy(camera.matrixWorld).invert());
+    // di lato, a sinistra della palla: più stretto sugli schermi stretti
+    const depth = Math.max(0.6, -_ballLoc.z);
+    const halfW = depth * Math.tan(camera.fov * Math.PI / 360) * camera.aspect;
+    const side = Math.min(0.40, halfW * 0.58);
+    target.set(_ballLoc.x - side, _ballLoc.y + 0.13 + 0.012 * Math.sin(t * 2.1), _ballLoc.z - 0.02);
+    camera.localToWorld(target);
+    const flying = ball.state !== "ready";
+    if (flying) {
+      // la palla vola: si sporge un poco verso di lei
+      _tmp.set(ball.x, ball.y, -ball.z).sub(target).multiplyScalar(0.12);
+      if (_tmp.length() > 0.25) _tmp.setLength(0.25);
+      target.add(_tmp);
+    }
+    if (!placed || pos.distanceToSquared(target) > 9) snap();
+
+    // corpo a molla verso il bersaglio (segue la palla con un filo di ritardo)
+    _acc.copy(target).sub(pos).multiplyScalar(70).addScaledVector(vel, -12);
+    vel.addScaledVector(_acc, dt);
+    pos.addScaledVector(vel, dt);
+    g.position.copy(pos);
+
+    // sguardo: verso giocatore e palla in mano, o verso la palla in volo
+    if (flying) lookPt.set(ball.x, ball.y, -ball.z);
+    else lookPt.copy(camera.position).lerp(ballMesh.position, 0.35);
+    _look.position.copy(pos);
+    _look.lookAt(lookPt);
+    // si inclina un poco nella direzione in cui si muove
+    _tmp.set(vel.z, 0, -vel.x);
+    const sp = _tmp.length();
+    if (sp > 1e-4) _qBank.setFromAxisAngle(_tmp.multiplyScalar(1 / sp), Math.min(0.35, sp * 0.5));
+    else _qBank.identity();
+    _qT.copy(_qBank).multiply(_look.quaternion);
+    g.quaternion.slerp(_qT, 1 - Math.exp(-(flying ? 7 : 5) * dt));
+
+    updateAntennas(dt);
+  }
+
+  return { group: g, update };
 })();
 /* ============================================================
    INPUT — fionda sulla palla (schermo -> velocità 3D)
@@ -28393,7 +28822,7 @@ const MenuArt = (function () {
 
   function hiddenForBackdrop() {
     return [ballMesh, ballHandsGroup, ballFireGroup, blobShadow, heightLine, reticle, aimDots,
-            minigunFxGroup, puGroup, puFireGroup, ...trailMeshes];
+            minigunFxGroup, puGroup, puFireGroup, Companion.group, ...trailMeshes];
   }
 
   /* Chiamata dal loop (MainMenu.blocking) al posto di un frame normale. */
@@ -28819,6 +29248,7 @@ function loop(now) {
   SlingAim.update();   // mirino a croce della mazzafionda (09d), dopo la camera del frame
   updateAimHelpers(t);
   updateBallHands();
+  Companion.update(dt, t);   // compagno di viaggio accanto al giocatore (08k)
   updateMinigun(dt);   // canne, raffica e colpi della minigun (08f)
 
   // ---------- il ferro cede e torna su a molla ----------
@@ -29977,6 +30407,7 @@ const HOME_KEEP = new Set([
   puGroup, puFireGroup, puMagGroup, puWideGroup, puTriGroup,
   puShell.light, puFireShell.light, puMagShell.light, puWideShell.light, puTriShell.light,
   puFireEmbers.points,
+  Companion.group,   // il compagno di viaggio (08k): accanto al giocatore in ogni mondo
   ...trailMeshes
 ]);
 
@@ -57954,7 +58385,7 @@ const technoLevel = (function () {
     hemi = new T.HemisphereLight(0x6a5cae, 0x140d20, LOW ? 1.05 : 0.9);
     world.add(hemi);
     // luce di "sala" dalle spalle del giocatore: la folla resta leggibile anche al buio
-    key = new T.DirectionalLight(0xc4d2ff, 0.7);
+    key = Baked.mark(new T.DirectionalLight(0xc4d2ff, 0.7));   // luce base fissa: cotta in Unreal (05h3)
     key.position.set(1.5, 6.5, 4);
     key.target.position.set(0.5, 1, -8);
     world.add(key, key.target);
@@ -57983,6 +58414,7 @@ const technoLevel = (function () {
     // frattazzatrice, inerti, macchie): riflette i neon del club (clubEnvironment)
     const floor = new T.Mesh(Remaster.uvScale(new T.PlaneGeometry(ROOM.x * 2, D), ROOM.x * 2 / 3, D / 3),
       Remaster.material("clubFloor", { metalness: 0.1, envMapIntensity: 1.0 }));
+    floor.material.name = "tchFloor";                  // nomi stabili: chiave della luce cotta (05h3)
     floor.rotation.x = -Math.PI / 2;
     W(floor, 0, 0, (ROOM.zNear + ROOM.zFar) / 2);
     world.add(floor);
@@ -57992,8 +58424,12 @@ const technoLevel = (function () {
     // REMASTER: pareti di blocchetti neri verniciati (05h2); soffitto come prima
     const blockMat = Remaster.material("clubBlock", { side: T.BackSide, envMapIntensity: 0.5 });
     const noFace = new T.MeshBasicMaterial({ visible: false });
+    // cotti (05h3): pareti e soffitto; il fondo della scatola (gruppo 3, sotto il
+    // pavimento) resta fuori dalla cottura
+    wallMat.name = "tchCeil"; blockMat.name = "tchWall";
     const box = new T.Mesh(Remaster.uvBox(new T.BoxGeometry(ROOM.x * 2, ROOM.h, D), 2.4),
       [blockMat, blockMat, wallMat, wallMat, blockMat, noFace]);
+    box.userData.cottaEscludi = [3];
     W(box, 0, ROOM.h / 2, (ROOM.zNear + ROOM.zFar) / 2);
     world.add(box);
     {
@@ -58005,6 +58441,7 @@ const technoLevel = (function () {
       // le UV della ShapeGeometry sono già in metri: piastrelle da 2.4 m
       const far = new T.Mesh(Remaster.uvScale(new T.ShapeGeometry(sh), 1 / 2.4, 1 / 2.4),
         Remaster.material("clubBlock", { envMapIntensity: 0.5 }));
+      far.material.name = "tchFar";
       W(far, 0, 0, WALL_Z);
       world.add(far);
     }
@@ -58108,7 +58545,7 @@ const technoLevel = (function () {
   let deskStrip = null;
   function buildStage() {
     const m = mats();
-    const st = new T.Mesh(new T.BoxGeometry(STAGE.x1 - STAGE.x0, STAGE.h, STAGE.z1 - STAGE.z0), m.gloss);
+    const st = Baked.shade(new T.Mesh(new T.BoxGeometry(STAGE.x1 - STAGE.x0, STAGE.h, STAGE.z1 - STAGE.z0), m.gloss));   // ombra in Unreal (05h3)
     W(st, (STAGE.x0 + STAGE.x1) / 2, STAGE.h / 2, (STAGE.z0 + STAGE.z1) / 2);
     world.add(st);
     // bordo LED sul filo del palco
@@ -58118,7 +58555,7 @@ const technoLevel = (function () {
 
     // CONSOLLE
     const dW = DESK.x1 - DESK.x0, dD = DESK.z1 - DESK.z0, dH = DESK.top - STAGE.h;
-    const desk = new T.Mesh(new T.BoxGeometry(dW, dH, dD), m.black);
+    const desk = Baked.shade(new T.Mesh(new T.BoxGeometry(dW, dH, dD), m.black));
     W(desk, 0, STAGE.h + dH / 2, (DESK.z0 + DESK.z1) / 2);
     world.add(desk);
     const top = new T.Mesh(new T.BoxGeometry(dW + 0.06, 0.04, dD + 0.06), m.gloss);
@@ -58179,12 +58616,12 @@ const technoLevel = (function () {
     // TRALICCIO: due torri + campata frontale sopra il palco
     const tw = 0.3;
     for (const s of [-1, 1]) {
-      const tower = new T.Mesh(trussGeo(TRUSS_Y, tw), m.vtx);
+      const tower = Baked.shade(new T.Mesh(trussGeo(TRUSS_Y, tw), m.vtx));
       tower.rotation.z = Math.PI / 2;
       W(tower, s * TOWER_X, TRUSS_Y / 2, TRUSS_Z);
       world.add(tower);
     }
-    const span = new T.Mesh(trussGeo(TOWER_X * 2 + tw, tw), m.vtx);
+    const span = Baked.shade(new T.Mesh(trussGeo(TOWER_X * 2 + tw, tw), m.vtx));
     W(span, 0, TRUSS_Y, TRUSS_Z);
     world.add(span);
 
@@ -60054,6 +60491,10 @@ const technoLevel = (function () {
     buildCrowd();
     buildSign();
     buildRift();
+    // REMASTER Unreal: pavimento, pareti e soffitto con la luce di sala cotta in
+    // Lightmass (05h3, cotta_techno.glb); fari, strobo, teste mobili, laser e neon
+    // restano dinamici come prima
+    Baked.apply(world, "techno");
   }
 
   /* =========================================================
@@ -69823,10 +70264,19 @@ const hubLevel = (function () {
   /* =========================================================
      ENTER / UPDATE / EXIT
      ========================================================= */
+  /* Luminosità della palestra: +20% di esposizione solo qui (2026-11-29),
+     torna quella globale (04-scene) all'uscita. */
+  const HUB_BRIGHT = 1.2;
+  let savedExposure = null;
+
   function enter() {
     build();
     scene.add(world);
     savedEnv = scene.environment;
+    if (savedExposure === null) {
+      savedExposure = renderer.toneMappingExposure;
+      renderer.toneMappingExposure = savedExposure * HUB_BRIGHT;
+    }
     if (OLD) {
       // vecchia palestra: sfondo e nebbia di prima, riflessi della scena base
       const L = HubGym.look();
@@ -69997,7 +70447,7 @@ const hubLevel = (function () {
     tx.wrapS = tx.wrapT = T.ClampToEdgeWrapping;
     // via palla, mani e tutto ciò che le sta attaccato (aura del tronco, fuoco,
     // scia, mira…): nella foto la palestra è vuota, senza bagliori in primo piano
-    const hide = [ballMesh, ballHandsGroup, blobShadow, reticle, aimDots, ballFireGroup, ...trailMeshes];
+    const hide = [ballMesh, ballHandsGroup, blobShadow, reticle, aimDots, ballFireGroup, Companion.group, ...trailMeshes];
     for (const o of scene.children) {
       if (o === world || o === hoopGroup || o.isLight || hide.includes(o)) continue;
       if (o.position.distanceTo(ballMesh.position) < 1.0) hide.push(o);
@@ -70038,6 +70488,10 @@ const hubLevel = (function () {
     hoopGroup.scale.set(1, 1, 1);
     if (world) scene.remove(world);
     if (savedEnv) scene.environment = savedEnv;
+    if (savedExposure !== null) {
+      renderer.toneMappingExposure = savedExposure;
+      savedExposure = null;
+    }
     if (savedFar !== null) {
       camera.far = savedFar;
       camera.updateProjectionMatrix();
