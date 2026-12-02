@@ -264,21 +264,20 @@ return fetch(m[1]).then(function(r){if(!r.ok)throw new Error(m[0]+" "+r.status);
   }
   #mute:hover { background: rgba(30,40,60,.8); }
 
-  /* SALVA A MANO (11d3-save-slots.js): palla con la memory card, a sinistra
+  /* SALVA A MANO (11d3-save-slots.js): memory card con nuvola + freccia, a sinistra
      sopra la colonna delle icone oggetto (stesso centro x=44). FISSO: sempre a
      schermo in gioco, nascosto (.off) solo col menù principale aperto. */
   #savecard {
     position: absolute; top: calc(50% - 76px); left: 44px;
     transform: translate(-50%, -50%);
-    width: 42px; height: 42px; padding: 3px; border-radius: 50%;
-    background: rgba(8,12,20,.55); border: 1px solid rgba(255,255,255,.2);
+    width: 55px; height: 55px; padding: 0;
+    background: none; border: none;
     cursor: pointer; pointer-events: auto;
     display: block; -webkit-tap-highlight-color: transparent;
-    transition: background .15s, box-shadow .2s;
   }
   #savecard.off { display: none; }
-  #savecard svg { display: block; width: 100%; height: 100%; filter: drop-shadow(0 3px 5px rgba(0,0,0,.45)); }
-  #savecard:hover { background: rgba(30,40,60,.8); }
+  #savecard svg { display: block; width: 100%; height: 100%; filter: drop-shadow(0 3px 5px rgba(0,0,0,.45)); transition: filter .2s; }
+  #savecard:hover svg { filter: drop-shadow(0 3px 5px rgba(0,0,0,.45)) brightness(1.15); }
   #savecard:active svg { transform: scale(.9); }
   #savecard .savecard-tag {
     position: absolute; left: calc(100% + 8px); top: 50%; transform: translateY(-50%);
@@ -289,8 +288,8 @@ return fetch(m[1]).then(function(r){if(!r.ok)throw new Error(m[0]+" "+r.status);
   }
   #savecard.failed .savecard-tag { background: #ff5a4a; color: #2a0402; }
   #savecard.saved, #savecard.failed { animation: saveCardPop .45s ease-out; }
-  #savecard.saved { box-shadow: 0 0 14px rgba(75,227,138,.85); border-color: rgba(75,227,138,.8); }
-  #savecard.failed { box-shadow: 0 0 14px rgba(255,90,74,.85); border-color: rgba(255,90,74,.8); }
+  #savecard.saved svg { filter: drop-shadow(0 0 7px rgba(75,227,138,.95)); }
+  #savecard.failed svg { filter: drop-shadow(0 0 7px rgba(255,90,74,.95)); }
   #savecard.saved .savecard-tag, #savecard.failed .savecard-tag { animation: saveCardTag 1.4s ease-out forwards; }
   @keyframes saveCardPop {
     0% { transform: translate(-50%, -50%) scale(1); }
@@ -887,7 +886,7 @@ return fetch(m[1]).then(function(r){if(!r.ok)throw new Error(m[0]+" "+r.status);
 
   /* ---------- DIALOGHI A SOTTOTITOLI (stile GTA, 05p-subtitles.js) ----------
      Una battuta alla volta in sovrimpressione, al centro in basso: testo
-     bianco con contorno nero, nessun riquadro. Il contenitore non intercetta
+     bianco su riquadro nero (dal 2026-12-02). Il contenitore non intercetta
      i tocchi: il salto della battuta lo fa 09-input col rettangolo del testo. */
   #subtitles {
     position: fixed; left: 0; right: 0; z-index: 38;
@@ -903,14 +902,16 @@ return fetch(m[1]).then(function(r){if(!r.ok)throw new Error(m[0]+" "+r.status);
     text-align: center;
     font-family: "Segoe UI", system-ui, Arial, sans-serif;
     font-weight: 700;
-    font-size: clamp(19.5px, min(2.99vw, 5.72vh), 36.4px);   /* +30% (2026-11-29) */
+    font-size: calc(clamp(19.5px, min(2.99vw, 5.72vh), 36.4px) * var(--txt-scale, 1));   /* +30% (2026-11-29); × DIMENSIONE SCRITTE delle impostazioni (11d6) */
     line-height: 1.28;
     letter-spacing: .2px;
     color: #fff;
-    text-shadow:
-      -2px -2px 0 #000,  2px -2px 0 #000, -2px 2px 0 #000,  2px 2px 0 #000,
-       0   -2px 0 #000,  0    2px 0 #000, -2px 0   0 #000,  2px 0   0 #000,
-       0    3px 6px rgba(0,0,0,.6);
+    /* riquadro nero dietro la battuta (2026-12-02): bianco su nero = più leggibile */
+    background: rgba(0,0,0,.85);
+    padding: .38em .8em .42em;
+    border-radius: 6px;
+    box-decoration-break: clone; -webkit-box-decoration-break: clone;
+    text-shadow: 0 1px 2px rgba(0,0,0,.8);
     overflow-wrap: break-word;
   }
 
@@ -1163,11 +1164,20 @@ return fetch(m[1]).then(function(r){if(!r.ok)throw new Error(m[0]+" "+r.status);
     opacity: 1; visibility: visible;
     transition: opacity .2s ease;
   }
+  /* Font varsity Graduate (lettere da canotta college) per TUTTI gli avvisi:
+     pubblico della palestra e boss del medioevo. Incorporato dal build
+     (tools/build.mjs, graduateDataUri). Ha un solo peso: niente 900 (sarebbe
+     un grassetto finto). Lettere larghe, quindi corpo più piccolo di prima. */
+  @font-face {
+    font-family: "Graduate";
+    font-style: normal; font-weight: 400; font-display: block;
+    src: url(data:font/woff2;base64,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) format("woff2");
+  }
   #crowd-alert .ca-text {
-    text-align: center; line-height: 1.05;
-    font-family: "Segoe UI", system-ui, Arial, sans-serif;
-    font-weight: 900; letter-spacing: 1.5px;
-    font-size: clamp(34px, 8.5vw, 82px);
+    text-align: center; line-height: 1.15;
+    font-family: "Graduate", "Segoe UI", system-ui, serif;
+    font-weight: 400; letter-spacing: 1px;
+    font-size: clamp(24px, 6vw, 64px);
     color: #ffe000;
     text-shadow:
       0 2px 0 rgba(120,80,0,.55),
@@ -1396,91 +1406,96 @@ return fetch(m[1]).then(function(r){if(!r.ok)throw new Error(m[0]+" "+r.status);
   }
   #mainmenu svg { display: block; flex: none; fill: currentColor; }
 
-  /* logo in alto a sinistra */
-  #mainmenu .mm-logo {
-    position: absolute; left: calc(21 * var(--u)); top: calc(20 * var(--u));
-    height: calc(51 * var(--u)); display: flex; align-items: center; gap: calc(15 * var(--u));
+  /* VOCI DEL MENÙ (2026-12-02): solo scritte, niente riquadri, in colonna a
+     sinistra, centrate in altezza, allineate a sinistra. Bianche con alone viola del
+     portale; sotto il dito/mouse diventano arancio. */
+  #mainmenu .mm-list {
+    position: absolute; z-index: 4; left: max(16px, calc(56 * var(--u))); top: 50%; transform: translateY(-50%);
+    display: flex; flex-direction: column; align-items: flex-start; gap: max(6px, calc(14 * var(--u)));
+    max-width: calc(100vw - 32px);
   }
-  #mainmenu .mm-logo svg { width: calc(51 * var(--u)); height: calc(51 * var(--u)); }
-  #mainmenu .mm-logo span {
-    font-size: calc(41 * var(--u)); line-height: 1; color: #f2f3f5; letter-spacing: -.01em;
+  #mainmenu .mm-word {
+    display: block; text-align: left; white-space: nowrap; transform-origin: left center;
+    padding: max(6px, calc(8 * var(--u))) max(8px, calc(14 * var(--u))) max(6px, calc(8 * var(--u))) 0;
+    font-size: max(22px, calc(46 * var(--u))); font-weight: 700; line-height: 1.05;
+    letter-spacing: .06em; color: #f4f5f7;
+    text-shadow: 0 0 calc(18 * var(--u)) rgba(130, 90, 255, .65), 0 2px 4px rgba(0, 0, 0, .95), 0 0 2px rgba(0, 0, 0, .9);
+    touch-action: manipulation;
+    transition: color .15s, text-shadow .15s, transform .15s;
+    animation: mm-word-in .6s ease both;
   }
-
-  /* barra in alto a destra */
-  #mainmenu .mm-nav {
-    position: absolute; right: calc(12 * var(--u)); top: calc(22 * var(--u));
-    width: calc(646 * var(--u)); height: calc(48 * var(--u)); box-sizing: border-box;
-    display: flex; background: rgba(7, 11, 19, .88);
-    border: 1px solid #1f2a3a; border-radius: calc(7 * var(--u));
+  #mainmenu .mm-word:nth-child(2) { animation-delay: .08s; }
+  #mainmenu .mm-word:nth-child(3) { animation-delay: .16s; }
+  #mainmenu .mm-word:hover, #mainmenu .mm-word:focus-visible {
+    outline: none; color: #ffb347; transform: scale(1.05);
+    text-shadow: 0 0 calc(20 * var(--u)) rgba(255, 130, 30, .8), 0 2px 4px rgba(0, 0, 0, .95), 0 0 2px rgba(0, 0, 0, .9);
   }
-  #mainmenu .mm-tab {
-    position: relative; height: 100%; display: flex; align-items: center; justify-content: center;
-    gap: calc(15 * var(--u)); font-size: calc(19 * var(--u)); color: #dde0e5; letter-spacing: .01em;
-    transition: color .15s, background .15s;
-  }
-  #mainmenu .mm-tab:nth-child(1) { width: calc(148 * var(--u)); }
-  #mainmenu .mm-tab:nth-child(2) { width: calc(157 * var(--u)); }
-  #mainmenu .mm-tab:nth-child(3) { width: calc(165 * var(--u)); }
-  #mainmenu .mm-tab:nth-child(4) { width: calc(176 * var(--u)); }
-  #mainmenu .mm-tab:nth-child(n+2)::before {        /* separatori verticali */
-    content: ""; position: absolute; left: 0; top: 22%; bottom: 22%; width: 1px; background: #2b3445;
-  }
-  #mainmenu .mm-tab:nth-child(2) svg { width: calc(26 * var(--u)); height: calc(21 * var(--u)); }
-  #mainmenu .mm-tab:nth-child(3) svg { width: calc(24 * var(--u)); height: calc(23 * var(--u)); }
-  #mainmenu .mm-tab:nth-child(4) svg { width: calc(24 * var(--u)); height: calc(24 * var(--u)); }
-  #mainmenu .mm-tab:hover { color: #fff; background: rgba(255, 255, 255, .04); }
-  #mainmenu .mm-tab:active, #mainmenu .mm-item:active { filter: brightness(.9); }
-
-  /* pannello delle modalità a sinistra */
-  #mainmenu .mm-side {
-    position: absolute; left: calc(20 * var(--u)); top: calc(200 * var(--u));
-    width: calc(255 * var(--u)); height: calc(384 * var(--u)); box-sizing: border-box;
-    background: rgba(3, 6, 14, .9); border: 1px solid rgba(110, 135, 165, .35);
-    border-radius: calc(9 * var(--u));
-    box-shadow: 0 0 calc(14 * var(--u)) rgba(0, 0, 0, .6);
-  }
-  #mainmenu .mm-item {
-    position: absolute; left: calc(8 * var(--u)); width: calc(239 * var(--u)); box-sizing: border-box;
-    display: flex; align-items: center; padding-left: calc(14 * var(--u)); gap: calc(18 * var(--u));
-    font-size: calc(26 * var(--u)); line-height: 1; letter-spacing: .01em; color: #e4e7eb;
-    background: #040914; border: 1px solid #17283a; border-radius: calc(7 * var(--u));
-    transition: border-color .15s, background .15s;
-  }
-  #mainmenu .mm-item:hover { background: #0a1220; border-color: rgba(255, 140, 60, .55); }
-  #mainmenu .mm-item svg { width: calc(34 * var(--u)); height: calc(34 * var(--u)); color: #ccd3dd; }
-  #mainmenu .mm-rapid { top: calc(10 * var(--u)); height: calc(62 * var(--u));
-                        padding-left: calc(13 * var(--u)); gap: calc(14 * var(--u)); }
-  #mainmenu .mm-rapid svg { width: calc(40 * var(--u)); height: calc(46 * var(--u)); }
-  #mainmenu .mm-t { top: calc(82 * var(--u)); height: calc(60 * var(--u)); }
-  #mainmenu .mm-d { top: calc(149 * var(--u)); height: calc(58 * var(--u)); }
-  #mainmenu .mm-d svg { height: calc(36 * var(--u)); }
-  #mainmenu .mm-c { top: calc(214 * var(--u)); height: calc(59 * var(--u)); }
-  #mainmenu .mm-daily { top: calc(287 * var(--u)); height: calc(85 * var(--u)); display: block; padding: 0; }
-  #mainmenu .mm-daily svg {
-    position: absolute; left: calc(10 * var(--u)); top: calc(17 * var(--u));
-    width: calc(34 * var(--u)); height: calc(33 * var(--u));
-  }
-  #mainmenu .mm-daily span {
-    position: absolute; left: calc(59 * var(--u)); top: calc(16 * var(--u));
-    font-size: calc(17 * var(--u)); line-height: 1.15; color: #e4e7eb; white-space: nowrap;
-  }
-  #mainmenu .mm-daily-bar {
-    position: absolute; left: calc(12 * var(--u)); top: calc(69 * var(--u));
-    width: calc(215 * var(--u)); height: calc(4 * var(--u)); background: #0a1a2a; border-radius: 2px; overflow: hidden;
-  }
-  #mainmenu .mm-daily-bar b {
-    display: block; height: 100%; background: #f07a1a; box-shadow: 0 0 calc(6 * var(--u)) #ff7a1a;
+  #mainmenu .mm-word:active { transform: scale(.98); filter: brightness(.9); }
+  @keyframes mm-word-in {
+    from { opacity: 0; transform: translateX(-16px); }
+    to   { opacity: 1; transform: none; }
   }
 
-  /* avviso "presto disponibile" per le voci non ancora attive */
-  #mainmenu .mm-toast {
-    position: absolute; left: 50%; bottom: calc(60 * var(--u)); transform: translate(-50%, 10px);
-    padding: calc(10 * var(--u)) calc(22 * var(--u)); font-size: calc(20 * var(--u)); color: #fff;
-    background: rgba(8, 12, 20, .92); border: calc(2 * var(--u)) solid #ff9a40;
-    border-radius: calc(7 * var(--u)); box-shadow: 0 0 calc(12 * var(--u)) rgba(255, 110, 20, .6);
-    opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; white-space: nowrap;
+  /* IMPOSTAZIONI (11d6-settings.js): stesso velo degli slot, ma anche qui
+     niente riquadri — righe di scritte con cursori e interruttori. */
+  #mainmenu .mm-set-panel {
+    box-sizing: border-box; width: min(92vw, calc(720 * var(--u)));
+    max-height: 94vh; overflow-y: auto; padding: 0 max(8px, calc(10 * var(--u)));
+    display: flex; flex-direction: column; align-items: stretch; gap: max(10px, calc(16 * var(--u)));
+    transform: translateY(10px); transition: transform .2s;
+    text-shadow: 0 2px 4px rgba(0, 0, 0, .95);
   }
-  #mainmenu .mm-toast.show { opacity: 1; transform: translate(-50%, 0); }
+  #mainmenu .mm-slots.on .mm-set-panel { transform: none; }
+  #mainmenu .mm-set-panel h2 {
+    margin: 0 0 max(4px, calc(8 * var(--u))); text-align: center;
+    font-size: max(26px, calc(48 * var(--u))); font-weight: 700; letter-spacing: .06em; color: #fff;
+    text-shadow: 0 0 calc(18 * var(--u)) rgba(130, 90, 255, .65), 0 2px 4px rgba(0, 0, 0, .95);
+  }
+  #mainmenu .mm-set-row {
+    display: flex; align-items: center; justify-content: space-between; gap: max(10px, calc(20 * var(--u)));
+    min-height: 44px; font-size: max(16px, calc(24 * var(--u))); letter-spacing: .04em; color: #e4e7eb;
+  }
+  #mainmenu .mm-set-row[hidden] { display: none; }
+  #mainmenu .mm-set-row > span { flex: none; }
+  #mainmenu .mm-set-ctl { display: flex; align-items: center; justify-content: flex-end; gap: max(8px, calc(14 * var(--u))); flex: 1; min-width: 0; }
+  #mainmenu .mm-set-ctl output {
+    width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; color: #ffb347;
+  }
+  #mainmenu .mm-set-panel input[type="range"] {
+    -webkit-appearance: none; appearance: none; flex: 1; min-width: 80px; max-width: calc(300 * var(--u));
+    height: 28px; margin: 0; background: transparent; cursor: pointer;
+  }
+  #mainmenu .mm-set-panel input[type="range"]::-webkit-slider-runnable-track {
+    height: 4px; border-radius: 2px; background: linear-gradient(90deg, #ff8a1f var(--p, 50%), rgba(255, 255, 255, .25) var(--p, 50%));
+  }
+  #mainmenu .mm-set-panel input[type="range"]::-moz-range-track { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .25); }
+  #mainmenu .mm-set-panel input[type="range"]::-moz-range-progress { height: 4px; border-radius: 2px; background: #ff8a1f; }
+  #mainmenu .mm-set-panel input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 20px; height: 20px; margin-top: -8px; border-radius: 50%;
+    background: #fff; box-shadow: 0 0 8px rgba(255, 130, 30, .8);
+  }
+  #mainmenu .mm-set-panel input[type="range"]::-moz-range-thumb {
+    width: 20px; height: 20px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 0 8px rgba(255, 130, 30, .8);
+  }
+  /* scelte a scritta (interruttori e dimensione scritte): la voce attiva è arancio */
+  #mainmenu .mm-set-opt {
+    min-height: 44px; padding: 0 max(4px, calc(6 * var(--u)));
+    font-size: max(15px, calc(22 * var(--u))); letter-spacing: .05em; color: rgba(228, 231, 235, .45);
+    transition: color .15s, text-shadow .15s;
+  }
+  #mainmenu .mm-set-opt:hover { color: #fff; }
+  #mainmenu .mm-set-opt.on { color: #ffb347; text-shadow: 0 0 10px rgba(255, 130, 30, .7), 0 2px 4px rgba(0, 0, 0, .95); }
+  /* anteprima della dimensione dei sottotitoli */
+  #mainmenu .mm-set-sample {
+    margin: 0; text-align: center; font-family: "Segoe UI", system-ui, Arial, sans-serif; font-weight: 700;
+    font-size: calc(clamp(19.5px, min(2.99vw, 5.72vh), 36.4px) * var(--txt-scale, 1)); line-height: 1.28; color: #fff;
+    text-shadow: -2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000, 0 3px 6px rgba(0, 0, 0, .6);
+  }
+  #mainmenu .mm-set-back { align-self: center; padding: max(6px, calc(8 * var(--u))) max(8px, calc(14 * var(--u))); transform-origin: center; margin-top: max(4px, calc(8 * var(--u))); font-size: max(20px, calc(36 * var(--u))); animation: none; }
+
+  @media (orientation: portrait) {
+    #mainmenu .mm-word { white-space: normal; font-size: max(22px, calc(44 * var(--u))); }
+  }
 
   /* SLOT DI SALVATAGGIO (11d3-save-slots.js): si apre premendo GIOCA */
   #mainmenu .mm-slots {
@@ -1654,15 +1669,10 @@ return fetch(m[1]).then(function(r){if(!r.ok)throw new Error(m[0]+" "+r.status);
   }
   @media (orientation: portrait) {
     #mainmenu { --u: calc(100vw / 680); background-size: 175vw auto; background-position: 50% 42%; }
-    #mainmenu .mm-logo { left: calc(17 * var(--u)); }
-    #mainmenu .mm-nav { right: auto; left: calc(17 * var(--u)); top: calc(90 * var(--u)); }
-    #mainmenu .mm-side { left: calc(17 * var(--u)); top: auto; bottom: calc(24 * var(--u)); }
   }
 
   /* ---- MENÙ: sfondo (palestra su canvas) e palla + portale 3D ---- */
   #mainmenu #mm-bg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: 0; }
-  #mainmenu .mm-logo, #mainmenu .mm-nav, #mainmenu .mm-side,
-  #mainmenu .mm-toast { z-index: 3; }
 
   /* PALLA + PORTALE 3D al centro (canvas WebGL di 11d2-menu-hero.js).
      Solo sfondo: non è cliccabile. Entra con uno zoom. */
@@ -1814,46 +1824,31 @@ html.q-lite #mainmenu .mm-slots { -webkit-backdrop-filter: none; backdrop-filter
   </div>
   <button id="closegame" title="Close the game" onclick="window.close()">✕</button>
   <button id="mute">🔊</button>
-  <!-- SALVA A MANO (11d3-save-slots.js): palla da basket con una memory card
-       conficcata dentro; tocco = sovrascrive lo slot della run in corso -->
+  <!-- SALVA A MANO (11d3-save-slots.js): memory card con dentro una nuvoletta
+       e la freccia verso l'alto (simbolo di salvataggio universale);
+       tocco = sovrascrive lo slot della run in corso -->
   <button id="savecard" title="Salva la partita" aria-label="Salva la partita">
     <svg viewBox="0 0 64 64" aria-hidden="true">
       <defs>
-        <radialGradient id="sc-ball" cx="38%" cy="34%" r="70%">
-          <stop offset="0" stop-color="#ffb066"/>
-          <stop offset=".55" stop-color="#e8702a"/>
-          <stop offset="1" stop-color="#a8420f"/>
-        </radialGradient>
-        <linearGradient id="sc-card" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stop-color="#3a4d70"/>
+        <linearGradient id="sc-card" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#4a5f86"/>
           <stop offset="1" stop-color="#1f2b44"/>
         </linearGradient>
+        <linearGradient id="sc-cloud" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#5fb2ff"/>
+          <stop offset="1" stop-color="#1f6fd6"/>
+        </linearGradient>
       </defs>
-      <!-- palla -->
-      <circle cx="28" cy="37" r="22" fill="url(#sc-ball)" stroke="#3a1606" stroke-width="1.6"/>
-      <g fill="none" stroke="#2a1004" stroke-width="2" stroke-linecap="round">
-        <path d="M28 15 V59"/>
-        <path d="M6 37 H50"/>
-        <path d="M12.5 21.5 C20 28 20 46 12.5 52.5"/>
-        <path d="M43.5 21.5 C36 28 36 46 43.5 52.5"/>
-      </g>
-      <!-- crepe attorno al punto d'impatto -->
-      <g fill="none" stroke="#2a1004" stroke-width="1.1" stroke-linecap="round" opacity=".85">
-        <path d="M31 25 l-4 -2 l-2 1.5"/>
-        <path d="M45 27 l3 2.5 l1 3"/>
-        <path d="M33 30 l-3 3"/>
-      </g>
-      <!-- memory card conficcata (inclinata) -->
-      <g transform="translate(38.5 24.5) rotate(32)">
-        <ellipse cx="0" cy="0" rx="10" ry="3" fill="#1a0802"/>
-        <path d="M-8 0 V-21 H4 L8 -17 V0 Z" fill="url(#sc-card)" stroke="#0c1220" stroke-width="1.2" stroke-linejoin="round"/>
-        <rect x="-5.5" y="-18.5" width="11" height="9" rx="1" fill="#eef3fa"/>
-        <rect x="-4" y="-16.5" width="8" height="1.6" fill="#e8702a"/>
-        <rect x="-4" y="-13.6" width="6" height="1.2" fill="#8a98ae"/>
-        <g fill="#f2c94c"><rect x="-6" y="-6.5" width="2" height="5"/><rect x="-3" y="-6.5" width="2" height="5"/><rect x="0" y="-6.5" width="2" height="5"/><rect x="3" y="-6.5" width="2" height="5"/></g>
-        <!-- labbro della palla davanti al bordo inferiore della card -->
-        <path d="M-10 0 A10 3 0 0 0 10 0 L10 2.5 L-10 2.5 Z" fill="#d8642a"/>
-      </g>
+      <!-- corpo della memory card (angolo smussato in alto a destra) -->
+      <path d="M16 6 H42 L50 14 V58 H16 Z" fill="url(#sc-card)" stroke="#0c1220" stroke-width="1.8" stroke-linejoin="round"/>
+      <!-- etichetta bianca -->
+      <rect x="19.5" y="13" width="25" height="28" rx="2.2" fill="#eef3fa"/>
+      <!-- nuvoletta -->
+      <path d="M25 34 a5 5 0 0 1 -0.5 -9.9 a7 7 0 0 1 13.2 -2.2 a6.5 6.5 0 0 1 4.3 12.1 Z" fill="url(#sc-cloud)" stroke="#164f9c" stroke-width="1" stroke-linejoin="round"/>
+      <!-- freccia verso l'alto dentro la nuvoletta -->
+      <path d="M32 21.5 L27.3 26.3 H30.3 V31.5 H33.7 V26.3 H36.7 Z" fill="#fff" stroke-linejoin="round"/>
+      <!-- contatti dorati -->
+      <g fill="#f2c94c"><rect x="20" y="46" width="3" height="8" rx=".6"/><rect x="25" y="46" width="3" height="8" rx=".6"/><rect x="30" y="46" width="3" height="8" rx=".6"/><rect x="35" y="46" width="3" height="8" rx=".6"/><rect x="40" y="46" width="3" height="8" rx=".6"/></g>
     </svg>
     <span class="savecard-tag">SALVATO</span>
   </button>
@@ -1995,50 +1990,12 @@ html.q-lite #mainmenu .mm-slots { -webkit-backdrop-filter: none; backdrop-filter
   <div class="mm-hero" data-blend aria-hidden="true"><canvas id="mm-hero-cv"></canvas></div>
   <div class="mm-hero" data-blend aria-hidden="true"><canvas id="mm-hero-cv2"></canvas></div>
 
-  <div class="mm-logo">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="#f07a1a" stroke-width="1.45" stroke-linecap="round"><circle cx="12" cy="12" r="10.6"/><path d="M1.4 12h21.2M12 1.4v21.2M5 4.4c3.6 3.9 3.6 11.3 0 15.2M19 4.4c-3.6 3.9-3.6 11.3 0 15.2"/></g></svg>
-    <span>BasketVerse</span>
-  </div>
-
-  <nav class="mm-nav">
-    <button class="mm-tab" data-act="play">GIOCA</button>
-    <button class="mm-tab" data-act="soon">
-      <svg viewBox="0 0 26 21" aria-hidden="true"><circle cx="17.6" cy="5.4" r="4"/><path d="M13.2 11.6c1.3-.8 2.8-1.2 4.4-1.2 4.4 0 7.9 3.1 7.9 7.3V21h-7.2c0-3.7-1.8-6.5-5.1-8.2z"/><circle cx="9" cy="5.8" r="4.6"/><path d="M0 21v-3c0-4.5 4-7.4 9-7.4s9 2.9 9 7.4v3z"/></svg>
-      <span>SQUADRE</span>
-    </button>
-    <button class="mm-tab" data-act="soon">
-      <svg viewBox="0 0 24 23" aria-hidden="true"><path d="M6.2 0h11.6v2.6H22v2.6c0 3.4-2.4 5.9-5.6 6.3a6 6 0 0 1-3.1 3.3V18h3.9v2.6H6.8V18h3.9v-3.2a6 6 0 0 1-3.1-3.3C4.4 11.1 2 8.6 2 5.2V2.6h4.2zm0 5H4.4v.2c0 1.8 1 3.1 2.3 3.6-.3-1.2-.5-2.4-.5-3.8zm11.6 0c0 1.4-.2 2.6-.5 3.8 1.3-.5 2.3-1.8 2.3-3.6V5z"/><rect x="5" y="21" width="14" height="2" rx=".6"/></svg>
-      <span>CLASSIFICA</span>
-    </button>
-    <button class="mm-tab" data-act="soon">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z"/></svg>
-      <span>IMPOSTAZIONI</span>
-    </button>
+  <!-- VOCI DEL MENÙ: solo scritte, senza riquadri, al centro (11e-menu.js) -->
+  <nav class="mm-list" aria-label="Menù">
+    <button class="mm-word" data-act="resume">RIPRENDI PARTITA</button>
+    <button class="mm-word" data-act="play">SCEGLI UNO SLOT DI SALVATAGGIO</button>
+    <button class="mm-word" data-act="settings">IMPOSTAZIONI</button>
   </nav>
-
-  <div class="mm-side">
-    <button class="mm-item mm-rapid" data-act="resume">
-      <svg viewBox="0 0 40 46" aria-hidden="true"><defs><linearGradient id="mm-bolt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe0a0"/><stop offset="1" stop-color="#f7a640"/></linearGradient></defs><path d="M24.5 0 5 26h13.2L13.5 46 35 17.6H21.4z" fill="url(#mm-bolt)"/></svg>
-      <span>RIPRENDI</span>
-    </button>
-    <button class="mm-item mm-t" data-act="soon">
-      <svg viewBox="0 0 24 23" aria-hidden="true"><path d="M6.2 0h11.6v2.6H22v2.6c0 3.4-2.4 5.9-5.6 6.3a6 6 0 0 1-3.1 3.3V18h3.9v2.6H6.8V18h3.9v-3.2a6 6 0 0 1-3.1-3.3C4.4 11.1 2 8.6 2 5.2V2.6h4.2zm0 5H4.4v.2c0 1.8 1 3.1 2.3 3.6-.3-1.2-.5-2.4-.5-3.8zm11.6 0c0 1.4-.2 2.6-.5 3.8 1.3-.5 2.3-1.8 2.3-3.6V5z"/><rect x="5" y="21" width="14" height="2" rx=".6"/></svg>
-      <span>TORNEI</span>
-    </button>
-    <button class="mm-item mm-d" data-act="duel">
-      <svg viewBox="0 0 34 36" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M2 2l2.2 5.8L21.6 25.2l3.6-3.6L7.8 4.2z" stroke-width="1.6"/><path d="M18.4 27.8l8.8-8.8M24 25.8l7.2 7.2" stroke-width="3"/><path d="M32 2l-2.2 5.8L12.4 25.2l-3.6-3.6L26.2 4.2z" stroke-width="1.6"/><path d="M15.6 27.8 6.8 19M10 25.8l-7.2 7.2" stroke-width="3"/></g></svg>
-      <span>1 VS 1 DUELLO</span>
-    </button>
-    <button class="mm-item mm-c" data-act="soon">
-      <svg viewBox="0 0 34 34" aria-hidden="true"><rect x="1" y="23" width="6" height="11" rx=".8"/><rect x="10" y="17" width="6" height="17" rx=".8"/><rect x="19" y="20" width="6" height="14" rx=".8"/><rect x="28" y="12" width="6" height="22" rx=".8"/><path d="M1 17.5 10.5 9l6.5 6L29 3.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M23.5 1.5H32v8.5z"/></svg>
-      <span>CARRIERA</span>
-    </button>
-    <button class="mm-item mm-daily" data-act="soon">
-      <svg viewBox="0 0 24 23" aria-hidden="true"><path d="M12 0l3.4 7.5 8.2.8-6.2 5.5 1.8 8.1L12 17.8l-7.2 4.1 1.8-8.1L.4 8.3l8.2-.8z" fill="#f47a0c"/></svg>
-      <span>OGNI GIORNO NUOVE SFIDE<br>GUADAGNA RICOMPENSE</span>
-      <i class="mm-daily-bar"><b style="width:31%"></b></i>
-    </button>
-  </div>
 
   <!-- PRESTAZIONI: smartphone 3D che fluttua in basso a destra (11d5-perf-phone.js, Quality in 03b-quality.js) -->
   <button class="mm-perf" data-act="perf" aria-label="Imposta le prestazioni del gioco">
@@ -2048,8 +2005,6 @@ html.q-lite #mainmenu .mm-slots { -webkit-backdrop-filter: none; backdrop-filter
   <!-- lo smartphone 3D: fuori dal tasto perché la fusione con lo sfondo funzioni
        (11d5-perf-phone.js lo posa sopra .mm-perf-3d) -->
   <div class="mm-perf-gl" aria-hidden="true"><canvas id="mm-perf-cv" data-blend></canvas><canvas id="mm-perf-cv2" data-blend></canvas></div>
-
-  <div class="mm-toast" id="mm-toast">PRESTO DISPONIBILE</div>
 
   <!-- PANNELLO PRESTAZIONI: si apre toccando lo smartphone 3D -->
   <div class="mm-slots mm-perfp" id="mm-perfp" aria-hidden="true">
@@ -2065,6 +2020,28 @@ html.q-lite #mainmenu .mm-slots { -webkit-backdrop-filter: none; backdrop-filter
         <button class="mm-duel-opt mm-perf-opt" data-perf-mode="low"><b>BASSA</b><span>La più fluida, per telefoni meno potenti</span></button>
       </div>
       <p class="mm-slots-note mm-perf-note"></p>
+    </div>
+  </div>
+
+  <!-- IMPOSTAZIONI: si apre da "IMPOSTAZIONI" (11d6-settings.js). Niente riquadri:
+       righe di scritte con cursori e scelte; si salva da solo in localStorage. -->
+  <div class="mm-slots mm-setp" id="mm-setp" aria-hidden="true">
+    <div class="mm-set-panel" role="dialog" aria-label="Impostazioni">
+      <h2>IMPOSTAZIONI</h2>
+      <div class="mm-set-row"><span>AUDIO</span>
+        <div class="mm-set-ctl" data-set="audio"><button class="mm-set-opt" data-v="1">ACCESO</button><button class="mm-set-opt" data-v="0">SPENTO</button></div></div>
+      <div class="mm-set-row"><span>VOLUME GENERALE</span>
+        <div class="mm-set-ctl"><input type="range" min="0" max="100" step="5" data-set="volume" aria-label="Volume generale"><output></output></div></div>
+      <div class="mm-set-row"><span>MUSICA</span>
+        <div class="mm-set-ctl"><input type="range" min="0" max="100" step="5" data-set="music" aria-label="Volume musica"><output></output></div></div>
+      <div class="mm-set-row"><span>LUMINOSITÀ</span>
+        <div class="mm-set-ctl"><input type="range" min="60" max="150" step="5" data-set="bright" aria-label="Luminosità"><output></output></div></div>
+      <div class="mm-set-row"><span>DIMENSIONE SCRITTE</span>
+        <div class="mm-set-ctl" data-set="text"><button class="mm-set-opt" data-v="s">PICCOLE</button><button class="mm-set-opt" data-v="m">NORMALI</button><button class="mm-set-opt" data-v="l">GRANDI</button></div></div>
+      <p class="mm-set-sample">Così si leggeranno i dialoghi</p>
+      <div class="mm-set-row" data-row="haptics"><span>VIBRAZIONE</span>
+        <div class="mm-set-ctl" data-set="haptics"><button class="mm-set-opt" data-v="1">ACCESA</button><button class="mm-set-opt" data-v="0">SPENTA</button></div></div>
+      <button class="mm-word mm-set-back" data-set-close>INDIETRO</button>
     </div>
   </div>
 
@@ -2443,7 +2420,8 @@ function showMessage(text, color, swish) {
 /* AVVISO PUBBLICO — scritta grande al centro dello SCHERMO (overlay DOM
    #crowd-alert), giallo acceso, per 2 secondi. Diverso da showMessage:
    NON è testo 3D sopra il tabellone. Usato in palestra quando la palla
-   finisce tra il pubblico (10-physics). */
+   finisce tra il pubblico (21-hub-6-crowd) e dal boss del medioevo.
+   Font varsity Graduate per tutti (game.css, #crowd-alert). */
 let _crowdAlertTimer = null;
 function showCrowdAlert(text) {
   const box = document.getElementById("crowd-alert");
@@ -2837,7 +2815,8 @@ const MusicPlayer = {
   files: [],
 
   el: null, order: [], idx: 0,
-  vol: 0.42, duck: 1, muted: true, active: false, _tw: null, _onFail: null,   // TEMPORANEO: muted come AudioFX
+  vol: 0.42, level: 1, duck: 1,   // level = cursore MUSICA delle impostazioni (11d6)
+  muted: true, active: false, _tw: null, _onFail: null,   // TEMPORANEO: muted come AudioFX
 
   // onFail: callback chiamato se nessuna traccia riesce a partire —
   // AudioFX lo usa per avviare il motore generativo come fallback
@@ -2896,7 +2875,7 @@ const MusicPlayer = {
   },
 
   applyVol() {
-    if (this.el) this.el.volume = Math.max(0, Math.min(1, this.muted ? 0 : this.vol * this.duck));
+    if (this.el) this.el.volume = Math.max(0, Math.min(1, this.muted ? 0 : this.vol * this.level * this.duck));
   },
 
   setMuted(m) {
@@ -2925,6 +2904,7 @@ const MusicPlayer = {
    ============================================================ */
 const AudioFX = {
   ctx: null, master: null, ambGain: null, noise: null,
+  volume: 1, musicVol: 1,   // cursori VOLUME GENERALE e MUSICA delle impostazioni (11d6-settings)
   muted: true, last: {},   // TEMPORANEO: audio spento di default (rimettere false per riaccenderlo)
 
   init() {
@@ -2933,7 +2913,7 @@ const AudioFX = {
     if (!AC) return;
     this.ctx = new AC();
     this.master = this.ctx.createGain();
-    this.master.gain.value = this.muted ? 0 : 0.9;
+    this.master.gain.value = this.muted ? 0 : 0.9 * this.volume;
     this.master.connect(this.ctx.destination);
     const len = this.ctx.sampleRate * 2;
     this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
@@ -2957,10 +2937,23 @@ const AudioFX = {
   resume() { if (this.ctx && this.ctx.state === "suspended") this.ctx.resume(); },
 
   toggle() {
-    this.muted = !this.muted;
-    if (this.master) this.master.gain.value = this.muted ? 0 : 0.9;
+    this.setMuted(!this.muted);
+    Settings.save();                       // il tasto 🔊 del gioco e AUDIO delle impostazioni sono la stessa cosa
+  },
+
+  setMuted(m) {
+    this.muted = !!m;
+    this.applyLevels();
     MusicPlayer.setMuted(this.muted);
-    muteEl.textContent = this.muted ? "🔇" : "🔊";
+    if (typeof muteEl !== "undefined") muteEl.textContent = this.muted ? "🔇" : "🔊";
+  },
+
+  // volume generale e volume della musica (impostazioni, 11d6)
+  applyLevels() {
+    if (this.master) this.master.gain.value = this.muted ? 0 : 0.9 * this.volume;
+    if (this.music.bus) this.music.bus.gain.value = 0.34 * this.musicVol;
+    MusicPlayer.level = this.musicVol;
+    MusicPlayer.applyVol();
   },
 
   gate(name, ms) {
@@ -3069,7 +3062,7 @@ const AudioFX = {
     M.duck.connect(this.master);
 
     M.bus = this.ctx.createGain();
-    M.bus.gain.value = 0.34;
+    M.bus.gain.value = 0.34 * this.musicVol;
     M.bus.connect(M.duck);
 
     // riverbero largo: è quello che tiene insieme chop e clap
@@ -5410,6 +5403,11 @@ const FX = (function () {
   const _dbSize = new T.Vector2();
   let frameNo = 0;
 
+  // LUMINOSITÀ delle impostazioni (11d6-settings): moltiplica l'esposizione di
+  // ogni livello senza toccarla (i livelli cambiano toneMappingExposure da soli)
+  let brightness = 1;
+  function setBrightness(b) { brightness = Math.max(0.3, Math.min(2, +b || 1)); }
+
   function render(sc, cam) {
     /* Se il canvas cambia dimensione senza che scatti un evento resize
        — la finestra che riporta 0 al primo frame, WebView2 che si
@@ -5420,7 +5418,7 @@ const FX = (function () {
     if (_dbSize.x !== curW || _dbSize.y !== curH) rebuild(_dbSize.x, _dbSize.y);
 
     // esposizione e grana restano configurabili da fuori
-    compMat.uniforms.exposure.value = renderer.toneMappingExposure;
+    compMat.uniforms.exposure.value = renderer.toneMappingExposure * brightness;
     compMat.uniforms.frame.value = (frameNo = (frameNo + 1) % 1024);
 
     // 0) prepass di profondita' -> depthRT.depthTexture (mezza risoluzione)
@@ -5491,7 +5489,7 @@ const FX = (function () {
     }
   }
 
-  return { render, setSize, setQuality, uniforms: compMat.uniforms, SAT_BASE };
+  return { render, setSize, setQuality, setBrightness, uniforms: compMat.uniforms, SAT_BASE };
 })();
 
 /* --- environment map procedurale per i riflessi PBR --- */
@@ -9433,20 +9431,21 @@ const CrowdFans = (function () {
 
   /* pose a riposo delle braccia ([sinistro, destro]), mani (aperta / pugno)
      e cosa tengono in mano; in piedi (prima fila) le mani non vanno in grembo */
+  /* Dal 2026-12-02 la posa a riposo è quella di uno spettatore vero (mani in
+     grembo / lungo i fianchi, la bibita in mano): niente più braccia fisse al
+     cielo o a V. Pugni alzati, saluti, applausi, pompon e bandiere sono GESTI
+     a tempo, decisi dal comportamento del pubblico (21-hub-6-crowd.js). */
   function armsType(type, p, tm, seated) {
     const base = seated ? POSE.lap : POSE.hang;
     let rest = [base, base], hand = ["open", "open"], prop = [null, null];
     const cup = { kind: "drink", color: pick([0xd42027, 0xf4f1ea, tm.main]) };
     switch (type) {
       case "casual":    rest = [base, POSE.hold]; prop = [null, cup]; break;
-      case "replica":   rest = [base, POSE.up]; p.foamFinger = { side: 1, color: tm.main, trim: tm.alt }; break;
-      case "kid":       rest = [base, POSE.wave]; break;
-      case "tifosa":    rest = [POSE.pom, POSE.pom]; prop = [{ kind: "pompom", a: tm.main, b: tm.alt }, { kind: "pompom", a: tm.alt, b: tm.main }]; break;
-      case "ultraHalf": rest = [POSE.up, POSE.up]; hand = ["fist", "fist"]; break;
-      case "blueMan":   rest = [POSE.vee, POSE.vee]; break;
-      case "stripes":   rest = [base, POSE.up]; hand = ["open", "fist"]; break;
-      case "jester":    rest = [POSE.clap, POSE.clap]; break;
-      case "rainbow":   rest = [POSE.up, POSE.hold]; prop = [null, cup]; break;
+      case "replica":   p.foamFinger = { side: 1, color: tm.main, trim: tm.alt }; p.ffRaise = true; break;
+      case "tifosa":    prop = [{ kind: "pompom", a: tm.main, b: tm.alt }, { kind: "pompom", a: tm.alt, b: tm.main }]; break;
+      case "ultraHalf": hand = ["fist", "fist"]; break;
+      case "stripes":   hand = ["open", "fist"]; break;
+      case "rainbow":   rest = [base, POSE.hold]; prop = [null, cup]; break;
     }
     p.rest = rest; p.hand = hand; p.prop = prop;
   }
@@ -9539,6 +9538,7 @@ const CrowdFans = (function () {
     if (side) team = TEAMS[side];
     else { const m = pick(NEUTRAL); team = { main: m, alt: pickOther(NEUTRAL, m), dark: 0x1d1f24 }; }
     o.team = team;
+    p.team = team;                                               // colori della bandiera (21-hub-6)
     const other = (c) => (c === team.main ? team.alt : team.main);   // colore a contrasto
 
     // acconciatura, barba, occhiali
@@ -9623,7 +9623,7 @@ const CrowdFans = (function () {
     p.fore = p.sleeveLen < 1 ? p.skin : p.sleeve;              // maniche corte: pelle
     p.armPaint = o.bodyPaint || null;
     p.wristband = fanatic && !holder && R() < 0.22 ? pick([team.main, team.alt]) : null;
-    p.foamFinger = fanatic && !holder && !type && R() < 0.22 ? { side: pick([-1, 1]), color: team.main, trim: team.alt } : null;
+    p.foamFinger = fanatic && !holder && !type && !p.bannerSide && R() < 0.22 ? { side: pick([-1, 1]), color: team.main, trim: team.alt } : null;
     armsType(type, p, team, seated);
 
     // posizione della testa (come prima: poco sopra le spalle); il bambino ha la testa più grande
@@ -9761,7 +9761,7 @@ const CrowdFans = (function () {
     // polsino / manona di gommapiuma (con l'indice al cielo se il braccio è alzato)
     const kit = handKit(p, s, rA);
     if (kit) {
-      if (ff && rest.sx + rest.ex < -PI / 2) kit.rotateY(PI);           // il "1" guarda il campo
+      if (ff && (p.ffRaise || rest.sx + rest.ex < -PI / 2)) kit.rotateY(PI);   // il "1" guarda il campo quando lo alza
       H.push({ g: kit, c: null });
     }
     // oggetto in mano: costruito dritto, poi raddrizzato contro la posa a riposo
@@ -10831,8 +10831,9 @@ const Baked = (function () {
 
   /* lettore glb minimo: il formato lo scrive BasketVerse_Lab/Script/cotta_4_decodifica.py
      (lo stesso della palestra: POSITION uint16 sull'ingombro, NORMAL int8,
-     TEXCOORD_0 int16 × uvs, TEXCOORD_1 uint16, COLOR_0 uint16) */
-  function parse(uri) {
+     TEXCOORD_0 int16 × uvs, TEXCOORD_1 uint16, COLOR_0 uint16). Lo usa anche
+     la palestra (GymBaked, 21-hub-5a) con la sua quota d'ombra di default. */
+  function parse(uri, shadowKDefault = 1) {
     const bin = dataUriBytes(uri);
     const dv = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
     const jl = dv.getUint32(12, true);
@@ -10862,14 +10863,15 @@ const Baked = (function () {
     });
     const images = (J.images || []).map((im) => new Blob([raw(im.bufferView)], { type: im.mimeType }));
     const X = J.extras || {};
-    return { meshes, images, gain: X.gain || 1, shadowK: X.shadowK === undefined ? 1 : X.shadowK,
+    return { meshes, images, gain: X.gain || 1, shadowK: X.shadowK === undefined ? shadowKDefault : X.shadowK,
              sig: X.sig || null, mats: new Set(meshes.map((m) => m.mat)) };
   }
 
   /* atlanti: texture subito pronte (grigio medio), l'immagine vera arriva
      appena decodificata (stesso oggetto texture: nessuno shader nuovo).
-     Su LOW l'atlante si dimezza (metà memoria video, la luce è morbida). */
-  function atlasTextures(id, d) {
+     Su LOW l'atlante si dimezza (metà memoria video, la luce è morbida),
+     tranne che per chi passa halfOnLow = false (la palestra, come prima). */
+  function atlasTextures(id, d, halfOnLow = true) {
     let list = atlasCache.get(id);
     if (list) return list;
     list = d.images.map((blob) => {
@@ -10887,7 +10889,7 @@ const Baked = (function () {
       if (typeof createImageBitmap === "function") {
         const o = { imageOrientation: "none", premultiplyAlpha: "none", colorSpaceConversion: "none" };
         createImageBitmap(blob, o).then((img) => {
-          if (!LOW || img.width < 512) return done(img);
+          if (!LOW || !halfOnLow || img.width < 512) return done(img);
           return createImageBitmap(img, Object.assign({ resizeWidth: img.width >> 1, resizeHeight: img.height >> 1, resizeQuality: "high" }, o))
             .then((half) => { if (img.close) img.close(); done(half); });
         }).catch(() => {});
@@ -11167,7 +11169,8 @@ const Baked = (function () {
     const L = levels.get(id);
     return L && { punti: Array.from(L.uPt.value), spot: Array.from(L.uSp.value), dir: Array.from(L.uDr.value), forza: L.uScale.value, cotte: L.base.size };
   }
-  return { apply, available, mark, shade, state, GAIN };
+  return { apply, available, mark, shade, state, GAIN,
+           readGlb: parse, atlases: atlasTextures };   // anche per la palestra (GymBaked, 21-hub-5a)
 })();
 /* ============================================================
    FOTO DEI PORTALI — immagini FISSE, decise una volta (dal 2026-11-28)
@@ -14423,6 +14426,119 @@ const TapTargets = (function () {
   }
 
   return { register, tap };
+})();
+/* ============================================================
+   STANDARD: PRIMO PIANO DEI DIALOGHI (regola fissa dal 2026-12-02)
+   ------------------------------------------------------------
+   Ogni dialogo DIRETTO con un personaggio (NPC, la palla-compagno, ...)
+   avvicina la visuale a chi parla, come il primo piano della palla nel
+   finale del prologo (20y2): la camera scivola verso di lui, lo guarda e
+   stringe il campo visivo; a dialogo finito torna dov'era.
+   Vale in ogni livello, sopra la camera del livello (anche cameraOverride).
+     - focus(owner, target, opts): parte lo zoom (o passa a un altro che
+       parla: lo sguardo ci scivola sopra). target(out) scrive in `out`
+       (Vector3, coordinate della scena) il punto da inquadrare.
+       opts (facoltativi, default = prologo):
+         frac    quanto ci si avvicina (0..1 della distanza occhio → bersaglio)
+         dist    in alternativa: a che distanza (m) deve SEMBRARE chi parla
+         maxMove metri massimi di cui la camera si sposta davvero: il resto
+                 lo fa il teleobiettivo (NPC lontani: il giocatore non vola via)
+         lift    metri di camera più in alto
+         lookY   metri sopra il bersaglio dove si guarda
+         fov     gradi di campo in più/meno, oltre al teleobiettivo
+       DialogCam.NPC = preset per i personaggi (mezzo busto, testa al centro);
+       DialogCam.headOf(g, out) = la testa di un modello con rig (05o, 05t).
+     - release(owner): finita la battuta; se entro HOLD s non ne parte
+       un'altra la visuale torna quella di gioco (ZOOM_OUT s).
+     - reset(): via di colpo (cambio livello, 14-levels).
+     - busy(): primo piano in corso → niente tiri né sguardo (09-input).
+   Il loop (12-loop) chiama unapply() a inizio frame (la camera torna la
+   posa di gioco del frame prima, che serve da perno alla palla in mano)
+   e apply(dt) subito dopo aver posato la camera.
+   ============================================================ */
+const DialogCam = (function () {
+  const ZOOM_IN = 0.9, ZOOM_OUT = 0.9;   // s, come nel prologo
+  const HOLD = 0.35;                     // s di tenuta fra una battuta e l'altra
+  const RETARGET = 4;                    // rapidità con cui lo sguardo passa a chi parla dopo
+  const DEF = { frac: 0.45, dist: null, maxMove: Infinity, lift: 0.12, lookY: 0.05, fov: -7 };
+  const NPC = { dist: 2.4, maxMove: 1.0, lift: 0, lookY: -0.12, fov: 0 };
+  let owner = null, target = null, opts = DEF, on = false, k = 0, hold = -1, snap = false;
+  const saved = { set: false, pos: new T.Vector3(), quat: new T.Quaternion(), fov: 0 };
+  const _p = new T.Vector3(), _cur = new T.Vector3(), _e = new T.Vector3(), _f = new T.Vector3(),
+        _dir = new T.Vector3(), _c = new T.Vector3(), _l = new T.Vector3(), _bl = new T.Vector3();
+  const smooth = (x) => x * x * (3 - 2 * x);
+  const D2R = Math.PI / 180;
+
+  function focus(who, getTarget, o) {
+    if (k <= 0) snap = true;             // primo bersaglio: niente scivolata da un punto vecchio
+    owner = who; target = getTarget; on = true; hold = -1;
+    opts = Object.assign({}, DEF, o || {});
+  }
+  function release(who) {
+    if (who !== undefined && who !== owner) return;
+    if (on && hold < 0) hold = HOLD;
+  }
+  function reset() {
+    unapply();
+    on = false; k = 0; hold = -1; owner = null; target = null;
+  }
+
+  // la testa di un modello col rig (soldati 05o, stregone 05t; senza: 1,75 m sopra i piedi)
+  function headOf(g, out) {
+    const h = g.userData && g.userData.rig && g.userData.rig.head;
+    if (h) { h.getWorldPosition(out); out.y += 0.1; return out; }
+    return g.localToWorld(out.set(0, 1.75, 0));
+  }
+
+  // a inizio frame: la camera torna alla posa di gioco (senza primo piano)
+  function unapply() {
+    if (!saved.set) return;
+    saved.set = false;
+    camera.position.copy(saved.pos);
+    camera.quaternion.copy(saved.quat);
+    camera.fov = saved.fov;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+  }
+
+  // dopo la camera del frame: la avvicina a chi parla
+  function apply(dt) {
+    if (hold >= 0 && (hold -= dt) < 0) on = false;
+    k = on ? Math.min(1, k + dt / ZOOM_IN) : Math.max(0, k - dt / ZOOM_OUT);
+    if (k <= 0) { if (!on) target = null; return; }
+    if (!target) return;
+    target(_p);
+    if (snap) { _cur.copy(_p); snap = false; }
+    else _cur.lerp(_p, 1 - Math.exp(-RETARGET * dt));
+    saved.set = true;
+    saved.pos.copy(camera.position);
+    saved.quat.copy(camera.quaternion);
+    saved.fov = camera.fov;
+    const u = smooth(k);
+    _e.copy(camera.position);
+    camera.getWorldDirection(_f);
+    const D = Math.max(0.05, _e.distanceTo(_cur));
+    _bl.copy(_e).addScaledVector(_f, Math.max(0.5, D));                    // dove guardava la visuale di gioco
+    const want = opts.dist != null ? opts.dist : D * (1 - opts.frac);      // distanza a cui deve sembrare
+    const move = Math.min(Math.max(0, D - want), opts.maxMove);            // quanto si avvicina davvero
+    _dir.copy(_cur).sub(_e).divideScalar(D);
+    _c.copy(_e).addScaledVector(_dir, move);
+    _c.y += opts.lift;
+    _l.copy(_cur); _l.y += opts.lookY;
+    // teleobiettivo: chi è più lontano di `want` lo stringe il campo visivo
+    const base = baseFov(camera.aspect);
+    const tele = Math.min(1, want / Math.max(0.05, D - move));
+    const fovT = 2 * Math.atan(Math.tan(base * D2R / 2) * tele) / D2R + opts.fov;
+    camera.position.lerpVectors(_e, _c, u);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(_bl.lerp(_l, u));
+    camera.fov = saved.fov + (fovT - saved.fov) * u;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+  }
+
+  return { focus, release, reset, unapply, apply, headOf, NPC,
+           busy: () => on || k > 0, owner: () => owner };
 })();
 /* =========================================================
    DRAGO ROSSO — modello condiviso (livello MEDIOEVO)
@@ -23648,6 +23764,8 @@ function onDown(e) {
   // del medioevo). Consuma il tocco.
   if (!isGhostMouse(e) && !(e.target instanceof Element && e.target.closest("button")) &&
       (Subtitles.tap(pointerPos(e)) || TapTargets.tap(pointerPos(e)))) { e.preventDefault(); return; }
+  // primo piano di un dialogo (05p2): niente tiri, sguardo o camminata finché non finisce
+  if (DialogCam.busy()) { e.preventDefault(); return; }
   // SCHEDA aperta / TIRI FINITI / SCHERMATA D'ACQUISTO: niente tiri/telecamera dietro.
   if (game.buyOpen) return;
   if (e.target === muteEl ||
@@ -26743,9 +26861,11 @@ function updateTriplePowerups(dt, t) {
    e comunque restano fermi se il canestro è parcheggiato fuori scena.
    ============================================================ */
 const POWERUP_LEVEL_RARITY = 2;
+// frequenza di comparsa ×1.3 in tutti i livelli (2026-12-02): cadenze divise per 1.3
+const POWERUP_FREQ_BOOST = 1.3;
 
 function powerupSpawnMult() {
-  return POWERUP_LEVEL_RARITY;
+  return POWERUP_LEVEL_RARITY / POWERUP_FREQ_BOOST;
 }
 
 /* Prossimo potenziamento ESTRATTO A CASO. Si chiama all'avvio, a ogni cambio
@@ -28649,7 +28769,7 @@ const MenuHero = (function () {
 
    Quando si salva: all'avvio della run, ogni AUTOSAVE_MS, quando la
    finestra va in background o si chiude, e a mano col tasto
-   #savecard (palla con la memory card, a sinistra dello schermo).
+   #savecard (memory card con nuvola e freccia, a sinistra dello schermo).
    Mai nella modalità SFIDA (19-level-arena: ha tiri e regole sue) né
    senza slot attivo.
    Fine run: game over → "MENÙ PRINCIPALE" svuota lo slot (endRun).
@@ -29432,6 +29552,142 @@ const PerfPhone = (function () {
   return { start, stop, open, isOpen: () => open_ };
 })();
 /* ============================================================
+   IMPOSTAZIONI — pannello #mm-setp del menù principale
+   ------------------------------------------------------------
+   Si apre dalla voce IMPOSTAZIONI (11e-menu.js). Niente riquadri:
+   righe di scritte con cursori e scelte (stile in game.css).
+     · AUDIO acceso/spento   → AudioFX.setMuted (lo stesso del tasto 🔊 e del tasto M)
+     · VOLUME GENERALE       → AudioFX.volume (guadagno master)
+     · MUSICA                → AudioFX.musicVol (motore generativo + tracce MP3)
+     · LUMINOSITÀ 60–150%    → FX.setBrightness (moltiplica l'esposizione di ogni livello)
+     · DIMENSIONE SCRITTE    → --txt-scale su <html> (sottotitoli dei dialoghi, 05p)
+     · VIBRAZIONE            → Haptics.setEnabled (riga nascosta se il dispositivo non vibra)
+   Tutto si salva da solo in localStorage (bv.settings) e si riapplica
+   all'avvio, prima che il gioco parta. Le prestazioni restano nel loro
+   pannello (smartphone 3D, 11d5-perf-phone).
+   ============================================================ */
+const Settings = (function () {
+  const KEY = "bv.settings";
+  const TEXT_SCALE = { s: 0.82, m: 1, l: 1.28 };
+  const DEF = { volume: 80, music: 80, bright: 100, text: "m" };
+
+  const s = Object.assign({}, DEF);
+  let audioSaved = false;                 // l'utente ha mai scelto AUDIO? (se no resta il default di AudioFX)
+  try {
+    const d = JSON.parse(localStorage.getItem(KEY) || "null");
+    if (d && typeof d === "object") {
+      const n = (v, lo, hi, def) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : def);
+      s.volume = n(d.volume, 0, 100, DEF.volume);
+      s.music = n(d.music, 0, 100, DEF.music);
+      s.bright = n(d.bright, 60, 150, DEF.bright);
+      s.text = TEXT_SCALE[d.text] ? d.text : DEF.text;
+      if (typeof d.audio === "boolean") { audioSaved = true; s.audio = d.audio; }
+    }
+  } catch (e) { /* storage bloccato o dati rotti: valori di base */ }
+
+  function save(user) {
+    const out = { volume: s.volume, music: s.music, bright: s.bright, text: s.text };
+    // AUDIO si ricorda solo dopo una scelta vera (tasto 🔊, M o impostazioni)
+    if (audioSaved || user) out.audio = !AudioFX.muted;
+    try { localStorage.setItem(KEY, JSON.stringify(out)); } catch (e) { /* pazienza */ }
+  }
+  function saveUser() { audioSaved = true; save(true); }
+
+  function applyAll() {
+    AudioFX.volume = s.volume / 100;
+    AudioFX.musicVol = s.music / 100;
+    if (audioSaved) AudioFX.setMuted(!s.audio);
+    else AudioFX.applyLevels();
+    FX.setBrightness(s.bright / 100);
+    document.documentElement.style.setProperty("--txt-scale", String(TEXT_SCALE[s.text]));
+  }
+  applyAll();
+
+  /* ---------- pannello ---------- */
+  const panel = document.getElementById("mm-setp");
+  let open_ = false;
+
+  function paint() {
+    if (!panel) return;
+    panel.querySelectorAll("input[type=range]").forEach((r) => {
+      const k = r.dataset.set;
+      r.value = s[k];
+      const lo = +r.min, hi = +r.max;
+      r.style.setProperty("--p", ((s[k] - lo) / (hi - lo)) * 100 + "%");
+      const o = r.parentNode.querySelector("output");
+      if (o) o.textContent = s[k] + "%";
+    });
+    const cur = { audio: AudioFX.muted ? "0" : "1", text: s.text, haptics: Haptics.enabled ? "1" : "0" };
+    panel.querySelectorAll(".mm-set-ctl[data-set]").forEach((g) => {
+      g.querySelectorAll(".mm-set-opt").forEach((b) => b.classList.toggle("on", b.dataset.v === cur[g.dataset.set]));
+    });
+    const hRow = panel.querySelector('[data-row="haptics"]');
+    if (hRow) hRow.hidden = !Haptics.supported;
+  }
+
+  function onRange(r) {
+    const k = r.dataset.set;
+    s[k] = +r.value;
+    if (k === "volume") AudioFX.volume = s.volume / 100;
+    if (k === "music") AudioFX.musicVol = s.music / 100;
+    if (k === "volume" || k === "music") AudioFX.applyLevels();
+    if (k === "bright") {
+      FX.setBrightness(s.bright / 100);
+      MenuArt.refresh();                  // lo sfondo del menù si rifà con la nuova luminosità
+    }
+    paint();
+  }
+
+  function onChoice(group, v) {
+    if (group === "audio") {
+      if (v === "1") { AudioFX.init(); AudioFX.resume(); }   // il tocco è il gesto che sblocca l'audio
+      AudioFX.setMuted(v !== "1");
+      saveUser();
+    } else if (group === "text") {
+      s.text = v;
+      document.documentElement.style.setProperty("--txt-scale", String(TEXT_SCALE[v]));
+    } else if (group === "haptics") {
+      Haptics.setEnabled(v === "1");
+      if (v === "1") Haptics.pulse(80);
+    }
+    paint();
+    save();
+  }
+
+  if (panel) {
+    panel.addEventListener("input", (e) => {
+      if (e.target.matches("input[type=range]")) onRange(e.target);
+    });
+    panel.addEventListener("change", (e) => {
+      if (e.target.matches("input[type=range]")) save();
+    });
+    panel.addEventListener("click", (e) => {
+      if (e.target.closest("[data-set-close]") || e.target === panel) { close(); return; }
+      const b = e.target.closest(".mm-set-opt");
+      const g = b && b.closest(".mm-set-ctl[data-set]");
+      if (g) onChoice(g.dataset.set, b.dataset.v);
+    });
+    window.addEventListener("keydown", (e) => { if (open_ && e.key === "Escape") close(); });
+  }
+
+  function open() {
+    if (!panel) return;
+    paint();
+    open_ = true;
+    panel.classList.add("on");
+    panel.setAttribute("aria-hidden", "false");
+  }
+  function close() {
+    if (!panel) return;
+    open_ = false;
+    panel.classList.remove("on");
+    panel.setAttribute("aria-hidden", "true");
+    save();
+  }
+
+  return { open, close, isOpen: () => open_, save: saveUser };
+})();
+/* ============================================================
    MENÙ PRINCIPALE — schermata iniziale
    ------------------------------------------------------------
    Overlay #mainmenu (hud.html, stile in game.css) aperto all'avvio,
@@ -29443,17 +29699,17 @@ const PerfPhone = (function () {
      · il loop si FERMA (niente fisica, timer, render) dopo pochi
        frame di riscaldamento: la GPU non lavora dietro a un overlay
        opaco e i timer della run (cariche, potenziamenti) non scorrono.
-   Voci attive oggi:
-     · GIOCA → schermata degli SLOT di salvataggio (11d3-save-slots):
-       nuova partita o run ripresa → dissolvenza, si parte dall'hub
-       (nessuna schermata consiglio: CONTEGGIO eliminata per sempre);
-     · RIPRENDI → senza schermata, riparte dall'ultimo salvataggio giocato
-       (nessun salvataggio → si apre la schermata degli slot);
-     · 1 VS 1 DUELLO → lobby della sfida (11d4-duel-lobby): online con un
-       amico (stanza a codice) o contro il bot;
+   Voci (dal 2026-12-02 solo scritte senza riquadri, in colonna al centro):
+     · RIPRENDI PARTITA → senza schermata, riparte dall'ultimo salvataggio
+       giocato (nessun salvataggio → si apre la schermata degli slot);
+     · SCEGLI UNO SLOT DI SALVATAGGIO → schermata degli SLOT (11d3-save-slots):
+       nuova partita o run ripresa → dissolvenza, si parte;
+     · IMPOSTAZIONI → audio, volumi, luminosità, dimensione delle scritte,
+       vibrazione (11d6-settings);
      · SMARTPHONE 3D in basso a destra → pannello delle prestazioni
-       (11d5-perf-phone: Adattiva / Alta / Media / Bassa);
-   Le altre voci mostrano "PRESTO DISPONIBILE".
+       (11d5-perf-phone: Adattiva / Alta / Media / Bassa).
+   La lobby del 1 VS 1 (11d4-duel-lobby) resta nei sorgenti ma non ha più
+   una voce nel menù.
    Nuova partita = reload (game over → "MENÙ PRINCIPALE"): al riavvio
    il menù ricompare da solo.
    DEV / skill PLAY-*: ?nomenu nell'URL salta il menù.
@@ -29550,7 +29806,10 @@ const MenuArt = (function () {
     wantBackdrop = false;
   }
 
-  return { start, stop, renderBackdrop, needsBackdrop: () => wantBackdrop };
+  // rifà lo sfondo al prossimo frame (es. LUMINOSITÀ cambiata nelle impostazioni)
+  function refresh() { if (ctx) wantBackdrop = true; }
+
+  return { start, stop, renderBackdrop, refresh, needsBackdrop: () => wantBackdrop };
 })();
 
 const MainMenu = (function () {
@@ -29584,25 +29843,16 @@ const MainMenu = (function () {
   function launch() {
     close();
   }
-  // GIOCA: prima la scelta dello slot di salvataggio (11d3-save-slots), poi si parte
+  // SCEGLI UNO SLOT: prima la scelta dello slot di salvataggio (11d3-save-slots), poi si parte
   function startGame() { SaveSlots.open(launch); }
   // RIPRENDI: niente schermata, riparte dall'ultimo salvataggio giocato
   function resumeGame() { SaveSlots.resume(launch); }
-
-  let toastTimer = null;
-  function soon() {
-    const t = document.getElementById("mm-toast");
-    if (!t) return;
-    t.classList.add("show");
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.classList.remove("show"), 1400);
-  }
 
   if (el && open) {
     try { MenuArt.start(el); } catch (e) { console.error("Grafica del menù:", e); }
     try { MenuHero.start(el); } catch (e) { console.error("Palla e portale del menù:", e); }
     try { PerfPhone.start(el); } catch (e) { console.error("Smartphone delle prestazioni:", e); }
-    const ACTIONS = { play: startGame, resume: resumeGame, duel: DuelLobby.open, perf: PerfPhone.open, soon };
+    const ACTIONS = { play: startGame, resume: resumeGame, settings: Settings.open, perf: PerfPhone.open };
     el.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-act]");
       if (!btn || closing) return;
@@ -29614,7 +29864,7 @@ const MainMenu = (function () {
       el.addEventListener(t, (e) => e.stopPropagation());
     });
     window.addEventListener("keydown", (e) => {
-      if (open && !closing && e.key === "Enter" && !SaveSlots.isOpen() && !DuelLobby.isOpen() && !PerfPhone.isOpen()) startGame();
+      if (open && !closing && e.key === "Enter" && !SaveSlots.isOpen() && !DuelLobby.isOpen() && !PerfPhone.isOpen() && !Settings.isOpen()) startGame();
     });
   }
 
@@ -29640,6 +29890,26 @@ const camTarget = new T.Vector3(0, 2.55, -4.8);
 const camTargetCur = new T.Vector3(0, 2.55, -4.8);
 const _camSpot = { x: 0, z: 0 };   // postazione con cui è stata posata la camera dell'ultimo frame
 const _camLook = new T.Vector3();   // target ruotato dallo yaw del negozio
+
+/* Dove guarda la camera di gioco: camTargetCur girato di viewYaw + baseYaw
+   attorno all'asse verticale e inclinato di viewPitch nel piano verticale
+   (lunghezza preservata). Lo usa il loop qui sotto e le cutscene del varco
+   (21-level-hub, 20x-level-techno, 20y-level-garden + 20y2) per sapere da
+   dove partire e dove tornare. Scrive in `out` e lo restituisce. */
+function cameraNormalLook(out) {
+  const p = camera.position;
+  let dx = camTargetCur.x - p.x, dy = camTargetCur.y - p.y, dz = camTargetCur.z - p.z;
+  const yaw = (game.viewYaw || 0) + baseYaw(), pitch = game.viewPitch || 0;
+  const ca = Math.cos(yaw), sa = Math.sin(yaw);
+  let nx = dx * ca + dz * sa, nz = -dx * sa + dz * ca;
+  const h = Math.hypot(nx, nz);
+  if (h > 1e-6) {
+    const cp = Math.cos(pitch), sp = Math.sin(pitch), nh = h * cp - dy * sp;
+    dy = h * sp + dy * cp;
+    nx *= nh / h; nz *= nh / h;
+  }
+  return out.set(p.x + nx, p.y + dy, p.z + nz);
+}
 const _slRest = new T.Vector3();    // palla a riposo inclinata con lo sguardo (mazzafionda, 09d)
 const _spinAxis = new T.Vector3();
 const _spinQ = new T.Quaternion();
@@ -29682,6 +29952,7 @@ function loop(now) {
   let dt = (now - lastTime) / 1000;
   lastTime = now;
   if (dt > 0.05) dt = 0.05;
+  DialogCam.unapply();                 // primo piano dei dialoghi (05p2): via la posa del frame prima
   const t = now / 1000;
 
   const steps = Math.max(1, Math.ceil(dt / SUBSTEP));
@@ -29875,29 +30146,7 @@ function loop(now) {
     const yaw   = (game.viewYaw || 0) + baseYaw();
     const pitch = game.viewPitch || 0;   // >0 = sguardo verso l'alto (modalità camera)
     if (yaw || pitch) {
-      const dx = camTargetCur.x - camera.position.x;
-      let dy = camTargetCur.y - camera.position.y;
-      const dz = camTargetCur.z - camera.position.z;
-      // 1) yaw attorno all'asse verticale
-      const ca = Math.cos(yaw), sa = Math.sin(yaw);
-      let nx = dx * ca + dz * sa;
-      let nz = -dx * sa + dz * ca;
-      // 2) pitch: inclino il vettore sguardo nel piano verticale, preservando
-      //    la lunghezza. h è la componente orizzontale, dy quella verticale.
-      const h = Math.hypot(nx, nz);
-      if (h > 1e-6) {
-        const cp = Math.cos(pitch), sp = Math.sin(pitch);
-        const newH  = h * cp - dy * sp;
-        const newDy = h * sp + dy * cp;
-        const s = newH / h;
-        nx *= s; nz *= s; dy = newDy;
-      }
-      _camLook.set(
-        camera.position.x + nx,
-        camera.position.y + dy,
-        camera.position.z + nz
-      );
-      camera.lookAt(_camLook);
+      camera.lookAt(cameraNormalLook(_camLook));
     } else {
       camera.lookAt(camTargetCur);
     }
@@ -29907,6 +30156,7 @@ function loop(now) {
   }
   }
 
+  DialogCam.apply(dt);       // dialogo diretto: la visuale si avvicina a chi parla (05p2)
   _camSpot.x = playerSpot.x; _camSpot.z = playerSpot.z;   // perno della palla a riposo (sopra), anche con cameraOverride
   SlingAim.update();   // mirino a croce della mazzafionda (09d), dopo la camera del frame
   updateAimHelpers(t);
@@ -31144,6 +31394,7 @@ window.resetCompletedLevels = function () { completedLevels.clear(); };
 function enterLevel(mod) {
   if (!mod) return;
   Subtitles.clear();                   // nessuna battuta si porta dietro nel mondo nuovo
+  DialogCam.reset();                   // ...né il primo piano del dialogo (05p2)
 
   // 1) snapshot + spegnimento della scena base
   realmSaved.vis.length = 0;
@@ -31189,6 +31440,7 @@ function enterLevel(mod) {
    dopo si entra sempre in un altro mondo (switchLevel / exitLevel qui sotto). */
 function leaveLevel() {
   Subtitles.clear();                   // le battute del mondo che si lascia spariscono con lui
+  DialogCam.reset();
   const mod = level.current;
   // il mondo del livello = ciò che è in scena e non c'era all'ingresso (scena
   // base e mondi già lasciati) né resta con la palla. Si raccoglie PRIMA di exit(),
@@ -42812,9 +43064,11 @@ const shopLevel = (function () {
     parent.add(floor);
 
     // soffitto del corridoio
-    const ceil = new T.Mesh(new T.PlaneGeometry(CORR_LEN, CW), darkMat);
+    // 1 cm più corto verso la sala: il primo centimetro sta sotto l'architrave della porta
+    // (stessa quota, z-fighting); ora finisce dove l'architrave comincia
+    const ceil = new T.Mesh(new T.PlaneGeometry(CORR_LEN - 0.01, CW), darkMat);
     ceil.rotation.x = Math.PI / 2;
-    ceil.position.set(xMid, CH, zC);
+    ceil.position.set(xMid - 0.005, CH, zC);
     parent.add(ceil);
 
     // parete lato z- (anteriore, verso il giocatore)
@@ -43632,6 +43886,9 @@ const shopLevel = (function () {
 
     // un tocco sul sottotitolo lo toglie (la buccia parte lo stesso)
     Subtitles.say("taunt", TAUNT_TEXT);
+    // regola dei dialoghi diretti (05p2): primo piano sul commerciante finché la
+    // reazione non è finita (la buccia punta al centro della visuale ravvicinata)
+    DialogCam.focus("taunt", (out) => out.set(stallCX, 1.65, stallCashierZ), DialogCam.NPC);
   }
 
   /* Rilascia la buccia dalla mano del commerciante verso la camera, con arco. */
@@ -43761,6 +44018,7 @@ const shopLevel = (function () {
     if (cashierArmPivot) cashierArmPivot.rotation.set(0, 0, 0);
     if (cashierElbowPivot) cashierElbowPivot.rotation.set(0, 0, 0);
     Subtitles.clear("taunt");
+    DialogCam.release("taunt");
     if (tauntBanana) tauntBanana.visible = false;
   }
 /* =========================================================
@@ -44748,8 +45006,9 @@ function buildShopkeeper(opts) {
     for (const sxSide of [-1, 1]) {
       box(SC_SIDE_T, fullH, SC_D, walnut, sxSide * (SC_W / 2 - SC_SIDE_T / 2), fullH / 2, zMid);
     }
-    // schienale dietro il feltro (chiude il mobile)
-    box(SC_W, fullH, 0.02, walnutDark, 0, fullH / 2, zBack + 0.01);
+    // schienale dietro il feltro (chiude il mobile); 1 cm più stretto per lato: le
+    // teste finiscono dentro i fianchi, non a filo della loro faccia esterna (z-fighting)
+    box(SC_W - 0.02, fullH, 0.02, walnutDark, 0, fullH / 2, zBack + 0.01);
     // montanti fra le campate (solo vano a vetri)
     for (let b = 0; b < SC_BAYS - 1; b++) {
       const mx = bayX(b) + bayW / 2 + SC_MULL_T / 2;
@@ -44757,15 +45016,18 @@ function buildShopkeeper(opts) {
     }
 
     /* ---------- zoccolo chiuso con ante ---------- */
-    box(SC_W, 0.07, SC_D - 0.02, new T.MeshStandardMaterial({ color: 0x15100c, roughness: 0.6 }),
-        0, 0.035, zMid - 0.02);                                   // battiscopa scuro arretrato
-    box(SC_W - 0.01, SC_BASE_H - 0.07, SC_D, walnut, 0, 0.07 + (SC_BASE_H - 0.07) / 2, zMid);
+    box(SC_W - 0.02, 0.07, SC_D - 0.02, new T.MeshStandardMaterial({ color: 0x15100c, roughness: 0.6 }),
+        0, 0.035, zMid - 0.02);                                   // battiscopa scuro arretrato (teste dentro i fianchi)
+    // il mobile sta FRA i fianchi e finisce 4 mm sotto il piano dello zoccolo: la sua
+    // faccia davanti e quella di sopra non stanno sullo stesso piano di fianchi e piano (z-fighting)
+    box(innerW, SC_BASE_H - 0.074, SC_D, walnut, 0, 0.07 + (SC_BASE_H - 0.074) / 2, zMid);
     box(SC_W + 0.04, 0.035, SC_D + 0.03, walnutDark, 0, SC_BASE_H - 0.0175, zMid + 0.005);   // piano dello zoccolo
     for (let b = 0; b < SC_BAYS; b++) {
       const cx = bayX(b);
       // anta riquadrata: pannello leggermente rientrato + cornice in rilievo
       const doorH = SC_BASE_H - 0.07 - 0.08, doorY = 0.07 + 0.04 + doorH / 2;
-      box(bayW - 0.06, doorH, 0.012, walnutDark, cx, doorY, zFront + 0.004);
+      // pannello 2 mm dentro la cornice su ogni lato: niente facce a filo con la cornice (z-fighting)
+      box(bayW - 0.064, doorH - 0.004, 0.012, walnutDark, cx, doorY, zFront + 0.004);
       const fr = 0.035;
       box(bayW - 0.06, fr, 0.022, walnut, cx, doorY + doorH / 2 - fr / 2, zFront + 0.01);
       box(bayW - 0.06, fr, 0.022, walnut, cx, doorY - doorH / 2 + fr / 2, zFront + 0.01);
@@ -54234,6 +54496,7 @@ const medievalLevel = (function () {
     soldiers.length = corpses.length = flyingShields.length = 0;
     refillAt = -1;
     Subtitles.clear("medieval"); subLine = -1;
+    DialogCam.release("medieval");
   }
 
   function updateSoldiers(dt, t) {
@@ -54960,10 +55223,13 @@ const medievalLevel = (function () {
   function updateSubtitles() {
     // solo durante le scene (intro saltata col tasto dev 🐉: le battute non devono uscire dopo)
     const L = currentLine();
-    if (!L) { if (subLine >= 0) { Subtitles.clear("medieval"); subLine = -1; } return; }
+    if (!L) { if (subLine >= 0) { Subtitles.clear("medieval"); DialogCam.release("medieval"); subLine = -1; } return; }
     if (L.line !== subLine) {
       const line = subLine = L.line;
       Subtitles.say("medieval", L.text, () => skipLine(line));
+      // regola dei dialoghi diretti (05p2): primo piano su chi parla, battuta per battuta
+      const g = L.g;
+      DialogCam.focus("medieval", (out) => DialogCam.headOf(g, out), DialogCam.NPC);
     }
   }
 
@@ -58942,12 +59208,13 @@ const technoLevel = (function () {
     // REMASTER: pareti di blocchetti neri verniciati (05h2); soffitto come prima
     const blockMat = Remaster.material("clubBlock", { side: T.BackSide, envMapIntensity: 0.5 });
     const noFace = new T.MeshBasicMaterial({ visible: false });
-    // cotti (05h3): pareti e soffitto; il fondo della scatola (gruppo 3, sotto il
-    // pavimento) resta fuori dalla cottura
+    // cotti (05h3): pareti e soffitto. Il fondo della scatola (gruppo 3) NON si disegna:
+    // sta a y=0, sullo stesso piano del pavimento; col pavimento cotto (triangoli
+    // diversi da quelli del codice) le due facce si contendevano la profondità e la
+    // luce del pavimento appariva a tratti, a chiazze intermittenti (z-fighting)
     wallMat.name = "tchCeil"; blockMat.name = "tchWall";
     const box = new T.Mesh(Remaster.uvBox(new T.BoxGeometry(ROOM.x * 2, ROOM.h, D), 2.4),
-      [blockMat, blockMat, wallMat, wallMat, blockMat, noFace]);
-    box.userData.cottaEscludi = [3];
+      [blockMat, blockMat, wallMat, noFace, blockMat, noFace]);
     W(box, 0, ROOM.h / 2, (ROOM.zNear + ROOM.zFar) / 2);
     world.add(box);
     {
@@ -59077,7 +59344,8 @@ const technoLevel = (function () {
     W(desk, 0, STAGE.h + dH / 2, (DESK.z0 + DESK.z1) / 2);
     world.add(desk);
     const top = new T.Mesh(new T.BoxGeometry(dW + 0.06, 0.04, dD + 0.06), m.gloss);
-    W(top, 0, DESK.top - 0.02, (DESK.z0 + DESK.z1) / 2);
+    // 4 mm più su del mobile: le due facce di sopra non stanno sullo stesso piano (z-fighting)
+    W(top, 0, DESK.top - 0.016, (DESK.z0 + DESK.z1) / 2);
     world.add(top);
     // facciata: due strisce LED che pulsano col kick
     deskStrip = m.led(0xff2a8a);
@@ -61066,22 +61334,8 @@ const technoLevel = (function () {
   function tapScreen() { return !!(opening && opening.active()); }
 
   /* Visuale del varco: la stessa della palestra (21-level-hub, cameraOverride).
-     normalLook = dove guarderebbe la camera senza cutscene (calcolo del 12-loop). */
+     cameraNormalLook (12-loop) = dove guarderebbe la camera senza cutscene. */
   const _look = new T.Vector3(), _focus = new T.Vector3();
-  function normalLook(out) {
-    const p = camera.position;
-    let dx = camTargetCur.x - p.x, dy = camTargetCur.y - p.y, dz = camTargetCur.z - p.z;
-    const yaw = (game.viewYaw || 0) + baseYaw(), pitch = game.viewPitch || 0;
-    const ca = Math.cos(yaw), sa = Math.sin(yaw);
-    let nx = dx * ca + dz * sa, nz = -dx * sa + dz * ca;
-    const h = Math.hypot(nx, nz);
-    if (h > 1e-6) {
-      const cp = Math.cos(pitch), sp = Math.sin(pitch), nh = h * cp - dy * sp;
-      dy = h * sp + dy * cp;
-      nx *= nh / h; nz *= nh / h;
-    }
-    return out.set(p.x + nx, p.y + dy, p.z + nz);
-  }
   function cameraOverride() {
     const w = opening ? opening.camWeight() : 0;
     if (w <= 0) return false;
@@ -61093,7 +61347,7 @@ const technoLevel = (function () {
     camera.fov = baseFov(camera.aspect) + game.fovKick * 4;
     camera.updateProjectionMatrix();
     const pos = camera.position;
-    normalLook(_look).sub(pos).normalize();
+    cameraNormalLook(_look).sub(pos).normalize();
     opening.focus(_focus).sub(pos).normalize();
     _look.lerp(_focus, w * w * (3 - 2 * w)).normalize().add(pos);
     camera.lookAt(_look);
@@ -62050,7 +62304,8 @@ const gardenLevel = (function () {
     const wallG = uvMeters(new T.BoxGeometry(HW, HH, D), HW / 2, HH / 2);
     add(new T.Mesh(wallG, m.stucco)).position.set(0, HH / 2, fz + D / 2);
     // zoccolo di pietra
-    add(new T.Mesh(uvMeters(new T.BoxGeometry(HW, 0.45, 0.06), HW / 3, 0.15), m.plinth)).position.set(0, 0.225, fz - 0.03);
+    // 5 mm meno profondo dei telai della porta (0.06): le loro facce non stanno sullo stesso piano (z-fighting)
+    add(new T.Mesh(uvMeters(new T.BoxGeometry(HW, 0.45, 0.055), HW / 3, 0.15), m.plinth)).position.set(0, 0.225, fz - 0.0275);
     // aperture: vetro scuro che riflette il cielo, telaio bianco, davanzale
     function opening(x, y0, w, h, door) {
       const g = add(new T.Mesh(new T.PlaneGeometry(w, h), m.glass), false);
@@ -62303,8 +62558,7 @@ const gardenLevel = (function () {
         const sh = game.shake;
         return out.set(CAM_VIEW.x + playerSpot.x + (Math.random() - 0.5) * sh * 0.07,
           1.70 + CAM_VIEW.y + playerSpot.y + (Math.random() - 0.5) * sh * 0.07, CAM_VIEW.z - playerSpot.z);
-      },
-      normalLook
+      }
     });
     finale.build();
   }
@@ -62318,22 +62572,8 @@ const gardenLevel = (function () {
   // durante il varco e dal fulmine sulla palla in poi i tocchi sono consumati (niente tiri)
   function tapScreen() { return !!((opening && opening.active()) || (finale && finale.blocksInput())); }
 
-  /* Visuale del varco: la stessa del techno / della palestra. */
+  /* Visuale del varco: la stessa del techno / della palestra (cameraNormalLook, 12-loop). */
   const _look = new T.Vector3(), _focus = new T.Vector3();
-  function normalLook(out) {
-    const p = camera.position;
-    let dx = camTargetCur.x - p.x, dy = camTargetCur.y - p.y, dz = camTargetCur.z - p.z;
-    const yaw = (game.viewYaw || 0) + baseYaw(), pitch = game.viewPitch || 0;
-    const ca = Math.cos(yaw), sa = Math.sin(yaw);
-    let nx = dx * ca + dz * sa, nz = -dx * sa + dz * ca;
-    const h = Math.hypot(nx, nz);
-    if (h > 1e-6) {
-      const cp = Math.cos(pitch), sp = Math.sin(pitch), nh = h * cp - dy * sp;
-      dy = h * sp + dy * cp;
-      nx *= nh / h; nz *= nh / h;
-    }
-    return out.set(p.x + nx, p.y + dy, p.z + nz);
-  }
   function cameraOverride() {
     if (finale && finale.cameraOverride()) return true;   // palla folgorata, dialogo e piccolo portale
     const w = opening ? opening.camWeight() : 0;
@@ -62346,7 +62586,7 @@ const gardenLevel = (function () {
     camera.fov = baseFov(camera.aspect) + game.fovKick * 4;
     camera.updateProjectionMatrix();
     const pos = camera.position;
-    normalLook(_look).sub(pos).normalize();
+    cameraNormalLook(_look).sub(pos).normalize();
     opening.focus(_focus).sub(pos).normalize();
     _look.lerp(_focus, w * w * (3 - 2 * w)).normalize().add(pos);
     camera.lookAt(_look);
@@ -62544,8 +62784,8 @@ function startGardenIntro() {
 
    ctx (dal livello): world, portal {x, y, z, R} (three), colors {a, b}
    (colori del portale del prologo), envTex(),
-   glowMap, setFlash(f) (lampi sulle luci del giardino), basePos(out) e
-   normalLook(out) (camera normale del giocatore), mod (il livello).
+   glowMap, setFlash(f) (lampi sulle luci del giardino), basePos(out),
+   mod (il livello).
    Coordinate: tutto in coordinate THREE (z negativo = lontano).
    Niente luci nuove (cambiare il numero di luci ricompila ogni
    materiale): i lampi passano dalle luci che il giardino ha già.
@@ -63154,6 +63394,7 @@ function makeGardenFinale(ctx) {
     if (!cap.gone && w >= 0.62) {
       cap.gone = true;
       Haptics.pulse(200);
+      HubIntroTalk.arm();                    // in palestra la palla si presenta (21-hub-9d)
       runTransition(exitLevel, "");          // dentro il portale: si arriva in palestra
     }
   }
@@ -66019,70 +66260,9 @@ const GymBaked = (function () {
   const AMBIENT_KEEP = 0.6;           // 0.35 (prima prova 2026-11-29) era troppo buio
   let data = null;
 
-  /* lettore glb minimo: il formato lo scrive palestra_4_decodifica.py */
-  function parse() {
-    const bin = dataUriBytes(SRC);
-    const dv = new DataView(bin.buffer);
-    const jl = dv.getUint32(12, true);
-    const J = JSON.parse(new TextDecoder().decode(bin.subarray(20, 20 + jl)));
-    const bo = 20 + jl + 8;
-    const raw = (i) => { const v = J.bufferViews[i]; return bin.slice(bo + (v.byteOffset || 0), bo + (v.byteOffset || 0) + v.byteLength).buffer; };
-    const TA = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array };
-    const NC = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
-    const acc = (i) => { const a = J.accessors[i]; return { arr: new TA[a.componentType](raw(a.bufferView)), n: NC[a.type], a }; };
-    const meshes = J.meshes.map((m) => {
-      const pr = m.primitives[0], at = pr.attributes, ex = m.extras;
-      const g = new T.BufferGeometry();
-      const p = acc(at.POSITION).arr, [mn, ext] = ex.box, cnt = p.length / 3;
-      const pos = new Float32Array(cnt * 3);
-      for (let i = 0; i < cnt; i++) for (let k = 0; k < 3; k++) pos[i * 3 + k] = mn[k] + p[i * 3 + k] / 65535 * ext[k];
-      g.setAttribute("position", new T.BufferAttribute(pos, 3));
-      const nq = acc(at.NORMAL).arr, nor = new Float32Array(cnt * 3);
-      for (let i = 0; i < cnt; i++) for (let k = 0; k < 3; k++) nor[i * 3 + k] = Math.max(-1, nq[i * 4 + k] / 127);
-      g.setAttribute("normal", new T.BufferAttribute(nor, 3));
-      const uq = acc(at.TEXCOORD_0).arr, uv = new Float32Array(uq.length), us = ex.uvs / 32767;
-      for (let i = 0; i < uq.length; i++) uv[i] = uq[i] * us;
-      g.setAttribute("uv", new T.BufferAttribute(uv, 2));
-      if (at.TEXCOORD_1 !== undefined) g.setAttribute("uv1", new T.BufferAttribute(acc(at.TEXCOORD_1).arr, 2, true));
-      if (at.COLOR_0 !== undefined) g.setAttribute("color", new T.BufferAttribute(acc(at.COLOR_0).arr, 4, true));
-      g.setIndex(new T.BufferAttribute(acc(pr.indices).arr, 1));
-      g.computeBoundingSphere();
-      return { name: m.name, mat: ex.mat, lm: ex.lm, geo: g };
-    });
-    const images = (J.images || []).map((im) => new Blob([raw(im.bufferView)], { type: im.mimeType }));
-    const X = J.extras || {};
-    return { meshes, images, gain: X.gain || 1, shadowK: X.shadowK === undefined ? 0.6 : X.shadowK, mats: new Set(meshes.map((m) => m.mat)) };
-  }
-
-  /* atlanti di luce: texture subito pronte (grigio medio), l'immagine vera
-     arriva appena decodificata (stesso oggetto texture: nessuno shader nuovo) */
-  let atlases = null;
-  function atlasTextures(d) {
-    if (atlases) return atlases;
-    atlases = d.images.map((blob) => {
-      const c = makeCanvas(1, 1), g = c.getContext("2d");
-      g.fillStyle = "#808080"; g.fillRect(0, 0, 1, 1);
-      const tex = new T.Texture(c);
-      tex.colorSpace = T.SRGBColorSpace;
-      tex.flipY = false;
-      tex.channel = 1;
-      tex.generateMipmaps = true;
-      tex.minFilter = T.LinearMipmapLinearFilter;
-      tex.magFilter = T.LinearFilter;
-      tex.needsUpdate = true;
-      const done = (img) => { tex.image = img; tex.needsUpdate = true; };
-      if (typeof createImageBitmap === "function") {
-        createImageBitmap(blob, { imageOrientation: "none", premultiplyAlpha: "none", colorSpaceConversion: "none" })
-          .then(done).catch(() => {});
-      } else {
-        const img = new Image();
-        img.onload = () => done(img);
-        img.src = URL.createObjectURL(blob);
-      }
-      return tex;
-    });
-    return atlases;
-  }
+  /* lettore glb e atlanti di luce: quelli del sistema generico (Baked, 05h3);
+     il formato lo scrivono palestra_4_decodifica.py e cotta_4_decodifica.py.
+     Quota d'ombra di default 0.6; atlanti a piena risoluzione anche su LOW. */
 
   /* luce diffusa solo dalla lightmap; l'ombra della luce chiave la scurisce */
   function bakeMaterial(src, tex, shadowK, vertexColors) {
@@ -66114,7 +66294,7 @@ const GymBaked = (function () {
 
   function apply(G) {
     if (!BAKED_GYM_ON || !embeddedModel(SRC)) return false;
-    try { data = data || parse(); } catch (e) { console.error("palestra cotta non leggibile", e); return false; }
+    try { data = data || Baked.readGlb(SRC, 0.6); } catch (e) { console.error("palestra cotta non leggibile", e); return false; }
     const d = data, cooked = d.mats;
     const isCooked = (m) => !!(m && cooked.has(m.name));
 
@@ -66142,7 +66322,7 @@ const GymBaked = (function () {
     for (const o of remove) o.parent.remove(o);
 
     // 2) le mesh cotte coi materiali del codice + lightmap
-    const tex = atlasTextures(d);
+    const tex = Baked.atlases("palestra", d, false);
     const cache = new Map();
     const baked = new T.Group();
     baked.name = "palestraCotta";
@@ -66877,7 +67057,11 @@ const OldGym = (function () {
         im.setMatrixAt(i, dummy.matrix);
       });
     };
-    fillBoxes(nosing, new T.MeshStandardMaterial({ name: "gymNosing", color: 0xd4a017, roughness: 0.6 }));
+    // polygonOffset: il bordo giallo lungo attraversa i mezzi gradini delle scalette e le
+    // facce davanti stanno sullo stesso piano (z-fighting); così vince sempre il bordo.
+    // Non cambia la geometria (la palestra cotta resta valida; il clone cotto lo eredita)
+    fillBoxes(nosing, new T.MeshStandardMaterial({ name: "gymNosing", color: 0xd4a017, roughness: 0.6,
+      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
     fillBoxes(halfSteps, new T.MeshStandardMaterial({ name: "gymHalfStep", color: 0x4f5768, roughness: 0.9 }));
 
     const RAIL_H = 0.9;
@@ -67010,18 +67194,6 @@ function pushFan(x, y, z) {
    ------------------------------------------------------------ */
 const fanMat = new T.MeshStandardMaterial({ roughness: 0.78, metalness: 0.02, vertexColors: true });
 
-/* geometria tinta con UN solo colore per-vertice: così le braccia separate
-   possono riusare fanMat (vertexColors) senza creare un materiale a testa */
-function fanColored(geo, hex) {
-  const g = geo.index ? geo.toNonIndexed() : geo;
-  const n = g.attributes.position.count;
-  const c = new T.Color(hex);
-  const col = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
-  g.setAttribute("color", new T.BufferAttribute(col, 3));
-  return g;
-}
-
 /* Braccio articolato del tifoso: spalla (pivot del gruppo) + gomito.
    Geometria (braccio, avambraccio, mano vera, manica, pittura, oggetti in
    mano) in CrowdFans.arm (05g). Figli del gomito: [0] = avambraccio con la
@@ -67073,6 +67245,7 @@ function spawnFanMesh(p) {
   const m = CrowdFans.build(p);
   if (p.scale && p.scale !== 1) m.scale.setScalar(p.scale);
   m.position.set(p.x, p.y, -p.z);
+  m.rotation.order = "YXZ";              // prima si gira (yaw), poi si sporge in avanti sul SUO asse
   m.rotation.set(0, p.baseYaw, 0);
   // i due portatori di bastone non esistono fuori dalla penalità: nascono
   // nascosti e compaiono solo quando la penalità scatta (vedi updateCrowd)
@@ -67088,11 +67261,145 @@ function spawnFanMesh(p) {
   p.arms = [armL, armR];
   // posa corrente di ogni braccio (a.pose, lerp verso il target in updateCrowd):
   // sx = rotazione spalla X, sz = splay spalla Z (specchiato per lato), ex = piega gomito
+  // cosa tiene in mano ogni braccio: decide quali gesti può fare (fanPickArms)
   for (const a of p.arms) {
+    const si = a.side < 0 ? 0 : 1;
+    a.tag = p.prop && p.prop[si] && p.prop[si].kind === "drink" ? "cup"
+          : p.foamFinger && p.foamFinger.side === a.side ? "ff" : null;
+    a.from = { sx: a.pose.sx, sz: a.pose.sz, ex: a.pose.ex };
     a.grp.rotation.set(a.pose.sx, 0, a.side * a.pose.sz);
     a.elbow.rotation.set(a.pose.ex, 0, 0);
   }
 }
+
+/* ------------------------------------------------------------
+   COMPORTAMENTO DEGLI SPETTATORI (2026-12-02)
+   Prima erano statue con le braccia fisse (al cielo, a V…). Ora ognuno
+   vive come uno spettatore vero:
+   - respira, sposta il peso, si sporge un po' verso il campo, si guarda
+     intorno e segue la palla quando vola;
+   - ogni tanto fa un GESTO del suo tipo (beve, mangia i popcorn, parla col
+     vicino girandosi, si gratta la testa, indica il campo, saluta, alza il
+     pugno, applaude, agita i pompon);
+   - al canestro reagisce, ognuno col suo ritardo (niente coreografie tutte
+     uguali); colpito dalla palla, chi è vicino scuote i pugni.
+   Un gesto è una posa che varia nel tempo (g = secondi dall'inizio), con
+   entrata e uscita morbide; le braccia ci arrivano dalla posa in cui erano.
+   ------------------------------------------------------------ */
+const _fanG = { sx: 0, sz: 0, ex: 0 };
+const fanGP = (sx, sz, ex) => { _fanG.sx = sx; _fanG.sz = sz; _fanG.ex = ex; return _fanG; };
+const fanSS = HumanKit.sstep;
+/* arms: "both" = due mani libere · "all" = tutte e due comunque · "free" =
+   una mano libera · "ff" = la manona (o una libera) · "cup" = la bibita */
+const FAN_GEST = {
+  clap:    { arms: "both", dur: [1.3, 2.8], pose: (g, a, p) => { const c = Math.cos(g * p.clapW); return fanGP(-0.92, -0.2 + 0.19 * c, -1.0 - 0.06 * c); } },
+  cheer:   { arms: "all",  dur: [1.0, 1.9], pose: (g, a) => { const s = Math.sin(g * 13 + a.side); return fanGP(-2.7 + 0.12 * s, 0.34, -0.2 - 0.12 * s); } },
+  pompom:  { arms: "all",  dur: [1.6, 3.2], pose: (g, a) => { const s = Math.sin(g * 8.5 + (a.side > 0 ? Math.PI : 0)); return fanGP(-1.85 - 0.75 * s, 0.42 + 0.16 * s, -0.55 - 0.3 * s); } },
+  wave:    { arms: "free", dur: [1.2, 2.4], pose: (g) => { const s = Math.sin(g * 9); return fanGP(-2.3, 0.4 + 0.28 * s, -0.6 - 0.22 * s); } },
+  pump:    { arms: "ff",   dur: [1.4, 2.3], pose: (g) => { const c = Math.max(0, Math.sin(g * 7.5)); return fanGP(-2.25 - 0.5 * c, 0.22, -1.5 + 1.3 * c); } },
+  point:   { arms: "ff",   dur: [1.0, 1.9], pose: (g) => fanGP(-1.5 - 0.06 * Math.sin(g * 5), 0.12, -0.12) },
+  scratch: { arms: "free", dur: [1.1, 2.0], pose: (g) => fanGP(-2.4, 0.3, -1.8 + 0.12 * Math.sin(g * 16)) },
+  chat:    { arms: "free", dur: [2.0, 4.2], turn: true, pose: (g) => fanGP(-0.75 - 0.15 * Math.sin(g * 3.1), 0.06 + 0.1 * Math.sin(g * 2.3), -1.4 + 0.3 * Math.sin(g * 4.2)) },
+  drink:   { arms: "cup",  dur: [1.6, 2.5], pose: () => fanGP(-1.15, -0.28, -2.15) },
+  eat:     { arms: "free", dur: [1.6, 2.6], pose: (g) => { const m = 0.5 - 0.5 * Math.cos(g * 5.2); return fanGP(-0.2 - 0.95 * m, -0.1 - 0.18 * m, -0.95 - 1.2 * m); } },
+  shake:   { arms: "all",  dur: [1.2, 2.0], pose: (g, a) => { const s = Math.sin(g * 15 + a.side); return fanGP(-1.9 + 0.3 * s, 0.32, -1.25 + 0.35 * s); } }
+};
+// gesti spontanei di ogni tipo (pesi)
+const FAN_GEST_W = {
+  casual:    { drink: 3, chat: 2, point: 1, scratch: 1 },
+  replica:   { pump: 3, point: 2, chat: 1, clap: 1 },
+  popcorn:   { eat: 4, chat: 2, point: 1, clap: 1 },
+  kid:       { wave: 3, cheer: 2, pump: 1, chat: 1 },
+  nonno:     { scratch: 2, clap: 2, point: 1, chat: 1 },
+  tifosa:    { pompom: 4, cheer: 1, chat: 1 },
+  ultraHalf: { pump: 3, cheer: 2, clap: 1 },
+  blueMan:   { cheer: 2, wave: 2, clap: 2 },
+  stripes:   { pump: 2, clap: 2, cheer: 1 },
+  jester:    { clap: 3, wave: 2, chat: 1 },
+  rainbow:   { drink: 2, wave: 2, chat: 1 },
+  _:         { clap: 2, chat: 2, point: 1, scratch: 1 }
+};
+// reazione al canestro
+function fanReactW(p) {
+  if (p.type === "tifosa") return { pompom: 3, cheer: 1 };
+  if (p.type === "nonno") return { clap: 2, point: 1 };
+  if (p.type === "popcorn") return { clap: 2, pump: 1, cheer: 1 };
+  return { cheer: 2, clap: 3, pump: 2, wave: 1 };
+}
+
+function fanPickArms(p, mode) {
+  const A = p.arms;
+  if (!A) return null;
+  const free = A.filter((a) => !a.tag);
+  const any = () => (free.length ? [free[(Math.random() * free.length) | 0]] : null);
+  switch (mode) {
+    case "all":  return A;
+    case "both": return free.length === 2 ? A : null;
+    case "free": return any();
+    case "ff":   { const f = A.find((a) => a.tag === "ff"); return f ? [f] : any(); }
+    default:     { const f = A.find((a) => a.tag === mode); return f ? [f] : null; }   // cup
+  }
+}
+function fanStartGesture(p, name) {
+  const G = FAN_GEST[name], arms = G && fanPickArms(p, G.arms);
+  if (!arms) return false;
+  const b = p.bh;
+  for (const a of p.arms) { a.from.sx = a.pose.sx; a.from.sz = a.pose.sz; a.from.ex = a.pose.ex; }
+  b.fromW = 1;
+  b.name = name; b.G = G; b.act = arms; b.g = 0;
+  b.dur = G.dur[0] + Math.random() * (G.dur[1] - G.dur[0]);
+  if (G.turn) b.turnTg = p.nbSide * (0.25 + Math.random() * 0.15);
+  return true;
+}
+// un gesto a caso fra i pesi; se quello estratto non si può fare, ne prova altri
+function fanStartFrom(p, W) {
+  const keys = Object.keys(W);
+  for (let tries = 0; tries < 4; tries++) {
+    let tot = 0;
+    for (const k of keys) tot += W[k];
+    let r = Math.random() * tot, pick = keys[keys.length - 1];
+    for (const k of keys) { r -= W[k]; if (r <= 0) { pick = k; break; } }
+    if (fanStartGesture(p, pick)) return true;
+  }
+  return false;
+}
+function fanInitBeh(p) {
+  p.bh = { name: null, G: null, act: null, g: 0, dur: 0, wait: 0.6 + Math.random() * 5, react: -1,
+           turn: 0, turnTg: 0, look: Math.random() * 3, lean: 0, fromW: 0, sw: 0 };
+  p.clapW = 22 + Math.random() * 8;            // ognuno applaude col suo ritmo
+  p.jf = 5.6 + Math.random() * 1.8;            // …e salta col suo
+  p.gw = Object.assign({}, FAN_GEST_W[p.type] || FAN_GEST_W._);
+  // il vicino più prossimo sulla stessa gradinata: è lì che si gira per parlare
+  let best = Infinity, side = Math.random() < 0.5 ? -1 : 1;
+  for (const q of fans) {
+    if (q === p || q.holderSide || q.stand !== p.stand) continue;
+    const d = Math.hypot(q.x - p.x, q.z - p.z);
+    if (d < best) { best = d; side = q.x > p.x ? 1 : -1; }   // yaw + = verso +x del mondo
+  }
+  p.nbSide = side;
+}
+
+/* braccia, una per frame: posa a riposo con un filo di movimento, il gesto
+   in corso (se tocca a quel braccio) e il raccordo dalla posa di prima */
+function fanArms(p, tt, swayW, UP) {
+  const b = p.bh;
+  const env = b.name ? fanSS(0, 0.28, b.g) * fanSS(b.dur, b.dur - 0.32, b.g) : 0;
+  for (const a of p.arms) {
+    const r = a.rest, ph = p.phase + a.side;
+    let sx = r.sx + 0.045 * Math.sin(tt * 0.61 + ph), sz = r.sz + 0.03 * Math.sin(tt * 0.47 + ph * 2), ex = r.ex + 0.06 * Math.sin(tt * 0.53 + ph * 1.3);
+    if (env > 0 && b.act.indexOf(a) >= 0) {
+      const q = b.G.pose(b.g, a, p);
+      sx += (q.sx - sx) * env; sz += (q.sz - sz) * env; ex += (q.ex - ex) * env;
+    }
+    if (swayW > 0.001) { sx += (UP.sx - sx) * swayW; sz += (UP.sz - sz) * swayW; ex += (UP.ex - ex) * swayW; }
+    if (b.fromW > 0.002) { sx += (a.from.sx - sx) * b.fromW; sz += (a.from.sz - sz) * b.fromW; ex += (a.from.ex - ex) * b.fromW; }
+    a.pose.sx = sx; a.pose.sz = sz; a.pose.ex = ex;
+    a.grp.rotation.set(sx, 0, a.side * sz);
+    a.elbow.rotation.set(ex, 0, 0);
+  }
+}
+
+let fanPrevHype = 0;
 
 
 function updateCrowd(t, dt) {
@@ -67141,7 +67448,11 @@ function updateCrowd(t, dt) {
   // durante l'onda tutte le braccia al cielo (sz è specchiato per lato);
   // altrimenti ognuno torna alla SUA posa a riposo (a.rest)
   const UP = { sx: -Math.PI * 0.98, sz: 0.18, ex: 0.0 };
-  const k = 1 - Math.exp(-9 * (dt || 0.016));   // smorzamento del lerp verso il target
+  const fd = Math.min(Math.max(dt || 0.016, 0), 0.05);
+  // canestro: l'entusiasmo risale di colpo → ognuno reagisce a modo suo
+  const kick = hype > fanPrevHype + 0.25;
+  fanPrevHype = hype;
+  const flying = typeof ball !== "undefined" && ball.state === "flying";
 
   for (let i = 0; i < fans.length; i++) {
     const p = fans[i];
@@ -67151,7 +67462,7 @@ function updateCrowd(t, dt) {
     // i due portatori di bastone esistono SOLO durante la penalità:
     // appaiono quando scatta e spariscono appena finisce
     if (p.holderSide) {
-      const show = game.penaltyTimer > 0;
+      const show = game.penaltyTimer > 0 && !(p.holderHoop && p.holderHoop.on === false);
       p.mesh.visible = show;
       if (!show) continue;
     }
@@ -67161,6 +67472,8 @@ function updateCrowd(t, dt) {
     // Niente coreografie, niente lerp: così durante l'init con frame lunghi le
     // braccia non sbracciano. Snap diretto per non trascinarsi dietro nessun
     // stato precedente quando la finestra si chiude.
+    if (!p.bh) fanInitBeh(p);
+    const b = p.bh;
     if (warmingUp) {
       p.mesh.position.set(p.x, p.y, -p.z);
       p.mesh.rotation.set(0, p.baseYaw, 0);
@@ -67180,44 +67493,72 @@ function updateCrowd(t, dt) {
     const angerDist   = Math.max(0, 1 - Math.hypot(p.x - game.hitFanX, p.z - game.hitFanZ) / 7);
     const angerFactor = angry * angerDist * p.fan;
 
-    // Salto/bob base da eccitazione o rabbia
+    /* ---- gesti: reazioni, poi gesti spontanei ----
+       (i portatori di pertica non gesticolano: le loro braccia servono ai bastoni) */
+    if (!p.holderSide) {
+      if (kick && Math.random() < 0.88) b.react = Math.random() * 0.45;   // ognuno col suo ritardo
+      if (b.react >= 0 && (b.react -= fd) < 0) fanStartFrom(p, fanReactW(p));
+      if (angerFactor > 0.35 && b.name !== "shake") fanStartGesture(p, "shake");   // pugni contro il tiratore
+      if (b.name) {
+        b.g += fd;
+        if (b.g >= b.dur) {
+          if (b.G.turn) b.turnTg = 0;
+          b.name = null;
+          b.wait = 2.5 + Math.random() * 6;
+        }
+      } else if ((b.wait -= fd) <= 0 && !fanStartFrom(p, p.gw)) b.wait = 1.5;
+    }
+
+    /* ---- sguardo: segue la palla quando vola, se no si guarda intorno ---- */
+    const talking = b.name && b.G.turn;
+    if (flying && !talking) {
+      const toBall = Math.atan2(ball.x - p.x, p.z - ball.z) - p.baseYaw;   // world: palla a (x, -z)
+      b.turnTg = Math.max(-0.32, Math.min(0.32, Math.atan2(Math.sin(toBall), Math.cos(toBall)) * 0.6));
+      b.look = 0.8 + Math.random() * 1.5;
+    } else if (!talking && (b.look -= fd) <= 0) {
+      b.look = 2 + Math.random() * 4.5;
+      b.turnTg = Math.random() < 0.6 ? 0 : (Math.random() - 0.5) * 0.5;
+    }
+    b.turn += (b.turnTg - b.turn) * (1 - Math.exp(-2.4 * fd));
+    // si sporge verso il campo quando la palla vola o c'è entusiasmo
+    const leanTg = p.holderSide ? 0 : (p.seated ? 0.02 : 0.03) + (flying ? 0.04 : 0) + excited * 0.05 + 0.015 * Math.sin(tt * 0.23 + p.phase);
+    b.lean += (leanTg - b.lean) * (1 - Math.exp(-1.8 * fd));
+
+    // Salto/bob da eccitazione o rabbia: ognuno col suo ritmo
     const jumpHype  = excited > 0.05
-      ? Math.max(0, Math.sin(tt * 6.5 + p.phase)) * 0.22 * excited
+      ? Math.max(0, Math.sin(tt * p.jf + p.phase)) * 0.22 * excited
       : 0;
     const jumpAngry = angerFactor > 0.05
       ? Math.abs(Math.sin(tt * 11.0 + p.phase * 1.8)) * 0.24 * angerFactor
       : 0;
     // chi è seduto saltella sul seggiolino invece di saltare (i piedi restano giù)
-    const sit  = p.seated ? 0.28 : 1;
+    const sit  = p.seated ? 0.18 : 1;
     const jump = Math.max(jumpHype, jumpAngry) * sit;
-    const bob  = Math.sin(tt * (1.6 + angerFactor * 6.0) + p.phase)
-               * (0.015 + angerFactor * 0.05) * sit;
+    // respiro + rabbia
+    const bob  = Math.sin(tt * (1.7 + angerFactor * 6.0) + p.phase)
+               * (0.004 + angerFactor * 0.05) * (p.seated ? 0.6 : 1);
 
-    // Quando arrabbiato: si sporge e ondeggia (inclinazione sul busto)
+    // Quando arrabbiato si sporge e ondeggia; in piedi sposta il peso da un piede all'altro
     const tilt  = angerFactor > 0.05
       ? Math.sin(tt * 8.5 + p.phase * 2.1) * angerFactor * 0.30
-      : Math.sin(tt * 1.4 + p.phase) * 0.02;
+      : Math.sin(tt * 0.42 + p.phase) * (p.seated ? 0.012 : 0.028);
+    const shift = p.seated || p.holderSide ? 0 : Math.sin(tt * 0.42 + p.phase) * 0.018;
 
-    // ondeggio dell'onda: si sovrappone all'inclinazione base
-    const swayTilt = swaying ? sway * 0.22 * (p.seated ? 0.45 : 1) : 0;
-    // durante l'onda un saltello leggero e sincrono dà vita agli spalti
-    const swayJump = swaying ? Math.max(0, Math.sin(tt * 3.2 + Math.PI / 2)) * 0.05 : 0;
+    // l'onda (coreografia del pubblico): arriva e se ne va morbida
+    b.sw += ((swaying ? 1 : 0) - b.sw) * (1 - Math.exp(-6 * fd));
+    const swayTilt = sway * 0.22 * (p.seated ? 0.45 : 1) * b.sw;
+    const swayJump = Math.max(0, Math.sin(tt * 3.2 + Math.PI / 2)) * 0.05 * b.sw;
 
     // ogni tifoso è una mesh a sé: muovo direttamente il suo transform
-    p.mesh.position.set(p.x, p.y + jump + bob + swayJump, -p.z);
-    p.mesh.rotation.set(0, p.baseYaw, (tilt + swayTilt) * (p.seated ? 0.5 : 1));
+    p.mesh.position.set(p.x + shift, p.y + jump + bob + swayJump, -p.z);
+    p.mesh.rotation.set(b.lean, p.baseYaw + b.turn * (p.seated ? 0.45 : 1), (tilt + swayTilt) * (p.seated ? 0.5 : 1));
+    // in piedi: piedi piantati, ginocchia che seguono il corpo (i portatori le stendono in 21-hub-8)
+    if (p.legs && !p.holderSide) layHolderLegs(p);
 
-    // posa delle braccia: i portatori di pertica restano esclusi (le loro
-    // braccia servono ai bastoni della penalità), tutti gli altri seguono la coreografia
+    // braccia
     if (p.arms && !p.holderSide) {
-      for (const a of p.arms) {
-        const tg = swaying ? UP : a.rest, q = a.pose;
-        q.sx += (tg.sx - q.sx) * k;
-        q.sz += (tg.sz - q.sz) * k;
-        q.ex += (tg.ex - q.ex) * k;
-        a.grp.rotation.set(q.sx, 0, a.side * q.sz);
-        a.elbow.rotation.set(q.ex, 0, 0);
-      }
+      b.fromW *= Math.exp(-9 * fd);
+      fanArms(p, tt, b.sw, UP);
     }
   }
 }
@@ -67230,19 +67571,23 @@ const HubCrowd = (function () {
   // luce rossa sul punto colpito: accesa solo mentre il pubblico è furioso
   const angerLight = new T.PointLight(0xff2200, 0, 22, 1.6);
 
-  /* Pubblico di base. I quattro della prima fila stanno in piedi contro il
-     parapetto: sono quelli che reggeranno gli striscioni (bannerSide).
-     Poi, seduti sui seggiolini delle file 1-2, UNO PER OGNI TIPO di tifoso
-     (CrowdFans.TYPES, 05g): per ora ci sono tutti, così si vedono; il
-     bambino siede accanto al papà col popcorn. Le colonne stanno sulla
-     griglia dei posti del pubblico che cresce (u = 0.45 + 0.85·n), così
-     quelli che arrivano dopo non ci si siedono sopra.
-     [fila, scostamento laterale, lato dello striscione] */
-  const FRONT = [[0, -9.5, -1], [0, -3.5, -1], [0, 3.5, 1], [0, 9.5, 1]];
-  const SEATED = {
-    ultraHalf: [1, -6.4], tifosa: [1, -4.7], popcorn: [1, -3.0], kid: [1, -2.15], casual: [1, -1.3],
-    replica: [1, 1.3], blueMan: [1, 3.0], nonno: [1, 4.7], stripes: [1, 6.4], jester: [2, -5.55], rainbow: [2, 3.85]
-  };
+  /* Pubblico di base. In prima fila, IN PIEDI contro il parapetto, due
+     gruppi di TRE tifosi: ogni gruppo regge insieme uno striscione lungo
+     a tema BasketVerse fin dall'inizio (bannerSide = lato del canestro;
+     striscioni in 21-hub-7-crowd-growth.js). Il centro resta libero: lì
+     davanti c'è il portale del mare.
+     Dal 2026-12-02 i seduti sono POCHI ma vivi (prima uno per ogni tipo,
+     11 statue): il papà col popcorn e il bambino accanto, l'ultras, la
+     tifosa coi pompon e il nonno; su telefono solo i primi tre. Le colonne
+     stanno sulla griglia dei posti del pubblico che cresce (u = 0.45 +
+     0.85·n), così quelli che arrivano dopo non ci si siedono sopra.
+     FRONT: [fila, scostamento laterale, lato dello striscione]
+     SEATED: [tipo, fila, scostamento laterale] */
+  const FRONT = [[0, -9.3, -1], [0, -6.85, -1], [0, -4.4, -1], [0, 4.4, 1], [0, 6.85, 1], [0, 9.3, 1]];
+  const SEATED = [
+    ["popcorn", 1, -3.0], ["kid", 1, -2.15], ["ultraHalf", 2, -5.55],
+    ["tifosa", 1, 3.0], ["nonno", 2, 5.55]
+  ].slice(0, LOW ? 3 : 5);
   function build(parent) {
     parent.add(crowdRoot, angerLight);
     if (built) return;
@@ -67254,7 +67599,8 @@ const HubCrowd = (function () {
         p.x = q.x;                          // posto esatto: gli striscioni si misurano da qui
         p.stand = st; p.row = row;
         p.bannerSide = side;
-        p.type = CrowdFans.randomType(true);
+        // reggono il telo a mani libere: ultras o tifosi in maglia (niente bibita, pompon o manona)
+        p.type = [null, null, "ultraHalf", "stripes", "jester"][(Math.random() * 5) | 0];
         // in piedi sulla pedata con le gambe vere (le stesse dei portatori di pertica)
         p.y = HubGym.DIM.T0 + 0.78;
         spawnFanMesh(p);
@@ -67263,12 +67609,10 @@ const HubCrowd = (function () {
         if (LOW) p.legs.grp.traverse((o) => { o.castShadow = false; });
         layHolderLegs(p);
       }
-      for (const type of CrowdFans.TYPES) {
-        const at = SEATED[type];
-        if (!at) continue;
-        const q = HubGym.seatSpot(st, at[0], at[1], false);
+      for (const [type, row, u] of SEATED) {
+        const q = HubGym.seatSpot(st, row, u, false);
         const p = pushFan(q.x, q.y, q.z);
-        p.stand = st; p.row = at[0];
+        p.stand = st; p.row = row;
         p.type = type; p.seated = true;
         spawnFanMesh(p);
       }
@@ -67351,8 +67695,11 @@ const HubCrowd = (function () {
    vera → markLevelCompleted, 14-levels.js) e torna nell'hub, sulle gradinate
    arrivano nuovi tifosi, ogni ritorno un po' più del precedente (+4, +6,
    +8, … su desktop; +2, +3, +4, … su mobile), fino a un tetto.
-   Dal primo ritorno da campione compaiono anche due striscioni sulla
-   gradinata davanti: "WELCOME BACK CHAMPION" e "MAKE US DREAM AGAIN".
+   Gli STRISCIONI (dal 2026-12-02) ci sono fin dall'inizio: due teli lunghi
+   a tema BasketVerse ("WE ARE BASKETVERSE", "ONE BALL EVERY WORLD"), ognuno
+   retto da TRE tifosi in piedi in prima fila. Dal primo ritorno da
+   campione la vernice cambia: "WELCOME BACK CHAMPION" e "MAKE US DREAM
+   AGAIN".
 
    - I ritorni da campione si salvano nello slot (11d3-save-slots): una run
      ripresa ritrova lo stesso pubblico.
@@ -67365,17 +67712,18 @@ const HubCrowd = (function () {
      telo di cotone bianco con le lettere dipinte a pennello (vernice con
      sbavature e colature, disegnata su canvas). Ogni telo è RETTO da due
      tifosi della prima fila della gradinata davanti (pubblico di base,
-     bannerSide in 21-hub-6-crowd): si ALZANO IN PIEDI contro il parapetto
+     bannerSide in 21-hub-6-crowd): stanno IN PIEDI contro il parapetto
      (gambe come i portatori di pertica, 21-hub-8-sticks) e lo tengono a
      braccia tese: il telo pende davanti al parapetto, come negli stadi;
-     gli angoli alti sono le loro mani esterne. La sala è grande: il telo è
-     largo circa 6 m, perché si legga dal campo. Si imbarca un poco e fa
-     onde leggere.
+     gli angoli alti sono le mani esterne dei due agli estremi, chi sta in
+     mezzo lo regge al centro. Ognuno molleggia col suo tempo e il bordo
+     alto segue le loro mani (l'onda corre lungo il telo); ogni tanto lo
+     scuotono forte. Il telo è largo più di 5 m, perché si legga dal campo.
    ========================================================= */
 const CrowdGrowth = (function () {
   const FIRST = LOW ? 2 : 4;          // tifosi in più al 1° ritorno da campione
   const STEP = LOW ? 1 : 2;           // …e quanti in più a ogni ritorno successivo
-  const CAP = LOW ? 16 : 48;          // tetto (ogni tifoso = diversi draw call)
+  const CAP = LOW ? 10 : 24;          // tetto (2026-12-02: meno tifosi ma vivi; prima 16 / 48)
   const PER_FRAME = LOW ? 1 : 2;      // costruzioni per frame
 
   let pendingWin = false;             // vittoria vera in attesa del ritorno in palestra
@@ -67542,15 +67890,41 @@ const CrowdGrowth = (function () {
     crowdRoot.add(m);
     b.cloth = m;
   }
-  function flutterCloth(b, t) {
+  /* quota del bordo alto in x (locale del telo): spezzata fra le mani dei
+     portatori (ognuno col suo molleggio) + la pancia fra un portatore e l'altro */
+  function topAt(b, d, x) {
+    const P = b.pins;
+    if (x <= P[0].x) return d[P[0].i];
+    for (let k = 1; k < P.length; k++) {
+      if (x > P[k].x) continue;
+      const a = P[k - 1], c = P[k], span = c.x - a.x, f = span > 1e-4 ? (x - a.x) / span : 0;
+      return d[a.i] + (d[c.i] - d[a.i]) * f - Math.min(0.14, span * 0.05) * Math.sin(Math.PI * f);
+    }
+    return d[P[P.length - 1].i];
+  }
+  /* Il telo: il bordo alto è attaccato alle mani; il fondo le segue in
+     RITARDO (filtro morbido, dysLag) e oscilla un po' avanti/indietro come
+     un pendolo quando le mani salgono o scendono. Le onde corrono lungo il
+     telo con FASI ACCUMULATE (wph, wph2): se la scossa accelera l'onda non
+     c'è nessuno scatto. (Prima la fase era t × velocità col tempo assoluto:
+     a ogni scossa la fase saltava di colpo e il telo tremava.) */
+  function flutterCloth(b, dt) {
     const pos = b.cloth.geometry.attributes.position, a = pos.array, base = b.base;
+    const sh = b.shake;
+    b.wph += dt * (1.35 + 1.1 * sh);
+    b.wph2 += dt * 0.8;
+    const kl = 1 - Math.exp(-3 * dt);
+    for (let i = 0; i < b.dys.length; i++) b.dysLag[i] += (b.dys[i] - b.dysLag[i]) * kl;
+    const amp = 0.045 + 0.035 * sh;
     for (let i = 0; i < pos.count; i++) {
       const x = base[i * 3], y = base[i * 3 + 1];
       const u = x / b.w + 0.5, v = -y / BH;                     // v: 0 = bordo alto, 1 = basso
       const mid = Math.sin(Math.PI * u);
-      a[i * 3 + 1] = y - 0.12 * mid;                            // si imbarca fra le mani
-      a[i * 3 + 2] = (0.6 * Math.sin(u * 7.5 + t * 1.7 + b.ph) + 0.4 * Math.sin(u * 3.3 - t * 1.1 + v * 2.2))
-        * 0.06 * (0.25 + 0.75 * v) * (0.35 + 0.65 * mid)
+      const top = topAt(b, b.dys, x), lag = topAt(b, b.dysLag, x);
+      a[i * 3 + 1] = y + top * (1 - v) + lag * 0.85 * v;        // il fondo segue le mani in ritardo
+      a[i * 3 + 2] = (0.6 * Math.sin(u * 7 + b.wph + b.ph) + 0.4 * Math.sin(u * 3.1 - b.wph2 + v * 1.8))
+        * amp * (0.2 + 0.8 * v) * (0.35 + 0.65 * mid)
+        + (top - lag) * 0.9 * v * (0.4 + 0.6 * mid)               // pendolo: il fondo si sposta quando le mani si muovono
         + 0.05 * mid * (0.3 + 0.7 * v);                         // pancia del telo verso il campo
     }
     pos.needsUpdate = true;
@@ -67561,16 +67935,15 @@ const CrowdGrowth = (function () {
   function pickHolders(s) {
     return fans
       .filter((p) => p.mesh && !p.bannerHold && p.bannerSide === s)
-      .slice(0, 2)
       .sort((a, b) => a.x - b.x);                               // da sinistra a destra
   }
-  /* li alza in piedi al loro posto (gambe dei portatori di pertica, piedi
-     sulla pedata), braccia tese in avanti, e stende il telo fra le loro due
-     mani esterne */
+  /* li mette dritti al loro posto (gambe dei portatori di pertica, piedi
+     sulla pedata), braccia tese in avanti, e stende il telo: gli angoli alti
+     sono le mani esterne dei due agli estremi, le altre mani lo reggono */
   function gripBanner(b) {
-    const hands = [];
+    const n = b.holders.length, pins = [];
+    let L = null, R = null;
     b.holders.forEach((p, i) => {
-      const s = i ? 1 : -1;                                     // -1 = a sinistra del telo
       const m = p.mesh;
       p.y = STAND_Y;                                            // anche per i colpi della palla (hitCrowdFans)
       p.baseYaw = 0;
@@ -67583,36 +67956,61 @@ const CrowdGrowth = (function () {
       }
       layHolderLegs(p);
       for (const a of p.arms) {
-        const outer = a.side === s;
+        const outer = (i === 0 && a.side < 0) || (i === n - 1 && a.side > 0);
         a.grp.rotation.set(-1.6, 0, a.side * (outer ? 0.12 : -0.1));
         a.elbow.rotation.set(-0.3, 0, 0);
-        if (outer) {
-          m.updateWorldMatrix(true, true);
-          hands.push(a.elbow.children[1].getWorldPosition(new T.Vector3()));
-        }
+      }
+      m.updateWorldMatrix(true, true);
+      for (const a of p.arms) {
+        const w = a.elbow.children[1].getWorldPosition(new T.Vector3());
+        pins.push({ w, i });
+        if (i === 0 && a.side < 0) L = w;
+        if (i === n - 1 && a.side > 0) R = w;
       }
     });
-    const [hL, hR] = hands;
-    b.w = hR.x - hL.x;
-    b.pos = new T.Vector3((hL.x + hR.x) / 2, (hL.y + hR.y) / 2, (hL.z + hR.z) / 2);
+    b.w = R.x - L.x;
+    b.pos = new T.Vector3((L.x + R.x) / 2, (L.y + R.y) / 2, (L.z + R.z) / 2);
+    b.pins = pins.map((h) => ({ x: h.w.x - b.pos.x, i: h.i })).sort((p, q) => p.x - q.x);
+    b.dys = new Float32Array(n);
+    b.dysLag = new Float32Array(n);
     buildCloth(b);
   }
 
   /* ---- striscioni (costruiti al primo ritorno da campione, uno per frame) ---- */
   const banners = [];
   const jobs = [];
+  const LINES = {
+    base: [[{ text: "WE ARE", color: "#1b3d9a" }, { text: "BASKETVERSE", color: "#d9601a" }],
+           [{ text: "ONE BALL", color: "#141414" }, { text: "EVERY WORLD", color: "#c8141c" }]],
+    champ: [[{ text: "WELCOME BACK", color: "#c8141c" }, { text: "CHAMPION", color: "#141414" }],
+            [{ text: "MAKE US", color: "#1b3d9a" }, { text: "DREAM AGAIN", color: "#c8141c" }]]
+  };
   function buildBanners() {
     if (banners.length) return;
-    const make = (s, lines) => {
+    [-1, 1].forEach((s, k) => {
       const holders = pickHolders(s);
       if (holders.length < 2) return;
       for (const p of holders) p.bannerHold = true;            // updateCrowd li lascia stare
-      const b = { lines, holders, w: 1, pos: null, cloth: null, ph: Math.random() * 6 };
+      const b = {
+        k, lines: (returns ? LINES.champ : LINES.base)[k], holders, w: 1, pos: null, cloth: null, ph: Math.random() * 6,
+        // ogni portatore ha il suo tempo (frequenza e fase sue): non vanno a tempo come robot
+        hph: holders.map(() => Math.random() * 6), hw: holders.map(() => 1.35 + Math.random() * 0.4),
+        clock: Math.random() * 30, pump: 0, shake: 0, wph: 0, wph2: 0
+      };
       banners.push(b);
       jobs.push(() => gripBanner(b));
-    };
-    make(-1, [{ text: "WELCOME BACK", color: "#c8141c" }, { text: "CHAMPION", color: "#141414" }]);
-    make( 1, [{ text: "MAKE US", color: "#1b3d9a" }, { text: "DREAM AGAIN", color: "#c8141c" }]);
+    });
+  }
+  /* primo ritorno da campione: stessa stoffa, vernice nuova */
+  function championBanners() {
+    for (const b of banners) {
+      b.lines = LINES.champ[b.k];
+      if (!b.cloth) continue;                                   // non ancora steso: lo dipinge buildCloth
+      const old = b.cloth.material.map;
+      b.cloth.material.map = paintBanner(b.lines, b.w);
+      b.cloth.material.needsUpdate = true;
+      if (old) old.dispose();
+    }
   }
 
   /* chiamato alla vittoria vera di un livello (markLevelCompleted) */
@@ -67624,6 +68022,7 @@ const CrowdGrowth = (function () {
     pendingWin = false;
     returns++;
     buildBanners();
+    if (returns === 1) championBanners();
     const n = Math.max(0, Math.min(FIRST + STEP * (returns - 1), CAP - added));
     for (let i = 0; i < n && seats.length; ) {
       const s = seats.shift();
@@ -67642,7 +68041,9 @@ const CrowdGrowth = (function () {
   }
 
   /* per-frame, solo nell'hub (21-level-hub, update) */
-  function update(t) {
+  function update(t, dt) {
+    dt = Math.min(0.05, Math.max(0, dt || 0));                  // pausa / primo frame: niente salti
+    if (!banners.length) buildBanners();
     if (jobs.length) jobs.shift()();
     else for (let i = 0; i < PER_FRAME && queue.length; i++) {
       const s = queue.shift();
@@ -67652,7 +68053,29 @@ const CrowdGrowth = (function () {
       p.type = CrowdFans.randomType(false);
       spawnFanMesh(p);
     }
-    for (const b of banners) if (b.cloth) flutterCloth(b, t);
+    for (const b of banners) if (b.cloth) { shakeBanner(b, dt); flutterCloth(b, dt); }
+  }
+
+  /* i portatori molleggiano piano sulle ginocchia (piedi piantati), ognuno
+     col suo tempo: il bordo alto ondeggia lungo il telo. Ogni tanto lo
+     alzano e abbassano insieme con più slancio (tifo), entrando e uscendo
+     dalla carica con dolcezza: niente vibrazioni rapide. */
+  function shakeBanner(b, dt) {
+    b.clock += dt;
+    const want = Math.max(0, Math.sin(b.clock * 0.33 + b.ph * 2)) ** 3;
+    b.shake += (want - b.shake) * (1 - Math.exp(-1.8 * dt));    // la carica sale e scende morbida
+    b.pump += dt * (4.2 + 0.6 * b.shake);                       // spinte di tifo, ~0,7 al secondo
+    b.holders.forEach((p, i) => {
+      b.hph[i] += dt * b.hw[i];
+      const ph = b.hph[i];
+      const idle = 0.028 * Math.sin(ph) + 0.012 * Math.sin(ph * 0.47 + i * 2.1);
+      const cheer = b.shake * 0.055 * Math.sin(b.pump - i * 0.55);   // l'onda passa da un portatore all'altro
+      const dy = idle * (1 - 0.5 * b.shake) + cheer;
+      b.dys[i] = dy;
+      if (!p.mesh) return;
+      p.mesh.position.y = p.y + dy;
+      layHolderLegs(p);
+    });
   }
 
   return { onLevelWon, onReturnHome, update, returnsCount, restoreReturns };
@@ -67674,9 +68097,9 @@ const CrowdGrowth = (function () {
    +z del ferro e i portatori dietro di lui: un canestro girato in un
    altro verso richiederà di ruotare anche questa logica.
 
-   OGGI NELL'HUB NON CI SONO CANESTRI: nessuna coppia viene creata e la
-   penalità non ha pertiche da mostrare. Appena un canestro viene
-   registrato, i suoi disturbatori funzionano senza altro lavoro.
+   Nella vecchia palestra l'hub registra il suo canestro (STICK_HOOP in
+   21-level-hub.js). h.on === false = canestro risucchiato dal varco:
+   portatori e pertiche restano nascosti anche durante la penalità.
    ============================================================ */
 /* ------------------------------------------------------------
    BASTONI DEL PUBBLICO
@@ -67915,6 +68338,7 @@ const HubSticks = (function () {
       const p = pushFan(h.x + side * 0.62, 0.78, h.z + 1.35);
       p.x = h.x + side * 0.62;         // niente scarto casuale: posto fisso, ben separati
       p.holderSide = side;             // +1 = destra, -1 = sinistra
+      p.holderHoop = h;                // senza canestro in campo (h.on false) non escono
       spawnFanMesh(p);
       bindHolder(makeStick(sticks.length, h), p);
     }
@@ -68127,7 +68551,7 @@ function updateSticks(dt, t) {
 
     // entrata e uscita di scena graduali: la pertica si solleva dalla
     // folla e ci rientra, invece di comparire già in alto
-    const want = rage > 0 ? 1 : 0;
+    const want = rage > 0 && hoop.on !== false ? 1 : 0;
     s.deploy += (want - s.deploy) * (1 - Math.exp(-(want ? 3.0 : 2.4) * dt));
     if (s.deploy < 0.02) {
       s.live = false;
@@ -69720,6 +70144,71 @@ function makeRiftOpening(HubRift, opts) {
   return { start, update, active, camWeight, focus, finishNow };
 }
 /* ============================================================
+   DIALOGO D'ENTRATA IN PALESTRA (dopo il prologo, 2026-12-02)
+   ------------------------------------------------------------
+   Appena il giocatore esce dal piccolo portale del finale del prologo
+   (20y2) e arriva nella palestra, la palla (il compagno, 08k) parla:
+   tre battute in inglese a sottotitoli (Subtitles, 05p), una alla
+   volta, ognuna si salta toccandola. Durante il dialogo la visuale fa il
+   primo piano sulla palla come nel prologo (DialogCam, 05p2: regola di
+   ogni dialogo diretto) e torna su a dialogo finito.
+     - arm(): la chiama 20y2 un attimo prima di runTransition(exitLevel).
+       Solo da lì: dura una volta per run, niente salvataggio nello slot.
+     - update(dt): dall'update dell'hub; parte a viaggio finito (vortice
+       sparito) + START_DELAY, a menù chiuso.
+     - cancel(): uscita dall'hub (anche a metà): il dialogo non riprende.
+   ============================================================ */
+const HubIntroTalk = (function () {
+  const START_DELAY = 1.0;               // s di palestra prima della prima battuta
+  const LINES = [
+    "Phew! That was close, kid. Uhm... who am I? I'll explain later. Let's just say I come " +
+    "from a place not so different from where those creatures come from. They're monsters " +
+    "that feed on other planets: they drain them dry until they destroy them.",
+    "As you can see, I have the power to travel between dimensions... but I ended up inside " +
+    "your basketball by mistake, and in here my powers are limited.",
+    "My kind needs a purpose to keep going. And now that I'm a basketball, by scoring baskets " +
+    "I could open more portals, until maybe I manage to bring you home... or better yet, " +
+    "until together we stop those creatures that threaten both my species and yours!"
+  ];
+  // tempo di lettura: ~0,26 s a parola + 1,5 s, mai sotto i 4 s
+  const DUR = LINES.map((s) => Math.max(4, s.split(/\s+/).length * 0.26 + 1.5));
+
+  let armed = false, wait = 0, line = -1, lt = 0;
+
+  function arm() { armed = true; wait = 0; line = -1; lt = 0; }
+
+  function say(i) {
+    if (i === 0) DialogCam.focus("hubIntro", (out) => out.copy(ballMesh.position));   // primo piano sulla palla
+    line = i; lt = 0;
+    Subtitles.say("hubIntro", LINES[i], next);      // tocco sul testo = battuta dopo
+    AudioFX.playArcSnap(0.35);                      // la palla "sfrigola" quando parla (come nel prologo)
+    Haptics.pulse(80);
+  }
+  function next() {
+    if (line + 1 < LINES.length) { say(line + 1); return; }
+    cancel();
+  }
+  function cancel() {
+    if (line >= 0) Subtitles.clear("hubIntro");
+    DialogCam.release("hubIntro");                  // la visuale torna su
+    armed = false; line = -1;
+  }
+
+  function update(dt) {
+    if (!armed) return;
+    if (line < 0) {
+      if (level.transitioning || game.menuOpen) return;
+      wait += dt;
+      if (wait >= START_DELAY) say(0);
+      return;
+    }
+    lt += dt;
+    if (lt >= DUR[line]) next();
+  }
+
+  return { arm, update, cancel, active: () => armed };
+})();
+/* ============================================================
    HUB DEI PORTALI — il livello centrale del gioco
    ------------------------------------------------------------
    Si parte da qui e qui si torna da ogni livello.
@@ -69825,9 +70314,19 @@ const hubLevel = (function () {
      verso il muro. È il canestro globale girato di -90°: la fisica di ferro,
      vetro e palo lo segue con hoop.fx/fz e syncHoopPolePhysics. La visuale non
      gli va dietro (l'hub ha la sua camView). Coordinate fisiche (z = -three_z).
-     Niente pertiche della penalità: HubSticks vuole il tabellone sul lato +z. */
+     Nel palazzetto niente pertiche della penalità: HubSticks vuole il tabellone
+     sul lato +z (nella vecchia palestra invece sì, vedi STICK_HOOP). */
   /* Vecchia palestra: il canestro di sempre, dritto davanti (tabellone sul lato +z). */
   const HUB_HOOP = OLD ? { x: 0, z: 4.6 } : { x: HALL.HX - 1.7, z: (HALL.HZ - HALL.CH) / 2 };
+  /* Canestro dei disturbatori col bastone (21-hub-8, 2026-12-02): nella vecchia
+     palestra il tabellone sta su +z, quindi il canestro dell'hub si registra in
+     HubSticks e la penalità del pubblico ha di nuovo i suoi due portatori.
+     `on` = canestro in campo: risucchiato dal varco (parkHoop) i disturbatori
+     non escono più. Oggetto fisso, non il `hoop` globale, che parcheggiato
+     scende a y = -80 e che gli altri livelli spostano. */
+  const STICK_HOOP = { x: HUB_HOOP.x, y: RIM_LOCAL_H, z: HUB_HOOP.z,
+                       boardHalfW: hoop.boardHalfW, boardBottom: hoop.boardBottom, boardTop: hoop.boardTop,
+                       on: false };
   /* 5 canestri qui aprono il portale del mare dietro il canestro (cutscene del
      VARCO, 21-hub-9c): il canestro viene risucchiato e il portale resta aperto
      (anche nello slot). Si contano con level.makes, come in ogni livello: il
@@ -70485,6 +70984,7 @@ const hubLevel = (function () {
     HubGym.build(world);
     HubCrowd.build(world);                 // pubblico di base sulle 4 gradinate
     HubSticks.build(world);                // disturbatori col bastone (una coppia per canestro dell'hub)
+    if (OLD) HubSticks.addHoop(STICK_HOOP);  // i due portatori sotto il canestro della palestra
     // muro dei portali: la parete destra, metà MARE e metà SPAZIO (21-hub-9);
     // vecchia palestra: il portale del mare libero davanti alla gradinata di fondo
     HubRift.build(world, (id) => level.list.some((m) => m.id === id && !m.devOnly));
@@ -70691,23 +71191,6 @@ const hubLevel = (function () {
     return true;
   }
 
-  /* Dove guarderebbe la camera senza cutscene: lo stesso calcolo del loop
-     (12-loop: camTargetCur girato di viewYaw + baseYaw e inclinato di viewPitch). */
-  function normalLook(out) {
-    const p = camera.position;
-    let dx = camTargetCur.x - p.x, dy = camTargetCur.y - p.y, dz = camTargetCur.z - p.z;
-    const yaw = (game.viewYaw || 0) + baseYaw(), pitch = game.viewPitch || 0;
-    const ca = Math.cos(yaw), sa = Math.sin(yaw);
-    let nx = dx * ca + dz * sa, nz = -dx * sa + dz * ca;
-    const h = Math.hypot(nx, nz);
-    if (h > 1e-6) {
-      const cp = Math.cos(pitch), sp = Math.sin(pitch), nh = h * cp - dy * sp;
-      dy = h * sp + dy * cp;
-      nx *= nh / h; nz *= nh / h;
-    }
-    return out.set(p.x + nx, p.y + dy, p.z + nz);
-  }
-
   function cameraOverride(dt) {
     // cutscene del varco: la visuale si gira sul portale e poi torna dov'era
     const w = RiftOpening.camWeight();
@@ -70720,7 +71203,7 @@ const hubLevel = (function () {
       camera.fov = baseFov(camera.aspect) + game.fovKick * 4;
       camera.updateProjectionMatrix();
       const pos = camera.position;
-      normalLook(_look).sub(pos).normalize();
+      cameraNormalLook(_look).sub(pos).normalize();
       RiftOpening.focus(_focus).sub(pos).normalize();
       _look.lerp(_focus, w * w * (3 - 2 * w)).normalize().add(pos);
       camera.lookAt(_look);
@@ -70797,6 +71280,7 @@ const hubLevel = (function () {
     else { hoop.fx = 1; hoop.fz = 0; }      // ferro → tabellone = verso la parete (+x)
     syncHoopPolePhysics();
     hoopGroup.visible = true;
+    STICK_HOOP.on = true;                  // la penalità del pubblico ha di nuovo i suoi bastoni
     level.goalMakes = HUB_GOAL;
   }
   /* Risucchiato nel portale: parcheggiato sotto la scena (hoop.x = 0) e nascosto. */
@@ -70807,6 +71291,7 @@ const hubLevel = (function () {
     hoopGroup.scale.set(1, 1, 1);
     placeHoop();
     hoopGroup.visible = false;
+    STICK_HOOP.on = false;                 // nessun canestro da difendere: niente bastoni
     level.goalMakes = 999999;
   }
 
@@ -70868,6 +71353,7 @@ const hubLevel = (function () {
     HubKit.tU.value = t;
     if (HubGym.update) HubGym.update(t);   // vecchia palestra: il nastro LED che scorre
     RiftOpening.update(dt);
+    HubIntroTalk.update(dt);           // la palla parla appena arrivati dal prologo (21-hub-9d)
     HubRift.update(dt, t);
     for (const p of active) if (p.update) p.update(dt, t);
     // ombre: a palla in volo a ogni frame, altrimenti ogni pochi frame (idle lenti)
@@ -70875,7 +71361,7 @@ const hubLevel = (function () {
     // pubblico: pertiche, coreografie, nuovi arrivi, mani sulle pertiche, rabbia
     updateSticks(dt, t);
     updateCrowd(t, dt);
-    CrowdGrowth.update(t);
+    CrowdGrowth.update(t, dt);
     gripStickHolders();
     HubCrowd.update(dt);
     // camminata (09c): il riquadro dell'ombra segue il giocatore, a passi di 3 m
@@ -70957,6 +71443,7 @@ const hubLevel = (function () {
 
   function exit() {
     zoom.open = false; zoom.k = 0;
+    HubIntroTalk.cancel();                 // uscita a metà del dialogo d'entrata: non riprende
     HubCrowd.calm();                       // rabbia e penalità non escono dall'hub
     stowSticks();
     RiftOpening.finishNow();               // uscita a metà del varco: il portale si apre comunque
