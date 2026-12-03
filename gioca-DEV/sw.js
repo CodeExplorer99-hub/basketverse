@@ -1,5 +1,5 @@
 /* generato da tools/build.mjs */
-const CACHE = "basketverse-dev-vmx65pn37";
+const CACHE = "basketverse-dev-vmx85hez8";
 const ASSETS = [
   "./index.html",
   "./vendor/three.min.js",
@@ -20,7 +20,8 @@ const ASSETS = [
   "./portali/mare.jpg?h=ddd35c1652",
   "./portali/spazio.jpg?h=d498710693",
   "./portali/galassia.jpg?h=cd7615ade7",
-  "./portali/palestra.jpg?h=3a1009c789"
+  "./portali/palestra.jpg?h=3a1009c789",
+  "./portali/potenziamenti.jpg?h=e961f74af7"
 ];
 
 self.addEventListener("install", (e) => {
