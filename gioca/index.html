@@ -9,7 +9,7 @@
 <link rel="apple-touch-icon" href="icon/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
 <script>
-window.__BV_ASSETS={};window.__BV_ASSETS_READY=Promise.all([["mani_metahuman.glb","models/mani_metahuman.glb?h=a40e5405f2"],["palestra_cotta.glb","models/palestra_cotta.glb?h=69862d9ff5"],["cotta_garage.glb","models/cotta_garage.glb?h=9ae479f422"],["cotta_secret.glb","models/cotta_secret.glb?h=5893e8814d"],["cotta_shop.glb","models/cotta_shop.glb?h=d0837c141d"],["cotta_techno.glb","models/cotta_techno.glb?h=b2d830aa6a"]].map(function(m){
+window.__BV_ASSETS={};window.__BV_ASSETS_READY=Promise.all([["mani_metahuman.glb","models/mani_metahuman.glb?h=a40e5405f2"],["palestra_cotta.glb","models/palestra_cotta.glb?h=69862d9ff5"],["cotta_garage.glb","models/cotta_garage.glb?h=9ae479f422"],["cotta_secret.glb","models/cotta_secret.glb?h=5893e8814d"],["cotta_shop.glb","models/cotta_shop.glb?h=d0837c141d"],["cotta_techno.glb","models/cotta_techno.glb?h=b2d830aa6a"],["alieno_pelle.glb","models/alieno_pelle.glb?h=37ce412953"],["braccio_pelle.glb","models/braccio_pelle.glb?h=a1ea89f83b"],["dominique_pelle.glb","models/dominique_pelle.glb?h=fa599f4095"],["ivo_pelle.glb","models/ivo_pelle.glb?h=b145ca036e"]].map(function(m){
 return fetch(m[1]).then(function(r){if(!r.ok)throw new Error(m[0]+" "+r.status);return r.arrayBuffer();})
 .then(function(b){window.__BV_ASSETS[m[0]]=new Uint8Array(b);});}));
 </script>
@@ -242,6 +242,53 @@ return fetch(m[1]).then(function(r){if(!r.ok)throw new Error(m[0]+" "+r.status);
     white-space: nowrap;
   }
   #powerval b { font-size: 12px; font-weight: 700; opacity: .7; margin-left: 1px; }
+
+  /* ABILITÀ DELLA PALLA PRONTA (10e-ult-sprite.js): sprite in pixel art del
+     personaggio ESATTAMENTE dove finisce la barra del tiro (in cima a #powergauge:
+     centro x = 66 + 32 = 98px, cima = 50% − --gh/2), con l'aura del suo colore:
+     BLU per IVO, ROSSA per DOMINIQUE. Tocco = attiva l'abilità. */
+  #ultsprite {
+    --a: 60, 120, 255;          /* aura: colore vivo (r, g, b) */
+    --b: 150, 80, 255;          /* aura: colore di fondo */
+    position: absolute; left: 62px; top: calc(50% - 23vh - 76px);
+    width: 72px; height: 72px; padding: 0; margin: 0;
+    border: 0; background: none; outline: none;
+    pointer-events: auto; cursor: pointer;
+    display: none; touch-action: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #ultsprite.dominique { --a: 255, 40, 20; --b: 170, 0, 14; }
+  #ultsprite.show { display: block; animation: usIn .4s cubic-bezier(.2, 1.6, .4, 1); }
+  #ultsprite img {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    image-rendering: pixelated; image-rendering: crisp-edges;
+    filter: drop-shadow(0 0 1.5px rgb(var(--a))) drop-shadow(0 0 5px rgb(var(--a)))
+      drop-shadow(0 0 12px rgba(var(--b), .9));
+    animation: usBob 1.2s ease-in-out infinite alternate;
+  }
+  /* alone che respira dietro al personaggio */
+  #ultsprite .us-aura {
+    position: absolute; inset: -16px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(var(--a), .55) 0%, rgba(var(--a), .32) 38%,
+      rgba(var(--b), .18) 58%, rgba(var(--b), 0) 72%);
+    animation: usBreath 1.1s ease-in-out infinite alternate;
+  }
+  /* fiamme d'energia che girano attorno */
+  #ultsprite .us-ring {
+    position: absolute; inset: -10px; border-radius: 50%;
+    background: repeating-conic-gradient(from 0deg, rgba(var(--a), .85) 0deg 9deg,
+      rgba(var(--b), 0) 16deg 30deg);
+    -webkit-mask: radial-gradient(circle, transparent 50%, #000 58%, transparent 71%);
+            mask: radial-gradient(circle, transparent 50%, #000 58%, transparent 71%);
+    filter: blur(2.5px);
+    animation: usSpin 2.4s linear infinite;
+  }
+  #ultsprite.go { animation: usGo .35s ease-out forwards; pointer-events: none; }
+  @keyframes usIn { from { transform: scale(.2); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  @keyframes usBob { from { transform: translateY(1px); } to { transform: translateY(-3px); } }
+  @keyframes usBreath { from { transform: scale(.88); opacity: .75; } to { transform: scale(1.08); opacity: 1; } }
+  @keyframes usSpin { to { transform: rotate(360deg); } }
+  @keyframes usGo { from { transform: scale(1); opacity: 1; } to { transform: scale(1.7); opacity: 0; } }
 
   #closegame {
     position: absolute; top: 22px; right: 24px;
@@ -967,6 +1014,23 @@ return fetch(m[1]).then(function(r){if(!r.ok)throw new Error(m[0]+" "+r.status);
     opacity: 0; transform: scale(.7); transition: opacity .2s ease, transform .25s ease;
   }
   #tut-speaker.on { opacity: 1; transform: scale(1); }
+  /* JOYSTICK DEL JETPACK (09e-jet-fly.js): nasce dove si appoggia il dito
+     (left/top dal JS = centro), il pomello segue il trascinamento. Non
+     intercetta i tocchi: i gesti li legge 09-input. */
+  #jet-stick {
+    position: fixed; z-index: 37; width: 120px; height: 120px;
+    margin: -60px 0 0 -60px; border-radius: 50%;
+    border: 2px solid rgba(255,255,255,.45);
+    background: radial-gradient(circle, rgba(255,255,255,.08), rgba(255,255,255,.16) 70%);
+    pointer-events: none; opacity: 0; transition: opacity .12s ease;
+  }
+  #jet-stick.on { opacity: 1; }
+  #jet-stick .jet-knob {
+    position: absolute; left: 50%; top: 50%; width: 52px; height: 52px;
+    border-radius: 50%; background: rgba(255,255,255,.55);
+    box-shadow: 0 2px 8px rgba(0,0,0,.45);
+    transform: translate(-50%, -50%);
+  }
   #tut-speaker img { display: block; width: 100%; height: 100%; border-radius: 50%; }
   #tut-spot {
     position: fixed; inset: 0; z-index: 37; pointer-events: none;
@@ -2099,6 +2163,9 @@ html.q-lite #mainmenu .mm-slots { -webkit-backdrop-filter: none; backdrop-filter
     <div id="powerlabel">POWER</div>
     <div id="powerval"><i id="powernum">0</i><b>%</b></div>
   </div>
+  <!-- ABILITÀ DELLA PALLA PRONTA (10e-ult-sprite.js): sprite del personaggio
+       in cima alla barra del tiro, con l'aura (blu IVO / rossa DOMINIQUE); tocco = attiva -->
+  <button id="ultsprite" class="ivo" aria-label="Ivo"><i class="us-aura"></i><i class="us-ring"></i><img alt=""></button>
   <button id="closegame" title="Close the game" onclick="window.close()">✕</button>
   <button id="mute">🔊</button>
   <!-- SALVA A MANO (11d3-save-slots.js): memory card con dentro una nuvoletta
@@ -6405,7 +6472,7 @@ const BallDamage = (function () {
       u.flashMats = [];
       const seen = new Set();
       obj.traverse((n) => {
-        if (!n.material) return;
+        if (!n.material || n.userData.noFlash) return;   // noFlash: es. la bava (materiale condiviso)
         for (const m of [].concat(n.material)) {   // anche mesh multi-materiale
           if (seen.has(m) || !m.emissive) continue;
           seen.add(m);
@@ -8022,6 +8089,7 @@ const VortexArm = (function () {
   // flettono verso il palmo → polpastrello a cupola → artiglio. Messo in un gruppo
   // col pivot alla nocca per la flessione idle.
   const VA_FPU = 20, VA_FPV = 16, VA_FSEED = 23, VA_CLF = 0.085;
+  const VA_NA = 30, VA_APV = 16, VA_ASEED = 11;        // tessera delle squame dell'avambraccio
   function vaFinger(parent, fingers, skinMat, clawMat, B, H, Yd, def, idx, lowQ) {
     const ROOT = 0.45;
     const pts = [B.clone().addScaledVector(H, -ROOT), B.clone()];
@@ -8065,6 +8133,7 @@ const VortexArm = (function () {
       vaSkinColor(cF.id, cF.dome, (0.55 + 0.45 * cF.g) * (1 - 0.5 * wr), Math.max(0, -ny), o);
     };
     const geo = vaTube(sp, lowQ ? 90 : 150, lowQ ? 40 : 60, sec, skin, NF / VA_FPU, 1 / (VA_CLF * VA_FPV), idx * 5 / VA_FPV);
+    if (skinMat.normalMap) geo.computeTangents();
     const fm = new T.Mesh(geo, skinMat);
     fm.castShadow = true; fm.receiveShadow = true;
     // artiglio dal polpastrello, spostato verso il dorso (letto ungueale)
@@ -8203,7 +8272,7 @@ const VortexArm = (function () {
     };
 
     // --- pelle dell'avambraccio/palmo: squame vere + masse + pieghe + tendini ---
-    const NA = 30, APV = 16, CLA = 0.19, ASEED = 11, cA = { f1: 0, f2: 0, id: 0, dv: 0 };
+    const NA = VA_NA, APV = VA_APV, CLA = 0.19, ASEED = VA_ASEED, cA = { f1: 0, f2: 0, id: 0, dv: 0 };
     const armSkin = (d, uf, nx, ny, sx, sy, o) => {
       vaCell(uf * NA, d / CLA, NA, APV, NA, ASEED, cA);
       const hs = vaScaleH(cA, 0.4);
@@ -8231,14 +8300,23 @@ const VortexArm = (function () {
     };
 
     // --- materiali ---
-    const aTex = vaScaleTextures(NA, APV, lowQ ? 512 : 1024, lowQ ? 256 : 512, ASEED);
-    const fTex = vaScaleTextures(VA_FPU, VA_FPV, lowQ ? 256 : 512, lowQ ? 256 : 512, VA_FSEED);
+    // tessere delle squame cotte in Unreal (05j3, braccio_pelle.glb): scultura
+    // vera di ogni squama (bordo libero, tubercoli, crepe) con normal map,
+    // occlusione fra squama e squama e ruvidità; se manca, quelle del codice
+    const PK = PelleCotta.get("braccio");
+    const bakedSkin = (tx) => new T.MeshPhysicalMaterial({
+      color: 0xffffff, vertexColors: true, map: tx.map, normalMap: tx.normal, normalScale: new T.Vector2(1.1, 1.1),
+      aoMap: tx.orm, roughnessMap: tx.orm, roughness: 1.0, metalness: 0.0,
+      clearcoat: 0.6, clearcoatRoughness: 0.28, clearcoatNormalMap: tx.normal, clearcoatNormalScale: new T.Vector2(0.6, 0.6),
+      sheen: 0.6, sheenRoughness: 0.4, sheenColor: new T.Color(0x7a2233)
+    });
     const mkSkin = (tx) => new T.MeshPhysicalMaterial({
       color: 0xffffff, vertexColors: true, map: tx.map, bumpMap: tx.bump, bumpScale: 0.9,
       roughness: 0.42, metalness: 0.0, clearcoat: 0.6, clearcoatRoughness: 0.28,
       sheen: 0.6, sheenRoughness: 0.4, sheenColor: new T.Color(0x7a2233)
     });
-    const armMat = mkSkin(aTex), fingerMat = mkSkin(fTex);
+    const armMat = PK && PK.avambraccio ? bakedSkin(PK.avambraccio) : mkSkin(vaScaleTextures(NA, APV, lowQ ? 512 : 1024, lowQ ? 256 : 512, ASEED));
+    const fingerMat = PK && PK.dita ? bakedSkin(PK.dita) : mkSkin(vaScaleTextures(VA_FPU, VA_FPV, lowQ ? 256 : 512, lowQ ? 256 : 512, VA_FSEED));
     const clawMat = new T.MeshPhysicalMaterial({
       color: 0xffffff, vertexColors: true, roughness: 0.2, metalness: 0.05,
       clearcoat: 1.0, clearcoatRoughness: 0.05
@@ -8262,6 +8340,7 @@ const VortexArm = (function () {
     parent.add(arm);
 
     const armGeo = vaTube(sp, lowQ ? 190 : 300, lowQ ? 120 : 180, armSection, armSkin, 1, 1 / (CLA * APV), 0, bendSps);
+    if (armMat.normalMap) armGeo.computeTangents();
     const armMesh = new T.Mesh(armGeo, armMat);
     armMesh.castShadow = true; armMesh.receiveShadow = true;
     arm.add(armMesh);
@@ -8614,7 +8693,14 @@ const VortexArm = (function () {
 
   const _vaQ = new T.Quaternion(), _vaQ2 = new T.Quaternion(), _vaQ3 = new T.Quaternion(), _vaE = new T.Euler();
 
-  return { build };
+  // tessere delle squame (per la cottura in Unreal: tools/esporta-braccio-unreal.cjs)
+  const tiles = {
+    cell: vaCell,
+    avambraccio: { PU: VA_NA, PV: VA_APV, seed: VA_ASEED },
+    dita: { PU: VA_FPU, PV: VA_FPV, seed: VA_FSEED }
+  };
+
+  return { build, tiles };
 })();
 /* =========================================================
    PUBBLICO DELLA PALESTRA — tifosi "realistici"
@@ -12083,15 +12169,16 @@ const FireFX = (() => {
      AlienModel.setFlash(a, k)   → lampo rosso del colpo (0..1) = BallDamage.setFlash
      AlienModel.buildGibs(parent, R) → esplosione in pezzi di carne
                                    { burst(pos, vel, size), update(dt, collide), reset() }
-     AlienModel.update(a, dt, t, env) → respiro, occhi, bava, gocce
+     AlienModel.update(a, dt, t, env) → respiro, occhi, bava (05j2)
        env.keepScale  il chiamante gestisce la scala (niente respiro qui)
-       env.zeroG      gocce che si staccano e vanno alla deriva (spazio)
-       env.vel        velocità mondo dell'alieno (le gocce la ereditano)
+       env.zeroG      peso quasi nullo: i fili pendono appena, le gocce
+                      staccate vanno alla deriva (spazio)
+       env.floorY     quota del pavimento per le gocce che cadono (default 0)
        env.look       punto mondo che gli occhi fissano (default: il giocatore)
      AlienModel.setMouth(a, open, grin) → BOCCA ANIMATA (0..1 ciascuno):
        open = la mascella cala e le fauci si spalancano (morso, risata);
        grin = GHIGNO: bocca larga, angoli tirati in su, zanne in mostra.
-       Morph target su corpo, gola, labbra, zanne e fili di saliva.
+       Morph target su corpo, gola, labbra e zanne; la bava segue gli attacchi.
      AlienModel.setSquint(a, k)  → occhi a fessura inclinati "cattivi" (0..1)
      AlienModel.MOUTH_FWD        → asse della bocca (locale, unitario)
    ============================================================ */
@@ -12108,7 +12195,7 @@ const AlienModel = (function () {
          anelli costolati che sprofonda nel nero, zanne ricurve color avorio
          tutt'attorno (più lunghe in alto al centro) + seconda fila interna;
        - fili di saliva tra le zanne e bava trasparente che cola dal labbro
-         inferiore con gocce in fondo; ogni tanto una goccia si stacca e cade.
+         inferiore con gocce in fondo: liquido simulato (05j2-alien-slime.js).
      build(R) restituisce un Group; lo stato animabile sta in userData
      e lo muove update().
      Coordinate "di facciata": su sfera unitaria, x/y come viste dal davanti
@@ -12126,24 +12213,75 @@ const AlienModel = (function () {
   // distanza "ellittica" dal centro bocca (1 = bordo del buco)
   function a2Ellipse(d) { return Math.hypot(d.x / A2.max, (d.y - A2.mcy) / A2.may); }
 
-  // moltiplicatore di raggio della superficie nella direzione unitaria d
+  // moltiplicatore di raggio della superficie nella direzione unitaria d:
+  // solo la FORMA (bassa frequenza, la segue anche la mesh leggera del gioco)
   function a2Disp(d) {
-    let n = 1
-      + 0.045 * (_fbm(d.x * 2.2 + 3, d.y * 2.2, d.z * 2.2) - 0.47)
-      + 0.018 * (_fbm(d.x * 7, d.y * 7 + 5, d.z * 7) - 0.47);
+    let n = 1 + 0.045 * (_fbm(d.x * 2.2 + 3, d.y * 2.2, d.z * 2.2) - 0.47);
     if (d.z > 0) {
       const e = a2Ellipse(d);
-      if (e > 1) {
-        const k = e - 1;
-        n += 0.05 * Math.exp(-((k / 0.18) ** 2));               // carne gonfia attorno alla bocca
-        n += 0.014 * Math.sin(k * 30) * Math.exp(-k * 3.5);   // pieghe concentriche
-      }
-      // arcata grinzosa tra la fila di occhi e il labbro superiore
+      if (e > 1) n += 0.05 * Math.exp(-(((e - 1) / 0.18) ** 2));   // carne gonfia attorno alla bocca
+    }
+    return n;
+  }
+  // il rilievo FINE (pieghe concentriche della bocca, arcata grinzosa sotto
+  // gli occhi, bozzi): sta nella pelle cotta, non nella mesh del gioco
+  function a2Fine(d) {
+    let n = 0.018 * (_fbm(d.x * 7, d.y * 7 + 5, d.z * 7) - 0.47);
+    if (d.z > 0) {
+      const e = a2Ellipse(d);
+      if (e > 1) n += 0.014 * Math.sin((e - 1) * 30) * Math.exp(-(e - 1) * 3.5);   // pieghe concentriche
       const by = d.y - 0.27;
       n += 0.02 * Math.exp(-((by / 0.08) ** 2)) * Math.max(0, 1 - Math.abs(d.x) / 0.8)
              * (0.6 + 0.4 * Math.sin(d.x * 40));
     }
     return n;
+  }
+
+  /* ---------- SCULTURA ad alta risoluzione (solo per la cottura in Unreal) ----------
+     Rughe a solchi su tre scale (dove il rumore passa per 0.5: linee
+     organiche chiuse, come la pelle a cellette grinzose del riferimento),
+     vene viola in rilievo, pieghe radiali attorno alla bocca. Restituisce
+     lo spostamento (× R) e il colore sRGB + ruvidità/altezza. */
+  const sRGB = (x) => (x <= 0.0031308 ? 12.92 * x : 1.055 * Math.pow(x, 1 / 2.4) - 0.055);
+  const mix3 = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+  const band = (n, w) => Math.exp(-(((n - 0.5) / w) ** 2));
+  function a2Sculpt(d, eyeDirs) {
+    const n0 = _fbm(d.x * 3.1 + 5.2, d.y * 3.1 - 1.7, d.z * 3.1 + 2.9);
+    const nP = _fbm(d.x * 4.7 - 9.1, d.y * 4.7 + 2.2, d.z * 4.7 + 6.5);
+    const n1 = _fbm(d.x * 10 + 1.3, d.y * 10 - 2.1, d.z * 10 + 0.7);
+    const n2 = _fbm(d.x * 26 - 4.1, d.y * 26 + 3.3, d.z * 26 + 1.9);
+    const n3 = _fbm(d.x * 60 + 7.7, d.y * 60 + 0.4, d.z * 60 - 3.1);
+    const g1 = band(n1, 0.03), g2 = band(n2, 0.045), g3 = band(n3, 0.06);
+    const v1 = _fbm(d.x * 4.3 + 11, d.y * 4.3 - 6, d.z * 4.3 + 3), v2 = _fbm(d.x * 9 + 21, d.y * 9 + 4, d.z * 9 - 8);
+    const vein = Math.max(band(v1, 0.008), 0.6 * band(v2, 0.006));
+    let h = a2Fine(d) - 0.0105 * g1 - 0.0055 * g2 - 0.0025 * g3 + 0.004 * (n2 - 0.47) + 0.0022 * (n3 - 0.47) + 0.0035 * vein;
+    let mouth = 0, eye = 0;
+    if (d.z > 0) {
+      const e = a2Ellipse(d);
+      if (e > 1) {
+        mouth = Math.exp(-(e - 1) / 0.12);
+        const psi = Math.atan2((d.y - A2.mcy) / A2.may, d.x / A2.max);
+        const rad = Math.pow(0.5 + 0.5 * Math.cos(psi * 44 + 3 * _fbm(d.x * 6, d.y * 6, d.z * 6)), 6);
+        h -= 0.006 * rad * Math.exp(-(e - 1) / 0.4);               // pieghe radiali verso la bocca
+      }
+      for (const ed of eyeDirs) eye = Math.max(eye, Math.exp(-((d.distanceTo(ed) / 0.2) ** 2)));
+    }
+    const crease = Math.min(1, Math.max(g1, 0.7 * g2, 0.45 * g3));
+    // colore: grigio-verde maculato, solchi bruno-viola, vene viola, carne attorno a bocca e occhi
+    let c = [0.55, 0.57, 0.47];
+    c = mix3(c, [0.46, 0.48, 0.34], Math.max(0, Math.min(1, (0.45 - n0) * 6)));
+    c = mix3(c, [0.65, 0.65, 0.56], Math.max(0, Math.min(1, (n0 - 0.52) * 6)));
+    c = mix3(c, [0.50, 0.42, 0.48], Math.max(0, Math.min(1, (nP - 0.55) * 5)) * 0.8);
+    c = mix3(c, [0.24, 0.17, 0.21], crease * 0.75);
+    const lift = (1 - crease) * Math.max(0, n3 - 0.47) * 0.6;
+    c = mix3(c, [0.74, 0.74, 0.66], lift);
+    c = mix3(c, [0.36, 0.21, 0.38], vein * 0.8);
+    c = mix3(c, [0.52, 0.32, 0.40], mouth * 0.85);
+    c = mix3(c, [0.47, 0.36, 0.40], eye * 0.6);
+    const dark = 0.82 + 0.18 * (d.y * 0.5 + 0.5);
+    c = [c[0] * dark, c[1] * dark, c[2] * dark];
+    const rough = Math.max(0.12, 0.42 - 0.2 * crease + 0.1 * (n2 - 0.47) - 0.1 * mouth);
+    return { h, c, rough, hgt: Math.max(0, Math.min(1, 0.5 + h / 0.03)) };
   }
 
   /* ---------- RIG DELLA BOCCA ----------
@@ -12232,21 +12370,28 @@ const AlienModel = (function () {
   }
 
   // tubo lungo una curva con raggio variabile radiusFn(s 0..1, angolo) e
-  // colore opzionale colorFn(s) → [r,g,b]. Usato per labbra, zanne, bava.
+  // colore opzionale colorFn(s, angolo) → [r,g,b] (o [r,g,b, ruvidità, altezza]:
+  // la scultura per la cottura). Usato per labbra, palpebre, zanne.
   function shapedTube(points, closed, tubSeg, radSeg, radiusFn, colorFn) {
     const curve = new T.CatmullRomCurve3(points, closed, "centripetal");
     const geo = new T.TubeGeometry(curve, tubSeg, 1, radSeg, closed);
     const pa = geo.attributes.position, P = new T.Vector3(), v = new T.Vector3();
     const col = colorFn ? new Float32Array(pa.count * 3) : null;
+    let col2 = null;
     for (let k = 0; k < pa.count; k++) {
       const i = Math.floor(k / (radSeg + 1)), j = k % (radSeg + 1);
-      const s = i / tubSeg;
+      const s = i / tubSeg, a = j / radSeg * Math.PI * 2;
       curve.getPointAt(closed ? s % 1 : Math.min(1, s), P);
-      v.fromBufferAttribute(pa, k).sub(P).multiplyScalar(radiusFn(s, j / radSeg * Math.PI * 2)).add(P);
+      v.fromBufferAttribute(pa, k).sub(P).multiplyScalar(radiusFn(s, a)).add(P);
       pa.setXYZ(k, v.x, v.y, v.z);
-      if (col) { const c = colorFn(s); col[k * 3] = c[0]; col[k * 3 + 1] = c[1]; col[k * 3 + 2] = c[2]; }
+      if (col) {
+        const c = colorFn(s, a);
+        col[k * 3] = c[0]; col[k * 3 + 1] = c[1]; col[k * 3 + 2] = c[2];
+        if (c.length > 3) { if (!col2) col2 = new Float32Array(pa.count * 3); col2[k * 3] = c[3]; col2[k * 3 + 1] = c[4]; }
+      }
     }
     if (col) geo.setAttribute("color", new T.BufferAttribute(col, 3));
+    if (col2) geo.setAttribute("color2", new T.BufferAttribute(col2, 3));
     geo.computeVertexNormals();
     return geo;
   }
@@ -12398,29 +12543,87 @@ const AlienModel = (function () {
     return tex;
   }
 
+  /* ---------- PELLE COTTA IN UNREAL: atlante ----------
+     Corpo, labbra, gola, cavità e palpebra degli occhi hanno le UV in UN
+     atlante (regioni qui sotto; v verso il basso = righe dell'immagine,
+     texture con flipY = false). Colore, normal map (spazio tangente, tangenti
+     di three) e AO/ruvidità arrivano da assets/da-unreal/modelli/alieno_pelle.glb
+     (AlienSkin, 05j3): cotte in Unreal dalla scultura ad alta risoluzione
+     build(R, { hi: true }) — procedura in BasketVerse_Lab/Script/alieni/.
+     Se il file manca resta la pelle disegnata nel codice. */
+  const ATL_PAD = 6 / 2048;
+  const ATLAS = {
+    body:   [0, 0, 1, 0.5],
+    lips:   [0, 0.5, 1, 0.625],
+    throat: [0, 0.625, 0.5, 0.875],
+    mound:  [0.5, 0.625, 0.75, 0.875],
+    lid:    [0.75, 0.625, 1, 0.875]
+  };
+  // porta le UV (0..1) di una geometria nella sua regione dell'atlante; fn(u, v) → [u, v] le rimappa prima
+  function toAtlas(geo, reg, fn) {
+    const uv = geo.attributes.uv, [u0, v0, u1, v1] = reg;
+    const a0 = u0 + ATL_PAD, b0 = v0 + ATL_PAD, du = u1 - u0 - 2 * ATL_PAD, dv = v1 - v0 - 2 * ATL_PAD;
+    for (let i = 0; i < uv.count; i++) {
+      let u = uv.getX(i), v = uv.getY(i);
+      if (fn) [u, v] = fn(u, v);
+      uv.setXY(i, a0 + u * du, b0 + v * dv);
+    }
+  }
+  // cavità dell'occhio: calotta (oltre l'emisfero, così l'orlo affonda nel corpo)
+  // rivolta a +z e schiacciata; UV POLARI (centro = cima), nessuna sovrapposizione
+  const MOUND_TH = 0.62 * Math.PI;
+  function moundGeo(r, ws, hs) {
+    const geo = new T.SphereGeometry(r, ws, hs, 0, Math.PI * 2, 0, MOUND_TH);
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) {
+      const f = 1 - uv.getY(i), ph = uv.getX(i) * Math.PI * 2;
+      uv.setXY(i, 0.5 + 0.5 * f * Math.cos(ph), 0.5 + 0.5 * f * Math.sin(ph));
+    }
+    geo.rotateX(Math.PI / 2);
+    geo.scale(1, 1, 0.42);
+    return geo;
+  }
+
   let _a2Skin = null, _a2EyeTex = null;
+  /* build(R, opts)
+       opts.clip  piano di taglio su tutti i materiali
+       opts.hi    SCULTURA ad alta risoluzione per la cottura in Unreal (solo
+                  tools/esporta-alieno-unreal.cjs): rughe/vene/pieghe vere,
+                  colore e ruvidità nei colori per vertice; niente morph, bava, materiali veri */
   function build(R, opts) {
     R = R || 1.0;
     opts = opts || {};
+    const HI = !!opts.hi;
     const g = new T.Group();
     if (!_a2Skin) _a2Skin = makeAlien2Skin();
     if (!_a2EyeTex) _a2EyeTex = makeAlien2EyeTexture();
+    const SK = HI ? null : AlienSkin.get();          // pelle cotta in Unreal (o null)
 
     const eyeDirs = A2_EYES.map(([x, y]) => new T.Vector3(x, y, Math.sqrt(1 - x * x - y * y)));
+    const tangents = (geo) => { if (SK && !HI) geo.computeTangents(); };
 
-    /* ---------- corpo: sfera deformata con il BUCO della bocca ---------- */
-    const bodyGeo = new T.SphereGeometry(R, 128, 96);
+    /* ---------- corpo: sfera deformata con il BUCO della bocca ----------
+       cucitura delle UV dietro (phiStart −90°), polo nord in cima all'atlante */
+    const bodyGeo = HI ? new T.SphereGeometry(R, 1400, 880, -Math.PI / 2) : new T.SphereGeometry(R, 96, 64, -Math.PI / 2);
     const pa = bodyGeo.attributes.position, cnt = pa.count;
     const col = new Float32Array(cnt * 3), inside = new Uint8Array(cnt);
+    const col2 = HI ? new Float32Array(cnt * 3) : null;
     const d = new T.Vector3();
     for (let i = 0; i < cnt; i++) {
       d.fromBufferAttribute(pa, i).normalize();
+      if (d.z > 0 && a2Ellipse(d) < 1) inside[i] = 1;
+      if (HI) {
+        const sc = a2Sculpt(d, eyeDirs), n = a2Disp(d) + sc.h;
+        pa.setXYZ(i, d.x * R * n, d.y * R * n, d.z * R * n);
+        col[i * 3] = sc.c[0]; col[i * 3 + 1] = sc.c[1]; col[i * 3 + 2] = sc.c[2];
+        col2[i * 3] = sc.rough; col2[i * 3 + 1] = sc.hgt;
+        continue;
+      }
       const n = a2Disp(d);
       pa.setXYZ(i, d.x * R * n, d.y * R * n, d.z * R * n);
       let r = 1, gC = 1, b = 1;
       if (d.z > 0) {
         const e = a2Ellipse(d);
-        if (e < 1) inside[i] = 1;
         const m = Math.exp(-Math.max(0, e - 1) / 0.12);          // carne violacea attorno alla bocca
         r -= 0.14 * m; gC -= 0.48 * m; b -= 0.30 * m;
         for (const ed of eyeDirs) {                                // e attorno agli occhi
@@ -12439,13 +12642,26 @@ const AlienModel = (function () {
     }
     bodyGeo.setIndex(keep);
     bodyGeo.setAttribute("color", new T.BufferAttribute(col, 3));
+    if (col2) bodyGeo.setAttribute("color2", new T.BufferAttribute(col2, 3));
     bodyGeo.computeVertexNormals();
+    toAtlas(bodyGeo, ATLAS.body, (u, v) => [u, 1 - v]);
+    tangents(bodyGeo);
 
+    // materiali: con la pelle cotta UN materiale per corpo, labbra, cavità e
+    // palpebre (+ la gola, che si vede da dentro); il film bagnato (clearcoat)
+    // segue le stesse rughe
     const wet = { roughness: 0.48, metalness: 0.0, clearcoat: 1.0, clearcoatRoughness: 0.12, envMapIntensity: 1.0 };
-    const skinMat = new T.MeshPhysicalMaterial(Object.assign({
+    const bakedMat = (extra) => new T.MeshPhysicalMaterial(Object.assign({
+      map: SK.map, normalMap: SK.normal, aoMap: SK.orm, roughnessMap: SK.orm, roughness: 1.0, metalness: 0.0,
+      clearcoat: 1.0, clearcoatRoughness: 0.1, clearcoatNormalMap: SK.normal,
+      clearcoatNormalScale: new T.Vector2(0.55, 0.55), envMapIntensity: 1.0
+    }, extra || {}));
+    const hiMat = HI ? new T.MeshBasicMaterial({ vertexColors: true }) : null;
+    const skinMat = HI ? hiMat : SK ? bakedMat() : new T.MeshPhysicalMaterial(Object.assign({
       map: _a2Skin.map, bumpMap: _a2Skin.bump, bumpScale: 0.9, vertexColors: true, color: 0xffffff
     }, wet));
     const body = new T.Mesh(bodyGeo, skinMat);
+    body.name = "alBody";
     body.castShadow = true; body.receiveShadow = true;
     g.add(body);
 
@@ -12464,54 +12680,87 @@ const AlienModel = (function () {
       return out.add(C0).addScaledVector(fwd, -depth * s);
     };
 
-    // gola: anelli costolati rosso-carne che sfumano nel nero
-    const K = 30, M = 56;
-    const tPos = new Float32Array((K + 1) * M * 3), tCol = new Float32Array((K + 1) * M * 3);
-    const tp = new T.Vector3();
+    // gola: anelli costolati rosso-carne che sfumano nel nero (colonna di
+    // cucitura doppia: le UV dell'atlante non si avvolgono)
+    const K = HI ? 240 : 30, M = HI ? 336 : 56, MC = M + 1;
+    const tPos = new Float32Array((K + 1) * MC * 3), tCol = new Float32Array((K + 1) * MC * 3);
+    const tUv = new Float32Array((K + 1) * MC * 2), tCol2 = HI ? new Float32Array((K + 1) * MC * 3) : null;
+    const tp = new T.Vector3(), tn = new T.Vector3();
     for (let k = 0; k <= K; k++) {
       const s = k / K;
       const ridge = 0.5 - 0.5 * Math.cos(s * Math.PI * 2 * 7);    // 1 = costola sporgente
       const fade = Math.pow(1 - s, 1.6);
-      for (let j = 0; j < M; j++) {
+      for (let j = 0; j < MC; j++) {
         throatPoint(s, j / M * Math.PI * 2, tp);
-        const o = (k * M + j) * 3;
-        tPos[o] = tp.x; tPos[o + 1] = tp.y; tPos[o + 2] = tp.z;
-        const lum = fade * (0.7 + 0.5 * ridge);
-        tCol[o] = 0.55 * lum; tCol[o + 1] = 0.13 * lum; tCol[o + 2] = 0.17 * lum;
+        const o = k * MC + j;
+        let lum = fade * (0.7 + 0.5 * ridge);
+        if (HI) {
+          // pieghe longitudinali + grana, verso l'asse della gola
+          tn.subVectors(C0, tp).addScaledVector(fwd, -tn.dot(fwd));
+          const fold = _fbm(j / M * 40, s * 18, 3.3), grain = _fbm(j / M * 140, s * 60, 7.1);
+          tp.addScaledVector(tn.normalize(), R * (0.012 * band(fold, 0.06) - 0.003 * (grain - 0.47)) * (1 - s));
+          lum *= 0.85 + 0.3 * (grain - 0.47) - 0.35 * band(fold, 0.06);
+          tCol2[o * 3] = 0.22; tCol2[o * 3 + 1] = 0.5 - 0.4 * band(fold, 0.06);
+        }
+        tPos[o * 3] = tp.x; tPos[o * 3 + 1] = tp.y; tPos[o * 3 + 2] = tp.z;
+        const cr = 0.55 * lum, cg = 0.13 * lum, cb = 0.17 * lum;
+        if (HI) { tCol[o * 3] = sRGB(cr); tCol[o * 3 + 1] = sRGB(cg); tCol[o * 3 + 2] = sRGB(cb); }
+        else { tCol[o * 3] = cr; tCol[o * 3 + 1] = cg; tCol[o * 3 + 2] = cb; }
+        tUv[o * 2] = j / M; tUv[o * 2 + 1] = s;
       }
     }
     const tIdx = [];
     for (let k = 0; k < K; k++) for (let j = 0; j < M; j++) {
-      const a = k * M + j, b = k * M + (j + 1) % M, c = (k + 1) * M + j, e = (k + 1) * M + (j + 1) % M;
+      const a = k * MC + j, b = a + 1, c = a + MC, e = c + 1;
       tIdx.push(a, c, b, b, c, e);
     }
     const throatGeo = new T.BufferGeometry();
     throatGeo.setAttribute("position", new T.BufferAttribute(tPos, 3));
     throatGeo.setAttribute("color", new T.BufferAttribute(tCol, 3));
+    if (tCol2) throatGeo.setAttribute("color2", new T.BufferAttribute(tCol2, 3));
+    throatGeo.setAttribute("uv", new T.BufferAttribute(tUv, 2));
     throatGeo.setIndex(tIdx);
     throatGeo.computeVertexNormals();
-    const throat = new T.Mesh(throatGeo, new T.MeshPhysicalMaterial({
+    toAtlas(throatGeo, ATLAS.throat);
+    tangents(throatGeo);
+    const throat = new T.Mesh(throatGeo, HI ? hiMat : SK ? bakedMat({ side: T.DoubleSide }) : new T.MeshPhysicalMaterial({
       vertexColors: true, roughness: 0.3, clearcoat: 1.0, clearcoatRoughness: 0.1, side: T.DoubleSide
     }));
+    throat.name = "alThroat";
     g.add(throat);
     // fondo nero pieno
     const gullet = new T.Mesh(new T.CircleGeometry(1, 32), new T.MeshBasicMaterial({ color: 0x000000 }));
+    gullet.name = "alGullet";
     gullet.position.copy(C0).addScaledVector(fwd, -depth * 0.97);
     gullet.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), fwd);
     gullet.scale.set(A2.max * R * 0.26, A2.may * R * 0.26, 1);
     g.add(gullet);
 
-    // labbra carnose (inferiore più gonfio), bagnate
+    // labbra carnose (inferiore più gonfio), bagnate; nella scultura: rughe
+    // trasversali fitte come quelle di un labbro vero
     const lipPts = [];
     for (let i = 0; i < 48; i++) lipPts.push(rim(i / 48 * Math.PI * 2, 1.0, new T.Vector3()));
-    const lipGeo = shapedTube(lipPts, true, 180, 14, (s, a) => {
+    const lipR = (s, a) => {
       const th = s * Math.PI * 2, lower = Math.max(0, -Math.sin(th));
       return R * (0.075 + 0.045 * lower + 0.012 * Math.sin(th * 9 + 1.3) + 0.008 * Math.sin(a * 3 + th * 5));
-    });
-    const lipMat = new T.MeshPhysicalMaterial(Object.assign({
+    };
+    const lipWr = (s, a) => {
+      const ph = s * 110 + 1.6 * _fbm(s * 14, Math.cos(a) * 0.8, Math.sin(a) * 0.8);
+      const fr = ph - Math.floor(ph);
+      return { gr: Math.exp(-(((fr - 0.5) / 0.09) ** 2)), n: _fbm(s * 300, Math.cos(a) * 3, Math.sin(a) * 3) };
+    };
+    const lipGeo = HI
+      ? shapedTube(lipPts, true, 1800, 112, (s, a) => { const w = lipWr(s, a); return lipR(s, a) - R * (0.006 * w.gr - 0.002 * (w.n - 0.47)); },
+                   (s, a) => { const w = lipWr(s, a), c = mix3([0.63, 0.36, 0.42], [0.33, 0.15, 0.22], w.gr * 0.8);
+                               return [c[0], c[1], c[2], 0.3 - 0.12 * w.gr, 0.5 - 0.4 * w.gr]; })
+      : shapedTube(lipPts, true, 160, 12, lipR);
+    toAtlas(lipGeo, ATLAS.lips);
+    tangents(lipGeo);
+    const lipMat = HI ? hiMat : SK ? skinMat : new T.MeshPhysicalMaterial(Object.assign({
       map: _a2Skin.map, bumpMap: _a2Skin.bump, bumpScale: 0.6, color: 0xa05868
     }, wet, { roughness: 0.35, clearcoatRoughness: 0.06 }));
     const lips = new T.Mesh(lipGeo, lipMat);
+    lips.name = "alLips";
     lips.castShadow = true;
     g.add(lips);
 
@@ -12550,76 +12799,47 @@ const AlienModel = (function () {
       addFang(throatPoint(0.16, th, new T.Vector3()), L, R * 0.012 + L * 0.12, 0.6);
     }
     const fangs = new T.Mesh(mergeGeos(fangGeos), fangMat);
+    fangs.name = "alFangs";
     fangs.castShadow = true;
     g.add(fangs);
 
-    /* ---------- bava ---------- */
-    const slimeMat = new T.MeshPhysicalMaterial({
-      color: 0xdfe8d6, roughness: 0.04, metalness: 0.0, clearcoat: 1.0, clearcoatRoughness: 0.02,
-      transparent: true, opacity: 0.5, envMapIntensity: 1.6, depthWrite: false
-    });
-    // fili di saliva tesi tra zanne superiori e inferiori, dentro la bocca
-    // (con la bocca che si spalanca si allungano insieme alla mascella)
-    const saliva = [];
-    for (const [thU, thL] of [[1.15, 4.95], [1.72, 4.5], [2.1, 4.1], [1.35, 5.3]]) {
-      const a = rim(thU, 0.82, new T.Vector3()).addScaledVector(fwd, -R * 0.06);
-      const b = rim(thL, 0.82, new T.Vector3()).addScaledVector(fwd, -R * 0.06);
-      const m1 = a.clone().lerp(b, 0.35).addScaledVector(fwd, -R * 0.1); m1.y -= R * 0.04;
-      const m2 = a.clone().lerp(b, 0.7).addScaledVector(fwd, -R * 0.08); m2.y -= R * 0.03;
-      const sm = new T.Mesh(shapedTube([a, m1, m2, b], false, 24, 6,
-        (s) => R * (0.004 + 0.008 * Math.pow(Math.abs(s - 0.5) * 2, 2))), slimeMat);
-      g.add(sm);
-      saliva.push(sm);
+    /* ---------- bava (fili simulati: 05j2-alien-slime.js) ----------
+       Fili tesi fra zanne di sopra e di sotto dentro la bocca + colate che
+       pendono dal labbro inferiore (e qualcuna dal fondo della sfera). */
+    const strings = [];
+    for (const [c, sl, dep] of [[-0.62, 0.06, 0.82], [-0.36, -0.05, 0.86], [-0.1, 0.04, 0.8],
+                                [0.14, -0.04, 0.84], [0.4, 0.07, 0.82], [0.64, -0.05, 0.86]]) {
+      const thU = Math.acos(c), thL = Math.PI * 2 - Math.acos(Math.max(-0.95, Math.min(0.95, c + sl)));
+      strings.push({
+        up: rim(thU, dep, new T.Vector3()).addScaledVector(fwd, -R * 0.06),
+        lo: rim(thL, dep, new T.Vector3()).addScaledVector(fwd, -R * 0.06)
+      });
     }
-    // colate che pendono dal labbro inferiore (+ un paio dal fondo della sfera)
-    const drips = [];
-    const attach = [];
+    const dripSpec = [];
     const NDR = 12;
     for (let i = 0; i < NDR; i++) {
       const th = Math.PI * (1.12 + 0.76 * (i + 0.5 * _h3(i, 4, 4)) / NDR);
       const top = rim(th, 1.0, new T.Vector3()).addScaledVector(fwd, R * 0.03);
       top.y -= R * (0.07 + 0.04 * Math.max(0, -Math.sin(th)));
-      attach.push(top);
+      dripSpec.push(top);
     }
     for (const [x, y] of [[-0.72, -0.62], [0.74, -0.58], [-0.45, -0.86], [0.5, -0.84]]) {
       const dd = new T.Vector3(x, y, Math.sqrt(Math.max(0.02, 1 - x * x - y * y))).normalize();
-      attach.push(dd.multiplyScalar(R * a2Disp(dd) * 0.995));
+      dripSpec.push(dd.multiplyScalar(R * a2Disp(dd) * 0.995));
     }
-    attach.forEach((top, i) => {
-      const h = _h3(i, 9, 1);
-      const L = R * (0.22 + 0.75 * h * h);
-      const sw = R * 0.03 * (_h3(i, 2, 8) - 0.5);
-      const pts = [
-        new T.Vector3(0, 0, 0), new T.Vector3(sw, -L * 0.35, R * 0.01),
-        new T.Vector3(sw * 1.6, -L * 0.7, R * 0.015), new T.Vector3(sw * 1.8, -L, R * 0.02)
-      ];
-      const dg = new T.Group();
-      dg.position.copy(top);
-      dg.add(new T.Mesh(shapedTube(pts, false, 20, 8,
-        (s) => R * (0.022 * (1 - s) * (1 - s) + 0.0055 + 0.002 * Math.sin(s * 9 + i))), slimeMat));
-      const dr = R * (0.026 + 0.016 * _h3(i, 3, 3));
-      const drop = new T.Mesh(new T.SphereGeometry(dr, 14, 10), slimeMat);
-      drop.scale.set(1, 1.3, 1);
-      drop.position.copy(pts[3]); drop.position.y -= dr * 0.9;
-      dg.add(drop);
-      g.add(dg);
-      drips.push({ g: dg, phase: i * 1.7, end: drop.position.clone(), base: top.clone() });
-    });
-    // gocce che si staccano e cadono (pool fisso, riciclate)
-    const falling = [];
-    for (let i = 0; i < 3; i++) {
-      const m = new T.Mesh(new T.SphereGeometry(R * 0.022, 10, 8), slimeMat);
-      m.scale.set(1, 1.5, 1);
-      m.visible = false;
-      g.add(m);
-      falling.push({ m, vy: 0, wait: 0.5 + i * 0.9 });
-    }
+    const slimeSpec = {
+      strings, mouthOffset,
+      drips: dripSpec.map((base, i) => {
+        const h = _h3(i, 9, 1);
+        return { base, len: R * (0.22 + 0.75 * h * h), r0: R * (0.018 + 0.01 * _h3(i, 5, 5)) };
+      })
+    };
 
     /* ---------- occhi: cavità carnosa + palpebra + bulbo lucido ---------- */
-    const socketMat = new T.MeshPhysicalMaterial(Object.assign({
+    const socketMat = HI ? hiMat : SK ? skinMat : new T.MeshPhysicalMaterial(Object.assign({
       map: _a2Skin.map, bumpMap: _a2Skin.bump, bumpScale: 0.9, color: 0xcfb6ba
     }, wet));
-    const lidMat = new T.MeshPhysicalMaterial(Object.assign({
+    const lidMat = HI ? hiMat : SK ? skinMat : new T.MeshPhysicalMaterial(Object.assign({
       map: _a2Skin.map, bumpMap: _a2Skin.bump, bumpScale: 0.5, color: 0xa87078
     }, wet, { roughness: 0.35, clearcoatRoughness: 0.06 }));
     const eyeMat = new T.MeshPhysicalMaterial({
@@ -12633,9 +12853,34 @@ const AlienModel = (function () {
       const eye = new T.Group();
       eye.position.copy(dir).multiplyScalar(R * a2Disp(dir) * 0.985);
       eye.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), dir);
-      // cavità: cupola di carne schiacciata
-      const mound = new T.Mesh(new T.SphereGeometry(er * 1.75, 32, 20), socketMat);
-      mound.scale.set(1, 1, 0.42);
+      // cavità: cupola di carne schiacciata (scultura: pieghe concentriche
+      // attorno all'occhio, carne più rossa verso il bulbo)
+      const mg = HI ? moundGeo(er * 1.75, 360, 160) : moundGeo(er * 1.75, 28, 9);
+      if (HI) {
+        const mp = mg.attributes.position, muv = mg.attributes.uv, mc = new Float32Array(mp.count * 3), mc2 = new Float32Array(mp.count * 3);
+        const v = new T.Vector3(), nrm = new T.Vector3();
+        for (let k = 0; k < mp.count; k++) {
+          const f = Math.hypot(muv.getX(k) - 0.5, muv.getY(k) - 0.5) * 2, ph = Math.atan2(muv.getY(k) - 0.5, muv.getX(k) - 0.5);
+          v.fromBufferAttribute(mp, k);
+          nrm.set(v.x, v.y, v.z / (0.42 * 0.42)).normalize();       // normale dell'ellissoide
+          const wob = _fbm(Math.cos(ph) * 2 + i, Math.sin(ph) * 2, f * 3);
+          const ring = Math.pow(0.5 + 0.5 * Math.cos((f * 7 + 1.2 * wob) * Math.PI * 2), 4) * Math.min(1, Math.max(0, (f - 0.3) / 0.15));
+          const gr = _fbm(Math.cos(ph) * f * 18 + i * 3, Math.sin(ph) * f * 18, f * 9);
+          v.addScaledVector(nrm, er * (-0.05 * ring + 0.025 * (gr - 0.47)));
+          mp.setXYZ(k, v.x, v.y, v.z);
+          let c = mix3([0.56, 0.47, 0.49], [0.30, 0.20, 0.24], ring * 0.7);
+          c = mix3(c, [0.52, 0.26, 0.29], Math.max(0, 1 - f / 0.45));
+          mc[k * 3] = c[0]; mc[k * 3 + 1] = c[1]; mc[k * 3 + 2] = c[2];
+          mc2[k * 3] = 0.34 - 0.12 * ring; mc2[k * 3 + 1] = 0.5 - 0.4 * ring;
+        }
+        mg.setAttribute("color", new T.BufferAttribute(mc, 3));
+        mg.setAttribute("color2", new T.BufferAttribute(mc2, 3));
+        mg.computeVertexNormals();
+      }
+      toAtlas(mg, ATLAS.mound);
+      tangents(mg);
+      const mound = new T.Mesh(mg, socketMat);
+      mound.name = "alMound" + i;
       mound.castShadow = true;
       eye.add(mound);
       // palpebra: anello spesso e bitorzoluto attorno al bulbo
@@ -12644,29 +12889,44 @@ const AlienModel = (function () {
         const a = k / 16 * Math.PI * 2;
         lidPts.push(new T.Vector3(Math.cos(a) * er * 1.02, Math.sin(a) * er * 1.02, er * 0.38));
       }
-      eye.add(new T.Mesh(shapedTube(lidPts, true, 64, 12,
-        (s, a) => er * (0.32 + 0.05 * Math.sin(s * Math.PI * 2 * 5 + i) + 0.03 * Math.sin(a * 2))), lidMat));
+      const lidRad = (s, a) => er * (0.32 + 0.05 * Math.sin(s * Math.PI * 2 * 5 + i) + 0.03 * Math.sin(a * 2));
+      const lidN = (s, a) => _fbm(s * 60 + i, Math.cos(a) * 4, Math.sin(a) * 4);
+      const lg = HI
+        ? shapedTube(lidPts, true, 384, 72, (s, a) => lidRad(s, a) + er * 0.03 * (lidN(s, a) - 0.47),
+                     (s, a) => { const n = lidN(s, a), cr = band(n, 0.04), c = mix3([0.58, 0.37, 0.41], [0.30, 0.16, 0.21], cr * 0.8);
+                                 return [c[0], c[1], c[2], 0.26 - 0.08 * cr, 0.5 + (n - 0.47) * 3]; })
+        : shapedTube(lidPts, true, 48, 8, lidRad);
+      toAtlas(lg, ATLAS.lid);
+      tangents(lg);
+      const lid = new T.Mesh(lg, lidMat);
+      lid.name = "alLid" + i;
+      eye.add(lid);
       // bulbo: iride proiettata di fronte (UV planari su +z)
-      const ballGeo = new T.SphereGeometry(er, 32, 24);
+      const ballGeo = new T.SphereGeometry(er, 24, 16);
       const bp = ballGeo.attributes.position, uv = ballGeo.attributes.uv;
       for (let k = 0; k < bp.count; k++) uv.setXY(k, 0.5 + bp.getX(k) / (2 * er), 0.5 + bp.getY(k) / (2 * er));
       const ball = new T.Mesh(ballGeo, eyeMat);
+      ball.name = "alBall" + i;
       ball.position.z = er * 0.28;
       eye.add(ball);
+      eye.name = "alEye" + i;
       g.add(eye);
       eyes.push({ ball, grp: eye, q0: eye.quaternion.clone(), side: Math.sign(dir.x),
                   jx: 0, jy: 0, next: 0.3 + i * 0.37 });
     });
 
+    if (HI) { g.userData = { R, hi: true }; return g; }
+
     // bocca animata: i due morph target (open, grin) su tutto ciò che ne fa parte
-    const mouth = [body, throat, gullet, lips, fangs, ...saliva];
+    const mouth = [body, throat, gullet, lips, fangs];
     for (const m of mouth) addMouthMorphs(m, R);
 
-    g.userData = { drips, falling, eyes, R, mouth, mouthO: 0, mouthG: 0, squint: 0 };
+    g.userData = { eyes, R, mouth, mouthO: 0, mouthG: 0, squint: 0, slimeSpec, clip: opts.clip || null };
     // piano di taglio opzionale (spazio: l'alieno esce davvero dal vortice)
     if (opts.clip) {
       g.traverse((n) => { if (n.material) n.material.clippingPlanes = [opts.clip]; });
     }
+    AlienSlime.attach(g, R, slimeSpec, opts.clip || null);
     return g;
   }
 
@@ -12689,26 +12949,25 @@ const AlienModel = (function () {
       R: ud.R,
       eyes: ud.eyes.map((e, i) => ({ ball: map.get(e.ball), grp: map.get(e.grp), q0: e.q0, side: e.side,
                                      jx: 0, jy: 0, next: 0.3 + i * 0.37 })),
-      drips: ud.drips.map((d) => ({ g: map.get(d.g), phase: d.phase, end: d.end, base: d.base })),
-      falling: ud.falling.map((f, i) => ({ m: map.get(f.m), vy: 0, wait: 0.5 + i * 0.9 })),
-      mouth: ud.mouth.map((m) => map.get(m)), mouthO: 0, mouthG: 0, squint: 0
+      mouth: ud.mouth.map((m) => map.get(m)), mouthO: 0, mouthG: 0, squint: 0,
+      slimeSpec: ud.slimeSpec, clip: ud.clip
     };
+    // la bava è simulata: ogni copia ha la sua (geometria e stato propri)
+    AlienSlime.detach(c);
+    AlienSlime.attach(c, ud.R, ud.slimeSpec, ud.clip);
     // la copia parte dalla posa a riposo anche se il sorgente era animato
     for (const m of c.userData.mouth) { m.morphTargetInfluences[0] = 0; m.morphTargetInfluences[1] = 0; }
-    for (const d of c.userData.drips) d.g.position.copy(d.base);
     for (const e of c.userData.eyes) { e.grp.quaternion.copy(e.q0); e.grp.scale.set(1, 1, 1); }
     return c;
   }
 
   // bocca: open = mascella spalancata, grin = ghigno (0..1, si sommano).
-  // Le colate di bava attaccate al labbro seguono la stessa deformazione.
-  const _mo = new T.Vector3();
+  // Gli attacchi della bava seguono la stessa deformazione (05j2, a ogni update).
   function setMouth(a, open, grin) {
     const u = a.userData;
     if (!u.mouth || (u.mouthO === open && u.mouthG === grin)) return;
     u.mouthO = open; u.mouthG = grin;
     for (const m of u.mouth) { m.morphTargetInfluences[0] = open; m.morphTargetInfluences[1] = grin; }
-    for (const d of u.drips) d.g.position.copy(d.base).add(mouthOffset(d.base, u.R, open, grin, _mo));
   }
 
   // occhi a fessura: il bulbo si schiaccia nella palpebra e ogni occhio si
@@ -12724,10 +12983,8 @@ const AlienModel = (function () {
     }
   }
 
-  // anima l'alieno: respiro, occhi che fissano il giocatore a scatti,
-  // bava che si allunga e gocce che cadono fino al pavimento (garage) oppure
-  // si staccano e vanno alla deriva senza peso (env.zeroG, spazio)
-  const _look = new T.Vector3(), _wp = new T.Vector3(), _down = new T.Vector3();
+  // anima l'alieno: respiro, occhi che fissano il giocatore a scatti, bava
+  const _look = new T.Vector3();
   function update(a, dt, t, env) {
     const u = a.userData, R = u.R;
     env = env || {};
@@ -12746,58 +13003,9 @@ const AlienModel = (function () {
       e.ball.lookAt(_look);
     }
 
-    for (const d of u.drips) {
-      const k = Math.sin(t * 1.1 + d.phase);
-      d.g.scale.set(1 - 0.05 * k, 1 + 0.14 * k, 1 - 0.05 * k);
-    }
-
-    if (env.zeroG) {
-      // senza gravità la goccia si stacca con una piccola spinta e poi va dritta
-      // per inerzia (posizione tenuta nel MONDO, riportata in locale ogni frame)
-      for (const f of u.falling) {
-        if (!f.m.visible) {
-          f.wait -= dt;
-          if (f.wait <= 0) {
-            const d = u.drips[(Math.random() * u.drips.length) | 0];
-            f.m.position.copy(d.end).multiply(d.g.scale).add(d.g.position);
-            a.updateMatrixWorld(true);
-            f.wp = a.localToWorld(f.m.position.clone());
-            _down.set(0, -1, 0).applyQuaternion(a.quaternion);
-            f.wv = (env.vel ? env.vel.clone() : new T.Vector3())
-              .addScaledVector(_down, 0.12 + Math.random() * 0.1)
-              .add(_wp.set((Math.random() - 0.5) * 0.06, 0, (Math.random() - 0.5) * 0.06));
-            f.life = 2.6 + Math.random() * 1.2;
-            f.m.scale.set(1, 1.5, 1);
-            f.m.visible = true;
-          }
-        } else {
-          f.life -= dt;
-          f.wp.addScaledVector(f.wv, dt);
-          f.m.position.copy(a.worldToLocal(_wp.copy(f.wp)));
-          const s = Math.max(0.001, Math.min(1, f.life / 0.6));   // si ritira e sparisce
-          f.m.scale.set(s, 1.5 * s, s);
-          if (f.life <= 0) { f.m.visible = false; f.wait = 0.8 + Math.random() * 2.6; }
-        }
-      }
-      return;
-    }
-
-    const floorY = -a.position.y / a.scale.y + R * 0.02;
-    for (const f of u.falling) {
-      if (!f.m.visible) {
-        f.wait -= dt;
-        if (f.wait <= 0) {                   // si stacca dal fondo di una colata a caso
-          const d = u.drips[(Math.random() * u.drips.length) | 0];
-          f.m.position.copy(d.end).multiply(d.g.scale).add(d.g.position);
-          f.vy = 0;
-          f.m.visible = true;
-        }
-      } else {
-        f.vy -= 9.81 * dt;
-        f.m.position.y += f.vy * dt;
-        if (f.m.position.y < floorY) { f.m.visible = false; f.wait = 0.6 + Math.random() * 2.2; }
-      }
-    }
+    // bava: fili che pendono, colano, si strappano (05j2). Garage: le gocce
+    // cadono fino al pavimento (y 0 del mondo); spazio (zeroG): vanno alla deriva.
+    AlienSlime.update(a, dt, env);
   }
 
   // lampo del colpo (0..1): è quello STANDARD del danno da palla (05a)
@@ -12989,6 +13197,519 @@ const AlienModel = (function () {
 
   return { build, clone, update, setFlash, buildGibs, setMouth, setSquint, MOUTH_FWD };
 })();
+/* ============================================================
+   BAVA VERA DEGLI ALIENI (05j-alien.js)
+   ------------------------------------------------------------
+   Al posto delle colate rigide: fili di un liquido viscoso simulati.
+   Ogni filo è una catena di particelle (Verlet) nel MONDO, attaccata al
+   labbro (o alla pancia) dell'alieno:
+     - pende col peso e ha inerzia: quando l'alieno scatta o vira i fili
+       restano indietro, oscillano e si richiamano smorzati;
+     - la bava COLA: il filo si allunga piano da solo (e più in fretta se è
+       tirato), in fondo si gonfia una goccia; il collo sopra la goccia si
+       assottiglia finché la goccia si STRAPPA e parte con la velocità che
+       aveva; il filo rimasto si ritira di scatto e ricomincia;
+     - i fili DENTRO LA BOCCA uniscono zanne di sopra e di sotto: quando la
+       bocca si spalanca si tendono, si assottigliano (con le perline tipiche
+       dei fili sottili) e oltre un certo allungamento si spezzano in due
+       metà che si ritraggono con la gocciolina in punta; a bocca richiusa le
+       due metà si riattaccano;
+     - non entrano nel corpo (sfera di collisione).
+   Materiale: liquido trasparente lucido. Trasparenza di Fresnel (sottile
+   al centro, densa sui bordi visti di taglio), riflessi speculari pieni
+   anche dove il filo è trasparente (alfa premoltiplicata a mano).
+   Tutti i fili di un alieno sono UNA geometria (un solo disegno).
+
+   AlienSlime.attach(g, R, spec, clip)  crea la bava dell'alieno g
+       spec.drips   [{ base, len, r0 }]   attacchi in coordinate di g
+       spec.strings [{ up, lo }]          fili tra zanne sopra/sotto
+       spec.mouthOffset(p, R, open, grin, out)  deformazione della bocca
+   AlienSlime.detach(g)                 toglie la bava (per i cloni)
+   AlienSlime.update(g, dt, env)        env.zeroG, env.floorY, env.vel
+   ============================================================ */
+const AlienSlime = (function () {
+  const KD = 8;            // particelle di un filo che cola (la 0 è l'attacco)
+  const KS = 5;            // particelle di mezzo filo della bocca
+  const RAD = 6;           // lati della sezione
+  const BULB = 3;          // anelli della goccia in punta (+ la punta)
+  const POOL = 5;          // gocce staccate per alieno
+
+  /* ---------- materiale ---------- */
+  const mats = new Map();  // piano di taglio (o null) → materiale
+  function material(clip) {
+    const key = clip || null;
+    if (mats.has(key)) return mats.get(key);
+    const m = new T.MeshPhysicalMaterial({
+      color: 0xe6eedb, roughness: 0.05, metalness: 0.0, ior: 1.38, specularIntensity: 1.0,
+      envMapIntensity: 1.7, transparent: true, depthWrite: false
+    });
+    // alfa premoltiplicata a mano: la parte diffusa pesa quanto il liquido è
+    // denso, i riflessi restano pieni (come una goccia vera)
+    m.blending = T.CustomBlending;
+    m.blendEquation = T.AddEquation;
+    m.blendSrc = T.OneFactor;
+    m.blendDst = T.OneMinusSrcAlphaFactor;
+    m.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace("#include <opaque_fragment>", [
+        "{",
+        "  float slNv = abs( dot( normalize( normal ), normalize( vViewPosition ) ) );",
+        "  float slA = mix( 0.16, 0.9, pow( 1.0 - slNv, 2.2 ) );",
+        "  vec3 slSpec = reflectedLight.directSpecular + reflectedLight.indirectSpecular;",
+        "  vec3 slDif = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse;",
+        "  outgoingLight = slDif * slA + slSpec * ( 0.65 + 0.35 * slA ) + totalEmissiveRadiance;",
+        "  diffuseColor.a = slA;",
+        "}",
+        "#include <opaque_fragment>"
+      ].join("\n"));
+    };
+    m.customProgramCacheKey = () => "alienSlime";
+    if (clip) m.clippingPlanes = [clip];
+    mats.set(key, m);
+    return m;
+  }
+  let dropGeo = null;
+
+  // numero pseudo-casuale deterministico (stesso alieno = stessa bava)
+  const hash = (i, k) => { const s = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return s - Math.floor(s); };
+
+  /* ---------- creazione ---------- */
+  function chain(n, base, r0, bulb0) {
+    return {
+      n, base: base.clone(), r0, p: new Float32Array(n * 3), q: new Float32Array(n * 3),
+      r: new Float32Array(n), rb: bulb0, m: 0, ax: 0, ay: 0, az: 0, init: false
+    };
+  }
+
+  function attach(g, R, spec, clip) {
+    const chains = [];
+    spec.drips.forEach((d, i) => {
+      const c = chain(KD, d.base, d.r0, d.r0 * 1.4);
+      c.kind = "drip";
+      c.restMin = d.len * 0.3 / (KD - 1);
+      c.restMax = d.len / (KD - 1);
+      c.rest = c.restMin + (c.restMax - c.restMin) * hash(i, 1);       // ognuno a un punto diverso del ciclo
+      c.ooze = (c.restMax - c.restMin) / (4.5 + 5 * hash(i, 2));       // da corto a strappo in 4.5–9.5 s
+      chains.push(c);
+    });
+    spec.strings.forEach((s, i) => {
+      const nat = s.up.distanceTo(s.lo) * 1.08;                          // un filo di lasco: pende un poco
+      const a = chain(KS, s.up, R * 0.009, 0), b = chain(KS, s.lo, R * 0.009, 0);
+      a.kind = b.kind = "half";
+      a.mate = b; b.mate = a;
+      a.nat = b.nat = nat / 2 / (KS - 1);
+      a.rest = b.rest = a.nat;
+      a.broken = b.broken = false;
+      a.top = true;
+      chains.push(a, b);
+    });
+
+    // topologia fissa: anelli (particelle + goccia) e la punta
+    let nv = 0, ni = 0;
+    for (const c of chains) {
+      const rings = c.n + BULB;
+      c.v0 = nv;
+      nv += rings * RAD + 1;
+      ni += ((rings - 1) * RAD + RAD) * 6;
+    }
+    const geo = new T.BufferGeometry();
+    const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), idx = new Uint32Array(ni);
+    let o = 0;
+    for (const c of chains) {
+      const rings = c.n + BULB;
+      for (let k = 0; k < rings - 1; k++) for (let j = 0; j < RAD; j++) {
+        const a = c.v0 + k * RAD + j, b = c.v0 + k * RAD + (j + 1) % RAD, cc = a + RAD, d = b + RAD;
+        idx[o++] = a; idx[o++] = b; idx[o++] = cc; idx[o++] = b; idx[o++] = d; idx[o++] = cc;   // verso l'esterno
+      }
+      const tip = c.v0 + rings * RAD, last = c.v0 + (rings - 1) * RAD;
+      for (let j = 0; j < RAD; j++) {                                    // punta: ventaglio chiuso
+        idx[o++] = last + j; idx[o++] = last + (j + 1) % RAD; idx[o++] = tip;
+        idx[o++] = tip; idx[o++] = tip; idx[o++] = tip;                  // (triangolo nullo: riempie il conto)
+      }
+    }
+    geo.setAttribute("position", new T.BufferAttribute(pos, 3).setUsage(T.DynamicDrawUsage));
+    geo.setAttribute("normal", new T.BufferAttribute(nor, 3).setUsage(T.DynamicDrawUsage));
+    geo.setIndex(new T.BufferAttribute(idx, 1));
+    geo.boundingSphere = new T.Sphere(new T.Vector3(), R * 4);           // la bava si muove: niente ricalcolo
+    const mesh = new T.Mesh(geo, material(clip));
+    mesh.userData.slimePart = true;
+    mesh.userData.noFlash = true;
+    mesh.renderOrder = 2;
+    g.add(mesh);
+
+    if (!dropGeo) dropGeo = new T.SphereGeometry(1, 12, 9);
+    const drops = [];
+    for (let i = 0; i < POOL; i++) {
+      const m = new T.Mesh(dropGeo, material(clip));
+      m.visible = false;
+      m.userData.slimePart = true;
+      m.userData.noFlash = true;
+      m.renderOrder = 2;
+      g.add(m);
+      drops.push({ m, p: new T.Vector3(), v: new T.Vector3(), r: 0, life: 0, age: 0 });
+    }
+    g.userData.slime = { R, spec, clip, chains, mesh, drops, M: new T.Matrix4(), Mi: new T.Matrix4() };
+  }
+
+  function detach(g) {
+    const rm = [];
+    g.traverse((n) => { if (n.userData && n.userData.slimePart) rm.push(n); });
+    for (const n of rm) {
+      if (n.parent) n.parent.remove(n);
+      if (n.geometry && n.geometry !== dropGeo) n.geometry.dispose();
+    }
+    delete g.userData.slime;
+  }
+
+  /* ---------- simulazione ---------- */
+  const _a = new T.Vector3(), _o = new T.Vector3(), _c = new T.Vector3(), _m3 = new T.Matrix3();
+  const _t = new T.Vector3(), _n = new T.Vector3(), _b = new T.Vector3(), _w = new T.Vector3(), _v = new T.Vector3();
+
+  function anchor(S, c, open, grin, out) {
+    out.copy(c.base);
+    if (open || grin) out.add(S.spec.mouthOffset(c.base, S.R, open, grin, _o));
+    return out.applyMatrix4(S.M);
+  }
+
+  function spawnDrop(S, c, sc) {
+    let d = null;
+    for (const x of S.drops) if (!x.m.visible) { d = x; break; }
+    if (!d) { d = S.drops[0]; for (const x of S.drops) if (x.life < d.life) d = x; }
+    const i = (c.n - 1) * 3;
+    d.p.set(c.p[i], c.p[i + 1], c.p[i + 2]);
+    d.v.set(c.p[i] - c.q[i], c.p[i + 1] - c.q[i + 1], c.p[i + 2] - c.q[i + 2]).divideScalar(S.h || 1 / 60);
+    d.r = c.rb * sc;
+    d.life = 2.6 + Math.random() * 1.2;
+    d.age = 0;
+    d.m.visible = true;
+  }
+
+  function step(S, h, gy, sc, open, grin, R) {
+    const damp = Math.exp(-1.6 * h), g2 = gy * h * h;
+    const Rc = R * sc * 0.97;
+    _c.setFromMatrixPosition(S.M);
+    for (const c of S.chains) {
+      const n = c.n, p = c.p, q = c.q;
+      anchor(S, c, open, grin, _a);
+      if (!c.init) {                                   // prima volta: pende dritto
+        for (let i = 0; i < n; i++) {
+          p[i * 3] = q[i * 3] = _a.x;
+          p[i * 3 + 1] = q[i * 3 + 1] = _a.y - c.rest * sc * i;
+          p[i * 3 + 2] = q[i * 3 + 2] = _a.z;
+        }
+        if (c.kind === "half" && !c.top) {             // metà di sotto: sale verso la compagna
+          for (let i = 0; i < n; i++) { p[i * 3 + 1] = q[i * 3 + 1] = _a.y + c.rest * sc * i; }
+        }
+        c.ax = _a.x; c.ay = _a.y; c.az = _a.z;
+        c.init = true;
+      }
+      // teletrasporto (o salto enorme): il filo viene dietro intero
+      const jx = _a.x - c.ax, jy = _a.y - c.ay, jz = _a.z - c.az;
+      if (jx * jx + jy * jy + jz * jz > (R * sc * 1.5) ** 2) {
+        for (let i = 0; i < n * 3; i += 3) { p[i] += jx; q[i] += jx; p[i + 1] += jy; q[i + 1] += jy; p[i + 2] += jz; q[i + 2] += jz; }
+      }
+      c.ax = _a.x; c.ay = _a.y; c.az = _a.z;
+      // inerzia + peso (Verlet)
+      for (let i = 1; i < n; i++) {
+        const k = i * 3;
+        const vx = (p[k] - q[k]) * damp, vy = (p[k + 1] - q[k + 1]) * damp, vz = (p[k + 2] - q[k + 2]) * damp;
+        q[k] = p[k]; q[k + 1] = p[k + 1]; q[k + 2] = p[k + 2];
+        p[k] += vx; p[k + 1] += vy - g2; p[k + 2] += vz;
+      }
+      p[0] = _a.x; p[1] = _a.y; p[2] = _a.z;
+    }
+    // vincoli: segmenti, giunzione dei fili della bocca, corpo
+    for (let it = 0; it < 4; it++) {
+      for (const c of S.chains) {
+        const n = c.n, p = c.p, L = c.rest * sc;
+        const wEnd = c.kind === "drip" ? 1 / (1 + 3 * c.m) : 1;
+        for (let i = 1; i < n; i++) {
+          const a = (i - 1) * 3, b = i * 3;
+          const dx = p[b] - p[a], dy = p[b + 1] - p[a + 1], dz = p[b + 2] - p[a + 2];
+          const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6;
+          const wa = i === 1 ? 0 : 1, wb = i === n - 1 ? wEnd : 1;
+          const k = (d - L) / d / (wa + wb);
+          p[a] += dx * k * wa; p[a + 1] += dy * k * wa; p[a + 2] += dz * k * wa;
+          p[b] -= dx * k * wb; p[b + 1] -= dy * k * wb; p[b + 2] -= dz * k * wb;
+        }
+        if (c.kind === "half" && c.top && !c.broken) {   // le due metà unite in punta
+          const o = c.mate, e = (n - 1) * 3, f = (o.n - 1) * 3;
+          for (let k = 0; k < 3; k++) { const m = (p[e + k] + o.p[f + k]) / 2; p[e + k] = o.p[f + k] = m; }
+        }
+        if (c.kind === "drip") {
+          for (let i = 1; i < n; i++) {
+            const k = i * 3, dx = p[k] - _c.x, dy = p[k + 1] - _c.y, dz = p[k + 2] - _c.z;
+            const d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 < Rc * Rc) { const s = Rc / Math.sqrt(d2 || 1e-9); p[k] = _c.x + dx * s; p[k + 1] = _c.y + dy * s; p[k + 2] = _c.z + dz * s; }
+          }
+        }
+      }
+    }
+  }
+
+  // lunghezza attuale della catena / lunghezza di riposo
+  function stretchOf(c, sc) {
+    let L = 0;
+    for (let i = 1; i < c.n; i++) {
+      const a = (i - 1) * 3, b = i * 3;
+      L += Math.hypot(c.p[b] - c.p[a], c.p[b + 1] - c.p[a + 1], c.p[b + 2] - c.p[a + 2]);
+    }
+    return L / (c.rest * sc * (c.n - 1));
+  }
+
+  // cola, gonfia la goccia, si strappa; i fili della bocca si tendono e si spezzano
+  function flow(S, dt, sc) {
+    for (const c of S.chains) {
+      const st = stretchOf(c, sc);
+      if (c.kind === "drip") {
+        c.rest += dt * (c.ooze + Math.max(0, st - 1.04) * c.restMax * 0.9);
+        const k = Math.min(1, (c.rest - c.restMin) / (c.restMax - c.restMin));
+        c.m = k;
+        c.rb = c.r0 * (1.15 + 1.25 * k);
+        const thin = 1 / Math.sqrt(Math.max(1, st));                  // tirato = più sottile (stesso volume)
+        for (let i = 0; i < c.n; i++) {
+          const s = i / (c.n - 1);
+          let r = c.r0 * (1 - 0.62 * s) * thin;
+          if (i === c.n - 1) r *= 1 - 0.55 * k;                        // il collo sopra la goccia si strozza
+          else if (i === c.n - 2) r *= 1 - 0.3 * k;
+          c.r[i] = Math.max(c.r0 * 0.08, r);
+        }
+        if (c.rest >= c.restMax) {                                     // STRAPPO: la goccia parte
+          spawnDrop(S, c, sc);
+          c.rest = c.restMin;
+          c.m = 0; c.rb = c.r0 * 1.15;
+        }
+      } else if (c.top) {
+        const o = c.mate, dTot = (stretchOf(c, sc) + stretchOf(o, sc)) / 2;
+        // distanza fra i due attacchi rispetto alla lunghezza naturale
+        _v.set(c.p[0] - o.p[0], c.p[1] - o.p[1], c.p[2] - o.p[2]);
+        const span = _v.length() / (c.nat * sc * 2 * (c.n - 1));
+        if (!c.broken) {
+          // viscoso: tirato si allunga un poco, poi si spezza
+          if (dTot > 1.05) c.rest = o.rest = Math.min(c.nat * 1.7, c.rest + dt * (dTot - 1) * c.nat * 1.2);
+          if (span > 2.5) {
+            c.broken = o.broken = true;
+            c.rb = o.rb = c.r0 * 1.6;
+          }
+        } else {
+          // spezzato: le metà si ritraggono; a bocca chiusa si riattaccano
+          c.rest = o.rest = Math.max(c.nat * 0.75, c.rest - dt * c.nat * 0.8);
+          const e = (c.n - 1) * 3;
+          const gap = Math.hypot(c.p[e] - o.p[e], c.p[e + 1] - o.p[e + 1], c.p[e + 2] - o.p[e + 2]);
+          if (span < 1.15 && gap < S.R * sc * 0.15) {
+            c.broken = o.broken = false;
+            c.rest = o.rest = c.nat;
+          }
+        }
+        for (const h of [c, o]) {
+          const thin = h.broken ? 1 : Math.min(1, 1 / Math.sqrt(Math.max(1, span)));
+          for (let i = 0; i < h.n; i++) {
+            const s = i / (h.n - 1);
+            let r = h.r0 * (1.3 - 0.55 * s) * thin;
+            if (!h.broken && thin < 0.6 && i > 0) r *= (i & 1) ? 1.55 : 0.75;   // perline del filo sottile
+            h.r[i] = Math.max(h.r0 * 0.12, r);
+          }
+          h.rb = h.broken ? h.r0 * 1.6 : h.r[h.n - 1];
+        }
+      }
+    }
+  }
+
+  /* ---------- disegno ---------- */
+  function draw(S) {
+    const pos = S.mesh.geometry.attributes.position, nor = S.mesh.geometry.attributes.normal;
+    const P = pos.array, N = nor.array, Mi = S.Mi;
+    _m3.setFromMatrix4(Mi);
+    const put = (vi, x, y, z, nx, ny, nz) => {
+      _w.set(x, y, z).applyMatrix4(Mi);
+      P[vi * 3] = _w.x; P[vi * 3 + 1] = _w.y; P[vi * 3 + 2] = _w.z;
+      _w.set(nx, ny, nz).applyMatrix3(_m3).normalize();
+      N[vi * 3] = _w.x; N[vi * 3 + 1] = _w.y; N[vi * 3 + 2] = _w.z;
+    };
+    for (const c of S.chains) {
+      const n = c.n, p = c.p;
+      let vi = c.v0;
+      _n.set(0, 0, 0);
+      for (let i = 0; i < n; i++) {
+        const a = Math.max(0, i - 1) * 3, b = Math.min(n - 1, i + 1) * 3;
+        _t.set(p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2]);
+        if (_t.lengthSq() < 1e-12) _t.set(0, -1, 0);
+        _t.normalize();
+        // trasporto parallelo del riferimento della sezione (niente torsioni)
+        if (i === 0) _n.set(Math.abs(_t.x) < 0.9 ? 1 : 0, Math.abs(_t.x) < 0.9 ? 0 : 1, 0);
+        _n.addScaledVector(_t, -_n.dot(_t));
+        if (_n.lengthSq() < 1e-10) _n.set(_t.y, -_t.x, 0);
+        _n.normalize();
+        _b.crossVectors(_t, _n);
+        const r = c.r[i], x = p[i * 3], y = p[i * 3 + 1], z = p[i * 3 + 2];
+        for (let j = 0; j < RAD; j++) {
+          const th = j / RAD * Math.PI * 2, cs = Math.cos(th), sn = Math.sin(th);
+          const nx = _n.x * cs + _b.x * sn, ny = _n.y * cs + _b.y * sn, nz = _n.z * cs + _b.z * sn;
+          put(vi++, x + nx * r, y + ny * r, z + nz * r, nx, ny, nz);
+        }
+      }
+      // goccia in punta: sferoide allungato lungo il filo
+      const rb = Math.max(c.rb, 1e-5), e = (n - 1) * 3;
+      const cx = p[e] + _t.x * rb * 0.75, cy = p[e + 1] + _t.y * rb * 0.75, cz = p[e + 2] + _t.z * rb * 0.75;
+      const PH = [-0.95, 0.0, 0.8];
+      for (let k = 0; k < BULB; k++) {
+        const ph = PH[k], ca = Math.cos(ph), sa = Math.sin(ph), rr = rb * ca, off = rb * sa * 1.2;
+        for (let j = 0; j < RAD; j++) {
+          const th = j / RAD * Math.PI * 2, cs = Math.cos(th), sn = Math.sin(th);
+          const rx = _n.x * cs + _b.x * sn, ry = _n.y * cs + _b.y * sn, rz = _n.z * cs + _b.z * sn;
+          put(vi++, cx + rx * rr + _t.x * off, cy + ry * rr + _t.y * off, cz + rz * rr + _t.z * off,
+              rx * ca + _t.x * sa, ry * ca + _t.y * sa, rz * ca + _t.z * sa);
+        }
+      }
+      put(vi++, cx + _t.x * rb * 1.2, cy + _t.y * rb * 1.2, cz + _t.z * rb * 1.2, _t.x, _t.y, _t.z);
+    }
+    pos.needsUpdate = true;
+    nor.needsUpdate = true;
+  }
+
+  // gocce staccate: deriva senza peso (spazio) o caduta fino al pavimento
+  function drops(S, dt, gy, env) {
+    for (const d of S.drops) {
+      if (!d.m.visible) continue;
+      d.age += dt; d.life -= dt;
+      d.v.y -= gy * dt;
+      d.v.multiplyScalar(Math.exp(-0.15 * dt));
+      d.p.addScaledVector(d.v, dt);
+      if (!env.zeroG && d.p.y < (env.floorY !== undefined ? env.floorY : 0)) d.life = 0;
+      if (d.life <= 0) { d.m.visible = false; continue; }
+      // il liquido appena staccato vibra (si allunga e si schiaccia) e si calma
+      const wob = 0.22 * Math.sin(d.age * 19) * Math.exp(-d.age * 2.2);
+      const f = Math.min(1, d.life / 0.6);
+      _w.copy(d.p).applyMatrix4(S.Mi);
+      d.m.position.copy(_w);
+      const s = d.r * f / S.sc;
+      d.m.scale.set(s * (1 - wob * 0.5), s * (1 + wob), s * (1 - wob * 0.5));
+    }
+  }
+
+  function update(g, dt, env) {
+    const S = g.userData.slime;
+    if (!S) return;
+    for (let o = g; o; o = o.parent) if (!o.visible) return;
+    env = env || {};
+    dt = Math.min(dt, 0.05);
+    g.updateMatrix();
+    if (g.parent) S.M.multiplyMatrices(g.parent.matrixWorld, g.matrix); else S.M.copy(g.matrix);
+    S.Mi.copy(S.M).invert();
+    const sc = S.sc = Math.max(1e-4, _v.setFromMatrixColumn(S.M, 0).length());
+    const gy = env.zeroG ? 1.2 : 9.81;
+    const u = g.userData, open = u.mouthO || 0, grin = u.mouthG || 0;
+    const steps = Math.max(1, Math.ceil(dt / 0.017));
+    const h = S.h = dt / steps;
+    for (let s = 0; s < steps; s++) step(S, h, gy, sc, open, grin, S.R);
+    flow(S, dt, sc);
+    draw(S);
+    drops(S, dt, gy, env);
+  }
+
+  return { attach, detach, update };
+})();
+/* ============================================================
+   PELLE COTTA IN UNREAL (alieno 05j, braccio del vortice 05f, palle Ivo 08k e Dominique 08k2)
+   ------------------------------------------------------------
+   assets/da-unreal/modelli/<nome>_pelle.glb: un glb con le sole IMMAGINI
+   (nessuna mesh) scritto da BasketVerse_Lab/Script/alieni/decodifica.py:
+     "colore"   albedo sRGB dell'atlante
+     "normali"  normal map in spazio tangente (tangenti di three)
+     "orm"      R = occlusione (AO), G = ruvidità, B = 0
+   Le cuoce Unreal (Geometry Script, MeshMapBaker) dalla scultura ad alta
+   risoluzione del modello del gioco sulle UV ad atlante della sua mesh.
+   Il build mette il file al posto del segnaposto __PELLE_<nome>_GLB__ (se
+   manca, il segnaposto resta e il modello usa la pelle disegnata nel codice).
+
+   PelleCotta.get("alieno")  → { map, normal, orm } oppure null
+   PelleCotta.get("braccio") → { avambraccio: {…}, dita: {…} }: immagini con
+                               suffisso "_<set>" (tessere delle squame, ripetute)
+   AlienSkin.get()           → la pelle dell'alieno (scorciatoia)
+   Le texture esistono subito (colore neutro, normale piatta): l'immagine
+   vera arriva appena decodificata (stesso oggetto texture, nessuno shader
+   nuovo). Su LOW si dimezzano (un quarto della memoria video).
+   ============================================================ */
+const PelleCotta = (function () {
+  const SRC = {
+    alieno: "bvasset:alieno_pelle.glb",
+    braccio: "bvasset:braccio_pelle.glb",
+    ivo: "bvasset:ivo_pelle.glb",              // compagno celeste (08k)
+    dominique: "bvasset:dominique_pelle.glb"   // palla nera (08k2)
+  };
+  const cache = new Map();
+  const NEUTRO = { colore: "#8a8c78", normali: "#8080ff", orm: "#ff9900" };
+  const REPEAT = { braccio: true };        // tessere che si ripetono sulla mesh (non un atlante)
+
+  function texture(name, blob, repeat) {
+    const c = makeCanvas(1, 1), g = c.getContext("2d");
+    g.fillStyle = NEUTRO[name] || "#808080"; g.fillRect(0, 0, 1, 1);
+    const tex = new T.Texture(c);
+    tex.colorSpace = name === "colore" ? T.SRGBColorSpace : T.NoColorSpace;
+    tex.flipY = false;
+    tex.wrapS = tex.wrapT = repeat ? T.RepeatWrapping : T.ClampToEdgeWrapping;
+    tex.generateMipmaps = true;
+    tex.minFilter = T.LinearMipmapLinearFilter;
+    tex.magFilter = T.LinearFilter;
+    tex.anisotropy = LOW ? 2 : 4;
+    tex.needsUpdate = true;
+    // dispose prima: se la texture è già stata disegnata col pixel neutro (le palle
+    // Ivo/Dominique sono in scena da subito) la GPU l'ha allocata 1×1 e immutabile
+    // (texStorage2D di three r160): senza rifarla l'immagine vera non ci entra e
+    // resta il colore neutro. dispose = al prossimo disegno si alloca della misura giusta.
+    const done = (img) => { tex.dispose(); tex.image = img; tex.needsUpdate = true; };
+    try {
+      if (typeof createImageBitmap === "function") {
+        const o = { imageOrientation: "none", premultiplyAlpha: "none", colorSpaceConversion: "none" };
+        createImageBitmap(blob, o).then((img) => {
+          if (!LOW || img.width < 1024) return done(img);
+          return createImageBitmap(img, Object.assign({ resizeWidth: img.width >> 1, resizeHeight: img.height >> 1, resizeQuality: "high" }, o))
+            .then((half) => { if (img.close) img.close(); done(half); });
+        }).catch((e) => console.warn("pelle cotta: immagine", name, e));
+      } else if (typeof Image === "function" && typeof URL !== "undefined" && URL.createObjectURL) {
+        const img = new Image();
+        img.onload = () => done(img);
+        img.src = URL.createObjectURL(blob);
+      }
+    } catch (e) { console.warn("pelle cotta: immagine", name, e); }
+    return tex;
+  }
+
+  function get(id) {
+    if (cache.has(id)) return cache.get(id);
+    let out = null;
+    const uri = SRC[id];
+    if (uri && embeddedModel(uri)) {
+      try {
+        const bin = dataUriBytes(uri);
+        const dv = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
+        const jl = dv.getUint32(12, true);
+        const J = JSON.parse(new TextDecoder().decode(bin.subarray(20, 20 + jl)));
+        const bo = 20 + jl + 8;
+        const img = {};
+        for (const im of J.images || []) {
+          const v = J.bufferViews[im.bufferView], o = bo + (v.byteOffset || 0);
+          img[im.name] = new Blob([bin.slice(o, o + v.byteLength)], { type: im.mimeType });
+        }
+        const set = (sfx) => (img["colore" + sfx] && img["normali" + sfx] && img["orm" + sfx]) ? {
+          map: texture("colore", img["colore" + sfx], REPEAT[id]),
+          normal: texture("normali", img["normali" + sfx], REPEAT[id]),
+          orm: texture("orm", img["orm" + sfx], REPEAT[id])
+        } : null;
+        out = set("");
+        for (const n of Object.keys(img)) {
+          const m = /^colore_([a-z0-9]+)$/.exec(n);
+          const st = m ? set("_" + m[1]) : null;
+          if (st) { out = out || {}; out[m[1]] = st; }
+        }
+      } catch (e) { console.warn("pelle cotta " + id + ":", e); out = null; }
+    }
+    cache.set(id, out);
+    return out;
+  }
+
+  return { get };
+})();
+const AlienSkin = { get: () => PelleCotta.get("alieno") };
 /* ============================================================
    MARCHIO BASKETVERSE — grafica pubblicitaria su canvas
    Gli stendardi appesi e il logo dipinto sul parquet NON usano il testo 3D
@@ -23278,14 +23999,23 @@ const Companion = (function () {
       gl_FragColor = vec4(c, 1.0);
     }
   `;
+  /* PELLE COTTA IN UNREAL (05j3, assets/da-unreal/modelli/ivo_pelle.glb): la
+     stessa buccia, cotta da una scultura ad alta risoluzione con puntini e
+     cuciture in rilievo vero (normali + occlusione), sulla stessa mesh e con
+     la stessa grandezza di texture (1024×512, LOW 512×256). Procedura in
+     BasketVerse_Lab/Script/alieni/LEGGIMI.md. Se il file manca: la buccia qui sotto. */
+  const PK = PelleCotta.get("ivo");
   const SKIN_PAL = GpuBake.palette(["#d06a2c", "#b5521f", "#2c241f", "#ec8a4a"]);
   const TW = LOW ? 512 : 1024;
-  const skin = GpuLife.withOwner(null, () => {
+  const skin = PK ? null : GpuLife.withOwner(null, () => {
     const u = { uPal: { value: SKIN_PAL }, uK: { value: LOW ? 22 : 36 } };
     const out = (m, srgb) => GpuBake.bake(FRAG_SKIN, Object.assign({ uMode: { value: m } }, u), TW, TW >> 1, srgb, 0);
     return { map: out(0, true), normal: out(1, false) };
   });
-  const bodyMat = new T.MeshStandardMaterial({
+  const bodyMat = new T.MeshStandardMaterial(PK ? {
+    map: PK.map, normalMap: PK.normal, aoMap: PK.orm, roughnessMap: PK.orm,
+    roughness: 1, metalness: 0, envMapIntensity: 0.7
+  } : {
     map: skin.map, normalMap: skin.normal, normalScale: new T.Vector2(1, 1),
     roughness: 0.62, metalness: 0, envMapIntensity: 0.7
   });
@@ -23361,6 +24091,7 @@ const Companion = (function () {
   celeste.name = "companion-celeste";
   g.add(celeste);
   const body = new T.Mesh(buildBodyGeo(null, LOW ? 80 : 128, LOW ? 60 : 96), bodyMat);
+  if (PK) body.geometry.computeTangents();      // la normale cotta è nello spazio tangente di three
   body.castShadow = true;
   body.receiveShadow = true;
   celeste.add(body);
@@ -23754,7 +24485,7 @@ const Companion = (function () {
   }
 
   return { group: g, update, setAwake, setSquint, setFaceLock, portrait, isAwake: () => awake,
-    buildBodyGeo, addLook, setLook, look: () => lookName,
+    buildBodyGeo, bodyBump: bump, addLook, setLook, look: () => lookName,
     lookNames, borrowLook, returnLooks, showcaseTick,
     // il compagno è in scena al posto del pallone (niente palla di pietra, non nel sonno del prologo)
     isShown: () => g.visible };
@@ -23859,14 +24590,19 @@ const BlackBall = (function () {
       gl_FragColor = vec4(c, 1.0);
     }
   `;
+  // pelle cotta in Unreal (05j3, dominique_pelle.glb): come per Ivo (08k); se manca, la buccia qui sotto
+  const PK = PelleCotta.get("dominique");
   const SKIN_PAL = GpuBake.palette(["#2c2c2e", "#1f1f21", "#050505", "#3e3e41"]);
   const TW = LOW ? 512 : 1024;
-  const skin = GpuLife.withOwner(null, () => {
+  const skin = PK ? null : GpuLife.withOwner(null, () => {
     const u = { uPal: { value: SKIN_PAL }, uK: { value: LOW ? 22 : 36 } };
     const out = (m, srgb) => GpuBake.bake(FRAG_SKIN, Object.assign({ uMode: { value: m } }, u), TW, TW >> 1, srgb, 0);
     return { map: out(0, true), normal: out(1, false) };
   });
-  const mat = new T.MeshStandardMaterial({
+  const mat = new T.MeshStandardMaterial(PK ? {
+    map: PK.map, normalMap: PK.normal, aoMap: PK.orm, roughnessMap: PK.orm,
+    roughness: 1, metalness: 0, envMapIntensity: 0.85
+  } : {
     map: skin.map, normalMap: skin.normal, normalScale: new T.Vector2(1, 1),
     roughness: 0.55, metalness: 0, envMapIntensity: 0.85
   });
@@ -23926,6 +24662,7 @@ const BlackBall = (function () {
   const grp = new T.Group();
   grp.name = "companion-nera";
   const body = new T.Mesh(Companion.buildBodyGeo(faceBump, LOW ? 96 : 160, LOW ? 72 : 120), mat);
+  if (PK) body.geometry.computeTangents();
   body.castShadow = true;
   body.receiveShadow = true;
   grp.add(body);
@@ -24181,7 +24918,7 @@ const BlackBall = (function () {
     }
   }
 
-  return { group: grp, update, setRage, setFury };
+  return { group: grp, update, setRage, setFury, faceBump };
 })();
 /* ============================================================
    ULTIMATE ARCHIVIATA: lo SDOPPIO (era della palla nera, 08k2)
@@ -24530,6 +25267,26 @@ if (devKrakenEl) devKrakenEl.addEventListener("click", (e) => {
       clearInterval(poll);
       setTimeout(fight, 300);           // un frame in più per lasciar costruire la scena
     } else if (!level.transitioning && level.current !== whale) {
+      clearInterval(poll);              // transizione annullata: niente boss fight
+    }
+  }, 200);
+});
+/* DEV 🛸: entra nello SPAZIO e fa partire SUBITO la boss fight degli alieni (la
+   cutscene del 5° canestro: vortice, braccio, sciame). window.startSpaceFinale la
+   registra il livello all'ingresso (18), quindi si aspetta la fine della transizione.
+   Già nello spazio: parte subito (startSpaceFinale ignora se è già in corso). */
+const devSpaceBossEl = document.getElementById("devjump-spaceboss");
+if (devSpaceBossEl) devSpaceBossEl.addEventListener("click", (e) => {
+  e.stopPropagation();
+  if (level.transitioning) return;
+  const fight = () => { if (typeof window.startSpaceFinale === "function") window.startSpaceFinale(); };
+  if (level.current === spaceLevel) { fight(); return; }
+  runTransition(() => switchLevel(spaceLevel), "SPACE");
+  const poll = setInterval(() => {
+    if (level.current === spaceLevel && !level.transitioning) {
+      clearInterval(poll);
+      setTimeout(fight, 300);           // un frame in più per lasciar costruire la scena
+    } else if (!level.transitioning && level.current !== spaceLevel) {
       clearInterval(poll);              // transizione annullata: niente boss fight
     }
   }, 200);
@@ -25171,9 +25928,6 @@ function onDown(e) {
   const p = pointerPos(e);
   const bp = ballScreenPos();
   if (FloorMove.walking()) return;      // mentre cammina non si tira
-  // DOPPIO CLIC SULLA PALLA: abilità della palla pronta → si attiva (10c), niente presa.
-  // DOMINIQUE (palla nera): un tocco solo la arma, la scena parte al tiro (10d)
-  if (onBall && BallUltimate.tapOnBall(p)) { e.preventDefault(); return; }
   if (onBall) {                         // stesso perimetro che separa tiro e visuale
     drag.active = true;
     drag.x = p.x; drag.y = p.y;
@@ -25351,6 +26105,7 @@ function onUp(e) {
   powerWrap.style.opacity = 0;
   aimDots.visible = false;
   const l = computeLaunch();
+  JetFly.aimRelease();                  // volo col jetpack (09e): la visuale resta dove hai mirato
   if (l.power > 0.07) {
     // la traiettoria parte dal punto della palla afferrato dal cursore
     ball.x += l.ox; ball.y += l.oy; ball.z += l.oz;
@@ -25545,6 +26300,7 @@ function aimFromDrag(axN, elN) {
    UNICA fonte della conversione: la usa computeLaunch per il giocatore e la
    usa l'AVVERSARIO della sfida 1 vs 1 (bot oggi, giocatore online domani,
    19b-arena-bot.js), così i due tiri sono identici per costruzione. */
+const JETFLY_EL_MAX = 1.45;   // rad: tetto dell'elevazione del tiro in volo (09e)
 function launchFromAim(power, azAim, elAim, flick, yaw, stone) {
   const LV = (level.active && level.current && level.current.launchScale != null)
     ? level.current.launchScale : 1;
@@ -25553,8 +26309,12 @@ function launchFromAim(power, azAim, elAim, flick, yaw, stone) {
   // Elevazione del tiro normale = quella radiale della mira + arco base.
   // GITTATA: verticalità leggera e progressiva sul tiro TESO (bias d'elevazione
   // sull'arco base). Vedi 01b-stats.
-  const elevN = Math.max(-AIM_EL_MAX, Math.min(FLICK_ELEV_MAX,
-    elAim + BASE_ARC + Stats.gittataLift()));
+  // VOLO COL JETPACK (09e): l'elevazione parte dallo sguardo verticale (pb),
+  // così si tira dove si guarda anche in alto o in basso. Fuori dal volo pb = 0.
+  const pb = jetFlying() && !game.slingshotOn ? (game.camBasePitch || 0) : 0;
+  const elevN = Math.max(Math.max(-JETFLY_EL_MAX, -AIM_EL_MAX + Math.min(0, pb)),
+    Math.min(Math.min(JETFLY_EL_MAX, FLICK_ELEV_MAX + Math.max(0, pb)),
+    elAim + BASE_ARC + Stats.gittataLift() + pb));
   // PALLA DI PIETRA: gittata orizzontale ridotta (non porta lontano come il
   // pallone). Tocca solo l'orizzontale: la salita (vy) resta identica, così il
   // lancio "parte" uguale ma cade più corto. Applicato anche alla linea di mira,
@@ -25773,11 +26533,11 @@ let _mobileCamLevel = null;
 
 /* Yaw da cui parte il tiro: su telefono esclude lo spostamento dovuto alla mira. */
 function shotViewYaw() {
-  return MOBILE_CAM ? (game.camBaseYaw || 0) : (game.viewYaw || 0);
+  return MOBILE_CAM || jetFlying() ? (game.camBaseYaw || 0) : (game.viewYaw || 0);
 }
 /* Quanto la visuale è girata per seguire la mira (mani e fionda lo sottraggono). */
 function shotCamOffset() {
-  return MOBILE_CAM ? (game.viewYaw || 0) - (game.camBaseYaw || 0) : 0;
+  return MOBILE_CAM || jetFlying() ? (game.viewYaw || 0) - (game.camBaseYaw || 0) : 0;
 }
 
 /* In quale zona cade il punto p (0 tiro, 1 margine, 2 visuale)? Con la palla in
@@ -25880,7 +26640,7 @@ function mobileCamRecenter() {
 
 function _mobileTapBlocked() {
   return game.menuOpen || game.statsOpen || game.gameOver || game.buyOpen || game.invOpen ||
-         game.cannonMode || level.transitioning;
+         game.cannonMode || level.transitioning || jetFlying();   // in volo la visuale la gira solo la mira (09e)
 }
 
 /* Mouse: id fisso "m". Gli eventi mouse "fantasma" dopo un tocco non contano,
@@ -25954,7 +26714,7 @@ function mobileCamUpdate(dt) {
   const aiming = MOBILE_CAM && drag.active && !game.camMove && ball.state === "ready" && !level.transitioning;
   // Con la mazzafionda la mira È la visuale (mirino al centro, 09d): se la visuale
   // inseguisse la mira mentre carichi, il mirino scivolerebbe via dal bersaglio.
-  if (aiming && !game.slingshotOn) {
+  if (aiming && !game.slingshotOn && !jetFlying()) {   // in volo la mira la segue tutta 09e
     const k = 1 - Math.exp(-MOBILE_SHOT_EASE * dt);
     const pitchOff = Math.max(-MOBILE_SHOT_PITCH_DN,
       Math.min(MOBILE_SHOT_PITCH_UP, (game.aimEl || 0) * MOBILE_SHOT_PITCH));
@@ -26270,7 +27030,7 @@ const SlingAim = (() => {
      del rig la corregge 08b.
    Funzioni dichiarate (hoisted): 08c e 12-loop le chiamano senza TDZ.
    ============================================================ */
-function slingFollowsView() { return !!game.slingshotOn && !game.minigunOn; }
+function slingFollowsView() { return (!!game.slingshotOn || jetFlying()) && !game.minigunOn; }   // anche in volo col jetpack (09e)
 
 function slingPitchPoint(p, cx, cy, cz) {
   const pitch = game.viewPitch || 0;
@@ -26294,6 +27054,279 @@ function slingPitchPoint(p, cx, cy, cz) {
   p.z = cz + sz + nh * fz;
   return p;
 }
+/* ============================================================
+   VOLO COL JETPACK — boss fight dello SPAZIO (dal 2026-12-04)
+   ------------------------------------------------------------
+   Vale nei livelli che dichiarano flying() (oggi solo lo spazio, dalla fine
+   della cutscene del 5° canestro alla fine della boss). Il modello del
+   jetpack è un lavoro a parte: qui solo movimento e comandi.
+
+   - JOYSTICK: toccando e tenendo premuto FUORI dalla palla, dove appoggi il
+     dito nasce un joystick virtuale (#jet-stick); trascinando dai la
+     direzione. Movimento 3D LIBERO rispetto alla visuale: dito in su =
+     avanti dove guardi (anche in alto o in basso), in giù = indietro, di
+     lato = di fianco. Inerzia morbida (ACCEL), velocità piena SPEED.
+     Il giocatore resta nella zona del livello (flyBox) e non entra nei corpi
+     solidi (flyCollide: asteroide, pianeti, braccio, massi...).
+     Un tocco secco con la palla in volo resta "prossimo tiro" (09-input).
+   - TIRO: toccando la palla si tira come sempre. SOLO in volo la visuale
+     SEGUE il dito che carica il tiro (dove miri, lì guardi: sensazione di
+     tiro vero) e al rilascio resta lì; il tiro parte dalla visuale (anche
+     in alto o in basso). È l'unico modo di girare la visuale in volo: niente
+     sguardo a trascinamento né doppio tocco che ricentra.
+   - CONSIGLIO DI IVO: al via della boss la palla spiega i comandi (stile dei
+     tutorial: icona a sinistra, battute di max 4 s, un tocco le salta);
+     completato appena si usa il jetpack. Una volta per salvataggio.
+
+   Agganci: 09-input (grabDown/Move/Up/Held del livello, aimRelease in onUp,
+   elevazione del tiro dallo sguardo in launchFromAim), 09b (shotViewYaw/offset, niente
+   ricentraggio), 09d (palla e mani seguono lo sguardo verticale), 12-loop
+   (update dopo la camminata), 18-level-space (flying, flyBox, flyCollide).
+   ============================================================ */
+/* Si vola adesso? Dichiarata (non dentro il modulo): la chiedono anche
+   visuale e mani (09b, 09d) già durante l'avvio, prima che JetFly esista. */
+function jetFlying() {
+  const m = level.current;
+  return !!(level.active && m && m.flying && !level.transitioning && m.flying());
+}
+
+const JetFly = (function () {
+  const STICK_R = 60;          // px: corsa piena del joystick
+  const DEAD = 0.12;           // zona morta (frazione della corsa)
+  const SPEED = 3.6;           // m/s a corsa piena
+  const ACCEL = 3.0;           // 1/s: prontezza della spinta (inerzia del jetpack)
+  const BODY_R = 0.45;         // m: sfera di collisione attorno agli occhi
+  const EYE = 1.70;            // occhi sopra la postazione (12-loop)
+  const TAP_PX = 12;           // un tocco che si muove meno di così è un tocco secco
+  const TAP_MS = 350;
+  const AIM_FOLLOW = 12;       // 1/s: la visuale insegue la mira mentre carichi
+
+  /* ---------- stato ---------- */
+  const stick = { held: false, x0: 0, y0: 0, nx: 0, ny: 0, t0: 0, moved: 0 };
+  const vel = new T.Vector3();                 // velocità (coord. scena)
+  const _p = new T.Vector3(), _f = new T.Vector3(), _r = new T.Vector3(), _d = new T.Vector3();
+  const _up = new T.Vector3(0, 1, 0);
+  let baseEl = null, knobEl = null;
+  let wasOn = false;
+
+  function mod() {
+    const m = level.current;
+    return level.active && m && m.flying ? m : null;
+  }
+  function on() { return jetFlying(); }
+  function blocked() {
+    return game.menuOpen || game.statsOpen || game.gameOver || game.buyOpen || game.invOpen ||
+           game.cannonMode || DialogCam.busy();
+  }
+
+  /* ---------- joystick a schermo ---------- */
+  function nodes() {
+    if (baseEl) return true;
+    baseEl = document.createElement("div");
+    baseEl.id = "jet-stick";
+    baseEl.setAttribute("aria-hidden", "true");
+    knobEl = document.createElement("div");
+    knobEl.className = "jet-knob";
+    baseEl.appendChild(knobEl);
+    document.body.appendChild(baseEl);
+    return true;
+  }
+  function showStick(v) {
+    if (!nodes()) return;
+    if (v) {
+      baseEl.style.left = stick.x0 + "px";
+      baseEl.style.top = stick.y0 + "px";
+      knobEl.style.transform = "translate(-50%, -50%)";
+    }
+    baseEl.classList.toggle("on", v);
+  }
+
+  /* ---------- gesti (dal livello: grabDown/Move/Up/Held, 09-input) ---------- */
+  function down(p) {
+    if (!on() || blocked() || stick.held) return stick.held;
+    // sulla palla in mano si tira: il joystick nasce solo fuori
+    if (ball.state === "ready" && ballZone(p) === 0) return false;
+    stick.held = true;
+    stick.x0 = p.x; stick.y0 = p.y;
+    stick.nx = stick.ny = 0;
+    stick.t0 = performance.now();
+    stick.moved = 0;
+    showStick(true);
+    return true;
+  }
+  function move(p) {
+    if (!stick.held) return;
+    let dx = p.x - stick.x0, dy = p.y - stick.y0;
+    const d = Math.hypot(dx, dy);
+    stick.moved = Math.max(stick.moved, d);
+    if (d > STICK_R) { dx *= STICK_R / d; dy *= STICK_R / d; }
+    stick.nx = dx / STICK_R;
+    stick.ny = dy / STICK_R;
+    if (knobEl) knobEl.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+  }
+  function up() {
+    if (!stick.held) return;
+    const tap = stick.moved < TAP_PX && performance.now() - stick.t0 < TAP_MS;
+    release();
+    // palla in volo o a terra: il tocco secco resta "prossimo tiro"
+    if (tap && (ball.state === "flying" || ball.state === "done")) tapForNextShot();
+  }
+  function release() {
+    stick.held = false;
+    stick.nx = stick.ny = 0;
+    showStick(false);
+  }
+  function held() { return stick.held; }
+
+  /* ---------- tiro: la visuale segue la mira ---------- */
+  function aiming() {
+    return on() && drag.active && !game.camMove && ball.state === "ready" && !game.slingshotOn;
+  }
+  // rilascio del tiro (09-input onUp, dopo computeLaunch): la visuale resta dove hai mirato
+  function aimRelease() {
+    if (!on() || game.slingshotOn) return;
+    game.camBaseYaw = (game.camBaseYaw || 0) + (game.aimAz || 0);
+    game.camBasePitch = viewPitchClamp((game.camBasePitch || 0) + (game.aimEl || 0));
+  }
+
+  /* ---------- per frame (12-loop, dopo la camminata) ---------- */
+  function update(dt) {
+    const fly = on();
+    if (fly !== wasOn) {
+      wasOn = fly;
+      if (!fly) { release(); vel.set(0, 0, 0); }
+    }
+    JetTip.update(dt, fly);
+    if (!fly) return;
+    if (blocked() && stick.held) release();
+
+    // visuale agganciata alla mira mentre si carica il tiro
+    if (aiming()) {
+      const k = 1 - Math.exp(-AIM_FOLLOW * dt);
+      game.viewYaw += ((game.camBaseYaw || 0) + (game.aimAz || 0) - game.viewYaw) * k;
+      const tp = viewPitchClamp((game.camBasePitch || 0) + (game.aimEl || 0));
+      game.viewPitch += (tp - (game.viewPitch || 0)) * k;
+    }
+
+    // spinta voluta: avanti = dove guarda la camera, di lato = sua destra
+    let sx = stick.nx, sy = stick.ny;
+    const mag = Math.hypot(sx, sy);
+    if (mag < DEAD) { sx = sy = 0; }
+    else {
+      const m2 = Math.min(1, (mag - DEAD) / (1 - DEAD)) / mag;
+      sx *= m2; sy *= m2;
+      JetTip.used();
+    }
+    camera.getWorldDirection(_f);
+    _r.crossVectors(_f, _up).normalize();
+    _d.copy(_f).multiplyScalar(-sy * SPEED).addScaledVector(_r, sx * SPEED);
+    vel.lerp(_d, 1 - Math.exp(-ACCEL * dt));
+    if (vel.lengthSq() < 1e-6 && !stick.held) { vel.set(0, 0, 0); return; }
+
+    // nuova posizione degli occhi (coord. scena), fuori dai corpi solidi
+    const m = mod();
+    _p.set(playerSpot.x, EYE + playerSpot.y, -playerSpot.z).addScaledVector(vel, dt);
+    if (m.flyCollide) m.flyCollide(_p, vel, BODY_R);
+    // dentro la zona di volo del livello (postazione: x, y, z fisici)
+    const B = m.flyBox;
+    let x = _p.x, y = _p.y - EYE, z = -_p.z;
+    if (B) {
+      if (x < B.x0) { x = B.x0; if (vel.x < 0) vel.x = 0; }
+      if (x > B.x1) { x = B.x1; if (vel.x > 0) vel.x = 0; }
+      if (y < B.y0) { y = B.y0; if (vel.y < 0) vel.y = 0; }
+      if (y > B.y1) { y = B.y1; if (vel.y > 0) vel.y = 0; }
+      if (z < B.z0) { z = B.z0; if (vel.z > 0) vel.z = 0; }   // scena z = −fisica z
+      if (z > B.z1) { z = B.z1; if (vel.z < 0) vel.z = 0; }
+    }
+    place(x, y, z);
+  }
+
+  // posa la postazione e trascina il bersaglio della camera (come la camminata, 09c)
+  function place(x, y, z) {
+    const ox = playerSpot.x, oy = playerSpot.y, oz = playerSpot.z;
+    setPlayerSpot(x, y, z, playerSpot.yaw);
+    camTargetCur.x += x - ox; camTargetCur.y += y - oy; camTargetCur.z -= z - oz;
+  }
+
+  return { on, down, move, up, held, aimRelease, update };
+})();
+
+/* ============================================================
+   CONSIGLIO DI IVO AL VIA DELLA BOSS (stile dei tutorial, 21-hub-9e)
+   - Parte appena si vola (la boss è cominciata), se i consigli sono accesi
+     e in questo salvataggio non è già stato completato (SaveSlots.tipSeen).
+   - Icona della palla a sinistra (#tut-speaker) + sottotitolo (05p): ogni
+     battuta resta al massimo 4 s, un tocco la salta.
+   - COMPLETATO appena il giocatore usa il jetpack: via testo e icona, e il
+     consiglio è segnato come visto (non riappare più nello slot).
+   ============================================================ */
+const JetTip = (function () {
+  const KEY = "jetpack";
+  const TIP_MAX = 4;           // s per battuta (standard dei tutorial)
+  const LINES = [
+    "We've got a jetpack now! Touch and hold anywhere, then drag to fly around.",
+    "Touch the ball to shoot, just like always!"
+  ];
+  let state = "idle";          // idle → talk → wait (battute finite, aspetta il volo) → done
+  let line = -1, t = 0;
+  let speakerEl = null;
+
+  function tipsEnabled() {
+    try { return localStorage.getItem("bh_tipsOn") !== "0"; } catch (e) { return true; }
+  }
+  function showSpeaker(v) {
+    if (!speakerEl) speakerEl = document.getElementById("tut-speaker");
+    if (!speakerEl) return;
+    if (v) {
+      const img = speakerEl.querySelector("img");
+      if (img && !img.src) { try { img.src = Companion.portrait(192); } catch (e) { console.warn("icona della palla:", e); } }
+    }
+    speakerEl.classList.toggle("on", v);
+  }
+  function say(i) {
+    line = i; t = 0;
+    Subtitles.say("jetTip", LINES[i], next);
+    showSpeaker(true);
+    AudioFX.playArcSnap(0.35);           // la palla "sfrigola" quando parla
+    Haptics.pulse(80);
+  }
+  function next() {
+    if (state !== "talk") return;
+    if (line + 1 < LINES.length) { say(line + 1); return; }
+    drop();
+    state = "wait";
+  }
+  function drop() {
+    Subtitles.clear("jetTip");
+    showSpeaker(false);
+    line = -1;
+  }
+
+  // il giocatore ha usato il jetpack: consiglio completato
+  function used() {
+    if (state !== "talk" && state !== "wait") return;
+    drop();
+    state = "done";
+    SaveSlots.markTip(KEY);
+  }
+
+  function update(dt, flying) {
+    if (!flying) {
+      if (state === "talk") drop();
+      state = "idle";                  // alla prossima boss si ricontrolla (slot nuovo = si rispiega)
+      return;
+    }
+    if (state === "idle") {
+      if (!tipsEnabled() || SaveSlots.tipSeen(KEY)) { state = "done"; return; }
+      state = "talk";
+      say(0);
+      return;
+    }
+    if (state === "talk" && (t += dt) >= TIP_MAX) next();
+  }
+
+  return { update, used };
+})();
 /* ============================================================
    FISICA — un passo di integrazione (dt <= SUBSTEP)
    ============================================================ */
@@ -28441,8 +29474,9 @@ window.devSpawnAimGuide = devSpawnAimGuide;
    - PRONTA = il pallone SOCCHIUDE GLI OCCHI come sotto sforzo
      (Companion.setSquint, palpebre in 08k) ed è CIRCONDATO DA UN'AURA
      BLU-VIOLA (updateAura, qui sotto);
-   - DOPPIO CLIC / DOPPIO TOCCO sulla palla in mano = si attiva (onDown,
-     09-input, prima della presa del tiro);
+   - si ATTIVA toccando lo SPRITE del personaggio che compare in cima alla
+     barra del tiro, con l'aura blu (utente, 2026-12-04: UltSprite, 10e; prima
+     era il doppio clic sulla palla in mano);
    - EFFETTO: un piccolo portale (lo stesso dei varchi, makeRiftPortal
      21-hub-9, in piccolo) si apre IN ALTO DAVANTI al giocatore e ne escono
      TUTTI i potenziamenti volanti in un'unica volta (burstPowerupsFrom, 10b),
@@ -28455,8 +29489,9 @@ window.devSpawnAimGuide = devSpawnAimGuide;
 
    PALLA NERA — DOMINIQUE (08k2, utente 2026-12-02): stessa carica, da pronta
    ha l'aura ROSSA (AURA_COL), gli occhi che si SPALANCANO e i denti che
-   DIGRIGNANO (BlackBall.setRage). Si attiva con UN TOCCO SULLA PALLA IN MANO
-   (utente, 2026-12-03: prima si toccava a mezz'aria): resta pronta, e appena
+   DIGRIGNANO (BlackBall.setRage). Si arma toccando il suo SPRITE in cima alla
+   barra del tiro, con l'aura rossa (utente, 2026-12-04, UltSprite 10e; prima un
+   tocco sulla palla in mano, ancora prima a mezz'aria): resta pronta, e appena
    si tira parte la SCENA (10d, BallDrop): va piano al centro del campo, un po'
    in alto, girata verso il giocatore si gonfia e si arrabbia sempre di più,
    poi si schianta e dove cade apre il BUCO NERO (BlackHole). Durante la scena
@@ -28468,8 +29503,8 @@ window.devSpawnAimGuide = devSpawnAimGuide;
    salvata nello slot, 11d3). Usata = si riparte da 0.
 
    BallUltimate.onBasket()      un canestro del giocatore
-   BallUltimate.tapOnBall(p)    tocco sulla palla in mano: true = consumato
-                                (palla nera: un tocco solo la ARMA, BallDrop.arm)
+   BallUltimate.tapSprite()     tocco sullo sprite sopra la barra del tiro (10e):
+                                true = attivata (palla nera: la ARMA, BallDrop.arm)
    BallUltimate.consume()       la scena della palla nera parte: carica a 0 (10d)
    BallUltimate.setFury(k)      aura della palla nera durante la scena (10d)
    BallUltimate.update(dt, t)   dal loop (12-loop)
@@ -28478,8 +29513,6 @@ window.devSpawnAimGuide = devSpawnAimGuide;
 const BALL_ULT = {
   baskets: 20,          // canestri per caricarla
   luckySecs: 1200,      // oppure si carica DA SOLA a caso: in media una volta ogni 20 min di gioco
-  dblMs: 320,           // doppio clic: tempo massimo fra i due tocchi (come 09b)
-  dblPx: 60,            // doppio clic: distanza massima fra i due tocchi
   ahead: 3.6,           // portale: metri davanti agli occhi
   up: 1.6,              // portale: metri sopra gli occhi
   size: 0.45,           // portale: scala del portale piccolo del prologo (R 1.35 → ~0.6 m)
@@ -28654,7 +29687,6 @@ const BallUltimate = (function () {
   const _dir = new T.Vector3(), _c = new T.Vector3();
   let phase = 0;            // 0 = fermo, 1 = aperto (in corso)
   let pt = 0, sounds = 0, burst = false;
-  let lastTapT = 0, lastTapX = 0, lastTapY = 0;
 
   const charge = () => game.ultBaskets | 0;
   const ready = () => charge() >= BALL_ULT.baskets;
@@ -28692,20 +29724,17 @@ const BallUltimate = (function () {
     Haptics.pulse(90);
   }
 
-  // tocco sulla palla in mano: il secondo tocco veloce nello stesso punto attiva l'abilità.
-  // PALLA NERA: basta UN tocco, la arma; la scena parte al tiro (BallDrop, 10d)
-  function tapOnBall(p) {
-    if (Companion.look() === "nera") {
-      if (!canFire() || BallDrop.armed() || BallDrop.busy()) return false;
-      BallDrop.arm();
-      return true;
-    }
-    const now = performance.now();
-    const dbl = lastTapT && now - lastTapT <= BALL_ULT.dblMs &&
-      Math.hypot(p.x - lastTapX, p.y - lastTapY) <= BALL_ULT.dblPx;
-    lastTapT = dbl ? 0 : now; lastTapX = p.x; lastTapY = p.y;
-    if (!dbl || !canFire()) return false;
-    activate();
+  // lo SPRITE del personaggio sopra la barra del tiro (10e) si vede quando l'abilità si può usare
+  function spriteWanted() {
+    if (!canFire() || game.menuOpen || game.statsOpen || game.gameOver || game.buyOpen || DialogCam.busy()) return false;
+    return Companion.look() !== "nera" || (!BallDrop.armed() && !BallDrop.busy());
+  }
+  // tocco sullo sprite: IVO = portale dei potenziamenti; DOMINIQUE = armata, la scena
+  // parte al tiro (BallDrop, 10d)
+  function tapSprite() {
+    if (!spriteWanted()) return false;
+    if (Companion.look() === "nera") BallDrop.arm();
+    else activate();
     return true;
   }
 
@@ -28736,6 +29765,7 @@ const BallUltimate = (function () {
     Companion.setSquint(showReady && !nera ? 1 : 0);
     BlackBall.setRage((showReady || BallDrop.busy()) && nera ? 1 : 0);   // nella scena (10d) la rabbia resta
     updateAura(Math.min(dt, 0.05), t);
+    UltSprite.update(dt, Companion.look(), spriteWanted());
     if (phase === 0) return;
     // viaggio nel portale (o tutorial) a metà: tutto chiuso (fuori dal tutorial la carica
     // torna se gli anelli non erano usciti)
@@ -28838,8 +29868,8 @@ const BallUltimate = (function () {
 
   /* ▼ DEV — tasto in alto a sinistra (#devjump-ult, hud.html) con l'immagine della
      PALLA ATTUALE: CARICA subito l'abilità (come al 20° canestro): la palla
-     socchiude gli occhi e si accende l'aura blu-viola; poi si attiva davvero col
-     doppio clic sulla palla. strip-dev toglie il tasto dalla build consegnata;
+     socchiude gli occhi e si accende l'aura blu-viola; poi si attiva davvero
+     toccando lo sprite sopra la barra del tiro (10e). strip-dev toglie il tasto dalla build consegnata;
      senza tasto qui non si disegna niente. ▼ */
   const devUltEl = document.getElementById("devjump-ult");
   let devIconDone = !devUltEl;
@@ -28853,7 +29883,7 @@ const BallUltimate = (function () {
     devUltEl.querySelector("img").src = Companion.portrait(64);
   }
 
-  return { onBasket, tapOnBall, consume, setFury, update, ready, portalPhoto, get active() { return phase !== 0; } };
+  return { onBasket, tapSprite, consume, setFury, update, ready, portalPhoto, get active() { return phase !== 0; } };
 })();
 /* ============================================================
    PALLA NERA — ULTIMATE: il BUCO NERO
@@ -28863,7 +29893,7 @@ const BallUltimate = (function () {
    - la carica è quella di sempre (10c: 20 canestri o a caso; da pronta
      aura rossa + occhi spalancati + denti che digrignano);
    - ATTIVAZIONE (utente, 2026-12-03, al posto del tocco a mezz'aria): si
-     TOCCA LA PALLA IN MANO (un tocco, BallUltimate.tapOnBall → BallDrop.arm)
+     TOCCA IL SUO SPRITE sopra la barra del tiro (UltSprite 10e → BallUltimate.tapSprite → BallDrop.arm)
      e poi si tira; appena lanciata parte la SCENA (BallDrop):
        1. Dominique esce dal tiro e va LENTAMENTE al CENTRO DEL CAMPO, poco
           in alto (a metà fra giocatore e canestro, sopra gli occhi);
@@ -28896,7 +29926,7 @@ const BallUltimate = (function () {
    Il canestro non c'entra: nessuna luce nuova (cambierebbe i programmi),
    tutto additivo e costruito all'avvio (lo scalda ShaderWarm).
 
-   BallDrop.arm()/armed()    tocco sulla palla in mano accettato (10c)
+   BallDrop.arm()/armed()    tocco sullo sprite dell'abilità accettato (10c/10e)
    BallDrop.frozen()/land()  agganci della fisica (10-physics)
    BallDrop.busy()           scena in corso (09-input: niente "tiro dopo")
    BlackHole.open(x, gy, z)  apre il buco nero (coord. three; gy = quota del suolo)
@@ -28911,7 +29941,7 @@ const BH = {
   centerMin: 2.2,       // m: mai più vicina di così al giocatore
   centerBack: 1.0,      // m più indietro (lontano dal giocatore) del centro del campo (utente, 2026-12-03)
   centerAhead: 5.0,     // m davanti al giocatore se non c'è il canestro
-  centerUp: 1.4,        // m sopra gli occhi del giocatore (utente, 2026-12-03: "poco più in alto")
+  centerUp: 2.1,        // m sopra gli occhi del giocatore (utente, 2026-12-03 "poco più in alto"; 2026-12-04 ancora più in alto)
   rageSecs: 2.6,        // s in cui si gonfia e si arrabbia sempre di più
   inflate: 1.5,         // gonfiore massimo (+150% del raggio a video; la hitbox resta ball.r)
   dropV: 24,            // m/s verso il basso all'inizio dello schianto
@@ -28945,12 +29975,14 @@ const BallDrop = (function () {
   let t = 0, flyT = 1, lvl = null, scaleK = 1, puff = 0, faced = false;
   const P0 = new T.Vector3(), V0 = new T.Vector3(), P1 = new T.Vector3();   // coord. fisiche
   const _d = new T.Vector3();
+  const S0 = new T.Vector3(), S1 = new T.Vector3();                         // risucchio (coord. three)
+  const SINK = 0.6;             // s: dal punto d'impatto al centro del buco nero
 
   const real = () => typeof mgSimulating === "undefined" || !mgSimulating;
   const clamp01 = (x) => Math.max(0, Math.min(1, x));
   const smooth = (x) => { x = clamp01(x); return x * x * (3 - 2 * x); };
 
-  // tocco sulla palla in mano (10c): resta pronta, la scena parte al tiro
+  // tocco sullo sprite dell'abilità (10c/10e): resta pronta, la scena parte al tiro
   function arm() {
     armedLvl = level.current;
     puff = 1;                     // piccolo sbuffo di conferma
@@ -28966,16 +29998,14 @@ const BallDrop = (function () {
     if (hoopGroup.visible && hoop.y > 0) {
       dx = rimCX() - cx; dz = rimCZ() - cz;
       const d = Math.hypot(dx, dz);
-      if (d > 1) { dist = Math.min(d * 0.85, Math.max(BH.centerMin, d * BH.centerK) + BH.centerBack); dx /= d; dz /= d; }
-      else dx = dz = 0;
+      if (d > 1) dist = Math.min(d * 0.85, Math.max(BH.centerMin, d * BH.centerK) + BH.centerBack);
     }
-    if (!dx && !dz) {
-      camera.getWorldDirection(_d);
-      dx = _d.x; dz = -_d.z;
-      const l = Math.hypot(dx, dz) || 1;
-      dx /= l; dz /= l;
-      if (!(Math.abs(dx) + Math.abs(dz))) dz = 1;
-    }
+    // la DIREZIONE è quella in cui guarda la camera (utente, 2026-12-04: "più al
+    // centro"): così resta in mezzo allo schermo; dal canestro prende solo la distanza
+    camera.getWorldDirection(_d);
+    dx = _d.x; dz = -_d.z;
+    const l = Math.hypot(dx, dz);
+    if (l > 1e-4) { dx /= l; dz /= l; } else { dx = 0; dz = 1; }
     return out.set(cx + dx * dist, camera.position.y + BH.centerUp, cz + dz * dist);
   }
 
@@ -28994,7 +30024,7 @@ const BallDrop = (function () {
     faced = true;
   }
 
-  function busy() { return phase !== "off"; }
+  function busy() { return phase !== "off" && phase !== "sink"; }
   function frozen() { return (phase === "fly" || phase === "rage") && real(); }
 
   // il pavimento di stepPhysics è stato toccato: true = la palla si pianta lì
@@ -29005,7 +30035,11 @@ const BallDrop = (function () {
   }
 
   function landAt(x, gy, z) {
-    phase = "off";
+    // 4. SPARISCE DENTRO il buco nero (bug utente, 2026-12-04: restava visibile
+    //    sotto): la grafica sale al centro dell'orizzonte rimpicciolendo
+    phase = "sink"; t = 0;
+    S0.set(ball.x, ball.y, -ball.z);
+    S1.set(x, gy + BH.lift, -z);
     calm();
     ball.vx = ball.vy = ball.vz = 0;
     ball.wx = ball.wy = ball.wz = 0;
@@ -29021,7 +30055,10 @@ const BallDrop = (function () {
     BlackBall.setFury(0);
     BallUltimate.setFury(-1);
   }
-  function cancel() { phase = "off"; calm(); }
+  function cancel() {
+    if (phase === "sink") scaleK = 1;   // torna in mano / cambio livello: di nuovo normale
+    phase = "off"; calm();
+  }
 
   /* ▼ DEV — tasto in alto a sinistra (#devjump-bh, hud.html) con DOMINIQUE su
      un alone ROSSO: la palla diventa Dominique (la nera) con l'abilità già
@@ -29127,6 +30164,15 @@ const BallDrop = (function () {
       if (ball.vy > 0.5 && belowHoop) landAt(ball.x, ball.y - ball.r, ball.z);
       else if (g < -50 && ball.y - ball.r <= 0) landAt(ball.x, 0, ball.z);
       else if (t > 3) landAt(ball.x, Math.max(g, ball.y - ball.r), ball.z);   // incastrata: si apre dov'è
+    } else if (phase === "sink") {
+      // 4. RISUCCHIATA: sale al centro dell'orizzonte e si rimpicciolisce fino a
+      //    sparire; resta nascosta lì finché la palla non torna in mano
+      t += dt;
+      const k = clamp01(t / SINK), e = k * k;
+      ballMesh.position.lerpVectors(S0, S1, smooth(k));
+      scaleK = Math.max(1e-3, (1 + BH.inflate) * (1 - e));
+      want = scaleK;
+      blobShadow.material.opacity = 0;
     } else {
       // a terra (o annullata): torna piano alla misura normale
       scaleK += (1 - scaleK) * Math.min(1, dt * 4);
@@ -29936,6 +30982,222 @@ const BlackHole = (function () {
 
   return { open, update, preRender, debug, clear: clearAll, get active() { return phase !== "off"; },
     get victims() { return victims.length + pending.length; }, get shards() { return shards.length; } };
+})();
+/* ============================================================
+   SPRITE DELL'ABILITÀ — il personaggio della palla, sopra la barra del tiro
+   ------------------------------------------------------------
+   Richiesta dell'utente (2026-12-04): per attivare l'abilità della palla
+   compare un DISEGNO A SPRITE (pixel art) del personaggio ESATTAMENTE DOVE
+   FINISCE LA BARRA DEL TIRO (in cima al misuratore POWER, #powerwrap),
+   circondato da un'AURA colorata: BLU per IVO (palla iniziale, 08k),
+   ROSSA per DOMINIQUE (palla nera, 08k2). Gli sprite li ho disegnati io,
+   a pixel, qui sotto (ultSpritePixels: puro calcolo, niente immagini).
+
+   Compare quando l'abilità è PRONTA e si può usare (BallUltimate.canFire,
+   10c: palla in mano, fuori dal negozio, niente tutorial/viaggio); un tocco
+   sullo sprite = attivazione (prende il posto del vecchio tocco sulla palla):
+   IVO → portale dei potenziamenti; DOMINIQUE → armata, la scena del buco
+   nero parte al tiro (10d).
+
+   UltSprite.update(dt, look, show)   dal BallUltimate.update (10c)
+   ============================================================ */
+
+/* Pixel dello sprite: N×N RGBA (Uint8ClampedArray), fondo trasparente.
+   name = "celeste" (IVO) | "nera" (DOMINIQUE). Funzione pura. */
+function ultSpritePixels(name) {
+  const N = 36;
+  const out = new Uint8ClampedArray(N * N * 4);
+  const nera = name === "nera";
+  const hex = (h) => [(h >> 16) & 255, (h >> 8) & 255, h & 255];
+  const P = nera ? {
+    body: [0x6c6c7a, 0x474752, 0x2e2e36, 0x1c1c22, 0x111115].map(hex),
+    line: hex(0x000000), seam: hex(0x050506), rim: hex(0x7a1410), rim2: hex(0xc0281a)
+  } : {
+    body: [0xffd592, 0xffa04a, 0xea6c20, 0xb4460f, 0x82300a].map(hex),
+    line: hex(0x2a0f04), seam: hex(0x3a1405), rim: hex(0x4a5cff), rim2: hex(0x8fb0ff)
+  };
+  const cx = 18, cy = nera ? 19 : 22.6, r = 12.4;
+  const BAYER = [0, 0.5, 0.75, 0.25];
+  const put = (x, y, c, a = 255) => {
+    if (x < 0 || y < 0 || x >= N || y >= N) return;
+    const i = (y * N + x) * 4;
+    out[i] = c[0]; out[i + 1] = c[1]; out[i + 2] = c[2]; out[i + 3] = a;
+  };
+  const L = (() => { const l = [-0.5, -0.62, 0.6], k = Math.hypot(...l); return l.map((v) => v / k); })();
+
+  /* --- ANTENNE di IVO (dietro al pallone): gambo che sale e piega in fuori, pallina azzurra --- */
+  const segDist = (px, py, ax, ay, bx, by) => {
+    const vx = bx - ax, vy = by - ay;
+    const t = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / (vx * vx + vy * vy)));
+    return Math.hypot(px - (ax + vx * t), py - (ay + vy * t));
+  };
+  const antennae = nera ? [] : [-1, 1].map((s) => ({
+    pts: [[cx + s * 4.2, cy - r + 2.5], [cx + s * 4.8, cy - r - 2.6], [cx + s * 6.2, cy - r - 5.0], [cx + s * 8.4, cy - r - 6.3]],
+    tip: [cx + s * 9.4, cy - r - 6.9]
+  }));
+
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const px = x + 0.5, py = y + 0.5;
+    const dith = BAYER[(y & 1) * 2 + (x & 1)] - 0.375;
+    const dx = px - cx, dy = py - cy, d = Math.hypot(dx, dy);
+
+    // antenne (solo fuori dal pallone)
+    if (d > r - 0.5) {
+      for (const a of antennae) {
+        const tdx = px - a.tip[0], tdy = py - a.tip[1], td = Math.hypot(tdx, tdy);
+        if (td < 2.7) {                                   // pallina luminosa in punta
+          if (td > 1.95) put(x, y, hex(0x0a2c66));
+          else put(x, y, td < 0.9 || (tdx < -0.2 && tdy < -0.2 && td < 1.6) ? hex(0xffffff) : td < 1.5 ? hex(0x9ff4ff) : hex(0x3fb6ff));
+          break;
+        }
+        let sd = 9;
+        for (let i = 0; i < a.pts.length - 1; i++) sd = Math.min(sd, segDist(px, py, a.pts[i][0], a.pts[i][1], a.pts[i + 1][0], a.pts[i + 1][1]));
+        if (sd < 1.75) { put(x, y, sd < 0.85 ? (dx * Math.sign(a.tip[0] - cx) < 4.9 ? P.body[1] : P.body[2]) : P.line); break; }
+      }
+      if (d > r) continue;
+    }
+    if (d > r) continue;
+
+    // normale della sfera e luce dall'alto a sinistra
+    const nx = dx / r, ny = dy / r, nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny));
+    if (d > r - 1.15) { put(x, y, P.line); continue; }                 // contorno
+    const lam = nx * L[0] + ny * L[1] + nz * L[2];
+    const v = lam + dith * 0.22;
+    let c = v > 0.93 ? P.body[0] : v > 0.66 ? P.body[1] : v > 0.36 ? P.body[2] : v > 0.08 ? P.body[3] : P.body[4];
+    // grana a puntini (radi, sulla parte in luce)
+    if ((((x * 73856093) ^ (y * 19349663)) >>> 0) % 9 === 0 && v > 0.36 && v < 0.93) c = P.body[Math.min(4, (v > 0.66 ? 2 : 3))];
+    // riflesso dell'aura sul bordo in basso a destra
+    if (d > r - 2.3 && nx + ny > 0.55) c = d > r - 1.7 ? P.rim2 : P.rim;
+    // cuciture: equatore + curve ai lati (+ meridiano in mezzo per DOMINIQUE)
+    const lon = Math.atan2(nx, nz), rho = Math.hypot(nx, nz) * r;
+    const curves = nera ? [0, 1.05, -1.05] : [0.87, -0.87];
+    let seam = Math.abs(ny) * r < 0.6 && Math.abs(dy) < 0.6;
+    for (const psi of curves) if (Math.abs(Math.sin(lon - psi)) * rho < 0.62 && Math.cos(lon - psi) > 0) seam = true;
+    if (seam) c = P.seam;
+    put(x, y, c);
+  }
+
+  /* --- OCCHI --- */
+  const eye = (s) => {
+    const ex = cx + s * 5.1, ey = cy - (nera ? 3.2 : 3.6);
+    const rx = nera ? 3.6 : 3.1, ry = nera ? 2.9 : 3.7;
+    for (let y = Math.floor(ey - ry - 2); y <= Math.ceil(ey + ry + 1); y++)
+      for (let x = Math.floor(ex - rx - 2); x <= Math.ceil(ex + rx + 1); x++) {
+        const px = x + 0.5, py = y + 0.5, ux = (px - ex) / rx, uy = (py - ey) / ry;
+        const e = ux * ux + uy * uy;
+        // DOMINIQUE: mandorla arrabbiata, il bordo alto scende verso il naso
+        // IVO: palpebra calata a metà (sotto sforzo: abilità pronta)
+        const inward = -(px - ex) * s;                         // >0 verso il naso
+        const cut = nera ? ey - ry * 0.55 + inward * 0.62 : ey - ry * 0.15 + inward * 0.12;
+        if (e > 1.55) continue;
+        if (py < cut - 0.9) {
+          if (e < 1.55 && py > cut - 2.1) put(x, y, nera ? P.body[1] : P.body[3]);   // sopracciglio / palpebra
+          continue;
+        }
+        if (py < cut) { put(x, y, P.line); continue; }                              // filo della palpebra
+        if (e > 1.0) { put(x, y, P.line); continue; }                               // bordo dell'occhio
+        // nebulosa: anelli e spirale di pixel
+        const a = Math.atan2(uy, ux), rr = Math.sqrt(e);
+        const sw = Math.sin(a * 2 + rr * 7 + (s > 0 ? 1.3 : 0)) > 0.35;
+        let c;
+        if (nera) c = rr < 0.32 ? hex(0xffd08a) : rr < 0.62 ? (sw ? hex(0xff6a3a) : hex(0xff2a14)) : (sw ? hex(0xff2a14) : hex(0xa3000c));
+        else c = rr < 0.3 ? hex(0xd8fbff) : rr < 0.62 ? (sw ? hex(0x9a6bff) : hex(0x4f8dff)) : (sw ? hex(0x3a5cff) : hex(0x1c2fc8));
+        put(x, y, c);
+      }
+    // riflesso bianco in alto a sinistra dell'occhio (sotto la palpebra)
+    const hx = Math.round(ex - rx * 0.45 - 0.5), hy = nera ? Math.round(ey - 0.6) : Math.round(ey - 0.4);
+    put(hx, hy, hex(0xffffff));
+  };
+  eye(-1); eye(1);
+
+  /* --- BOCCA di DOMINIQUE: denti serrati, angoli all'ingiù, labbro di sotto grosso --- */
+  if (nera) {
+    const my = Math.round(cy + 4), half = 5;
+    for (let x = cx - half - 1; x <= cx + half; x++) {
+      const end = x <= cx - half || x >= cx + half - 1;
+      const drop = end ? 1 : 0;                         // angoli all'ingiù
+      const top = my - 1 + drop, bot = my + 2 + drop;
+      put(x, top, P.line);
+      put(x, bot, P.line);
+      if (!end) {
+        const gap = (x - cx + 64) % 2 === 0;           // fessure fra i denti
+        put(x, my + drop, gap ? hex(0x8c8a80) : hex(0xf4f1e6));
+        put(x, my + 1 + drop, gap ? hex(0x8c8a80) : hex(0xd8d4c6));
+      } else {
+        put(x, my + drop, P.line); put(x, my + 1 + drop, P.line);
+      }
+      // labbro di sotto
+      if (x > cx - half && x < cx + half - 1) {
+        put(x, bot + 1, hex(0x3c3c46));
+        put(x, bot + 2, (x + 1) % 3 === 0 ? hex(0x2a2a32) : hex(0x23232a));
+        put(x, bot + 3, P.line);
+      }
+    }
+    // linea fra le due file (morso)
+    for (let x = cx - half + 1; x < cx + half - 1; x++) {
+      const i = ((my + 1) * N + x) * 4;
+      out[i] = Math.round(out[i] * 0.8); out[i + 1] = Math.round(out[i + 1] * 0.8); out[i + 2] = Math.round(out[i + 2] * 0.8);
+    }
+  }
+  return { w: N, h: N, data: out };
+}
+
+const UltSprite = (function () {
+  const el = document.getElementById("ultsprite");
+  const img = el ? el.querySelector("img") : null;
+  const urls = {};
+  function url(name) {
+    if (urls[name]) return urls[name];
+    const px = ultSpritePixels(name);
+    const cv = document.createElement("canvas");
+    cv.width = px.w; cv.height = px.h;
+    const c2 = cv.getContext("2d");
+    const id = c2.createImageData(px.w, px.h);
+    id.data.set(px.data);
+    c2.putImageData(id, 0, 0);
+    return (urls[name] = cv.toDataURL("image/png"));
+  }
+
+  let shownLook = "", vis = false, goT = 0, onTap = null;
+  function setOnTap(fn) { onTap = fn; }
+
+  // tocco sullo sprite: niente tiro/visuale dietro (i listener del tiro sono su window, 09-input)
+  function tap(e) {
+    e.stopPropagation();
+    if (e.cancelable) e.preventDefault();
+    if (!vis || goT > 0 || !onTap) return;
+    if (onTap()) {
+      goT = 0.35;                         // lampo d'uscita, poi sparisce
+      el.classList.add("go");
+    }
+  }
+  if (el) {
+    el.addEventListener("touchstart", tap, { passive: false });
+    el.addEventListener("mousedown", tap);
+    el.addEventListener("click", (e) => e.stopPropagation());
+  }
+
+  function update(dt, look, show) {
+    if (!el) return;
+    if (goT > 0) {
+      goT -= dt;
+      if (goT > 0) return;
+      el.classList.remove("go");
+      show = false;
+    }
+    const name = look === "nera" ? "nera" : "celeste";
+    if (show && name !== shownLook) {
+      shownLook = name;
+      img.src = url(name);
+      el.classList.toggle("dominique", name === "nera");
+      el.classList.toggle("ivo", name !== "nera");
+      el.setAttribute("aria-label", name === "nera" ? "Dominique" : "Ivo");
+    }
+    if (show !== vis) { vis = show; el.classList.toggle("show", show); }
+  }
+
+  setOnTap(BallUltimate.tapSprite);      // 10c è già pronto (l'ordine dei moduli conta)
+  return { update, pixels: ultSpritePixels };
 })();
 /* ============================================================
    HUD DOM
@@ -33686,6 +34948,7 @@ function loop(now) {
      camera del frame scorso). Prima le mani restavano un frame indietro
      rispetto alla visuale e, camminando, tremavano. */
   FloorMove.update(dt);         // camminata del doppio clic sul pavimento (09c)
+  JetFly.update(dt);            // volo col jetpack nella boss dello spazio (09e)
   if (ball.state === "ready") {
     const restYaw = (game.viewYaw || 0) + baseYaw();
     const hs = FloorMove.handSway();       // camminata: le mani con la palla ondeggiano
@@ -43676,7 +44939,7 @@ const boatLevel = (function () {
      - Modello (2026-11-18, richiesta utente): RAMPINO a 4 ganci a croce in
        ferro battuto arrugginito: fuso rastremato, diamante, 4 ganci ad arco
        (visti dall'alto fanno una +) con palme e unghie affusolate, occhio e
-       cicala (anello). Disegnato a 1,5 m e rimpicciolito del 50% (ANC.SCALE).
+       cicala (anello). Disegnato a 1,5 m e rimpicciolito a 1/4 (ANC.SCALE).
      - Fisica: CORPO RIGIDO vero (XPBD a sotto-passi): gravità, inerzia,
        rotazione, contatti a punti campione con attrito e un filo di
        rimbalzo contro ponte / fondo scafo / murata / capo di banda,
@@ -43721,20 +44984,26 @@ const boatLevel = (function () {
        (anchorTowing → tow in 15f): la barca segue la sua deriva laterale e
        la distanza non cambia più. Incastrata RESTA incastrata (2026-11-25,
        scelta dell'utente: non si tocca più col dito) fino al reset del livello.
+     - RIPOSO (2026-12-04, richiesta utente: "meno ragdoll"): sul ponte senza
+       dito si smorza forte e dorme presto; addormentata la catena non la
+       sveglia (solo uno strattone > WAKE_PULL) e, appena ferma anche lei,
+       la fisica si spegne: ancora e catena viaggiano rigide con la barca.
+       Le misure legate alla grandezza del ferro seguono ANC.SCALE (ANC_K).
      Agganci: updateAnchor (update, 15f), resetAnchor (resetFinale),
      anchorGrabDown/Move/Up (presa del livello, 15f), collideBallAnchor
      (collideBall, 15c).
      ========================================================= */
   const ANC = {
-    SCALE: 0.5,                    // il modello è disegnato a grandezza 1,5 m e rimpicciolito del 50%
-    M: 42,                         // massa (kg): rampino da ~0,75 m in ferro pieno
-    I: [1.9, 1.1, 1.9],            // inerzia principale attorno al baricentro (assi del corpo, già in scala)
+    SCALE: 0.25,                   // disegnato a 1,5 m: rimpicciolito al 50% e poi di un altro 50% (2026-12-04)
+    M: 42,                         // massa (kg)
+    I: [0.475, 0.275, 0.475],      // inerzia attorno al baricentro (assi del corpo, già in scala: ∝ SCALE²)
     COM_Y: 0.29,                   // baricentro sopra il diamante (coord. modello, prima della scala)
     SUB: 8,                        // sotto-passi di fisica per frame
     G: 9.81,
     MU_BOAT: 0.55, MU_SKIN: 0.35,  // attrito ferro/legno, ferro/pelle
     E: 0.12,                       // rimbalzo (ferro pesante: quasi nullo)
-    GRAB_HZ: 2.5,                  // frequenza della presa del dito (morbida: si sente il peso)
+    GRAB_HZ: 4,                    // frequenza della presa del dito (2,5 con l'ancora grande; più piccola segue più svelta)
+    GRAB_PX: 60,                   // raggio di tocco sullo schermo attorno ai punti del ferro (px)
     SEG: 0.25,                     // passo dei nodi fisici della catena (m)
     NODE_M: 4,                     // massa di un tratto di catena (kg)
     NODE_R: 0.028,                 // raggio di contatto di un tratto
@@ -43743,8 +45012,8 @@ const boatLevel = (function () {
     HAUL_WET: 1.65,                // verricello: ritira l'ancora finita in mare (m/s) — 1,1 + 50% (2026-11-19)
     STOW_DIST: 2.2,                // a questa distanza dalla cubia il verricello la issa a bordo (rientro guidato)
     STOW_V: 1.65,                  // velocità dell'issata sotto la prua (m/s)
-    STOW_CLEAR: 0.75,              // margine dallo scafo prima di salire (raggio dell'ancora ~0,62)
-    HANG_CLEAR: 0.40,              // appesa dritta sotto la cubia: margine dallo scafo (raggio dei ganci ~0,3)
+    STOW_CLEAR: 0.75,              // margine dallo scafo prima di salire (× ANC_K sotto)
+    HANG_CLEAR: 0.40,              // appesa dritta sotto la cubia: margine dallo scafo (× ANC_K sotto)
     EDGE_H: 0.10,                  // il fuso scavalca la cubia a questa altezza sopra il suo foro
     OVER_T: 1.5,                   // durata dello scavalcamento del capo di banda (s)
     SLIDE_V: 1.0,                  // trascinata sul ponte fino al punto di partenza (m/s)
@@ -43773,12 +45042,25 @@ const boatLevel = (function () {
     WRAP_LIFT: 0.95,               // l'ancora gira ALTA (sopra le zampe del granchio) e scende a fine giro
     WRAP_HANG: 1.22,               // mentre gira pende quasi dritta dall'anello: giro stretto (< 0,8 m dal palo)
     WRAP_SETTLE: 0.15,             // a fine giro la croce sta ancora 0,15 rad sopra la posa finale
-    BITE: 0.02                     // la punta di una marra entra di 2 cm nella pelle
+    BITE: 0.02,                    // la punta di una marra entra di 2 cm nella pelle
+    OVER_S: 0.70,                  // scavalcamento del capo di banda: corsa dell'anello lungo il fuso (× ANC_K sotto)
+    // RIPOSO (2026-12-04, richiesta utente: "meno ragdoll, da ferma si muove troppo")
+    REST_DAMP_V: 4, REST_DAMP_W: 7, // smorzamento sul ponte senza dito: si assesta subito
+    SLEEP_T: 0.3,                  // ferma così a lungo → dorme (era 0,6)
+    WAKE_PULL: 0.12,               // addormentata: solo uno strattone vero della catena la sveglia
+    CHAIN_SLEEP_T: 0.5,            // catena ferma così a lungo con l'ancora che dorme → dorme anche lei
+    CHAIN_SLEEP_V: 0.08            // ...sotto questa velocità dei nodi (m/s)
   };
+  // misure legate alla GRANDEZZA del ferro: tarate col rampino a SCALE 0,5,
+  // seguono la scala (2026-12-04: rimpicciolito, il sistema restava quello grande)
+  const ANC_K = ANC.SCALE / 0.5;
+  ANC.STOW_CLEAR *= ANC_K; ANC.HANG_CLEAR *= ANC_K; ANC.OVER_S *= ANC_K;
+  ANC.HOOK_GAP *= ANC_K; ANC.WRAP_R0 = Math.max(0.4, ANC.WRAP_R0 * ANC_K);
   // capo della catena: foro della cubia sul capo di banda di prua (coord. locali della barca)
   const ANC_FAIR_L = new T.Vector3(0, 0.775, -3.70);
-  // dove compare: il vecchio posto del barile (locale barca), un metro sopra il fondo
-  const ANC_SPAWN_L = new T.Vector3(0.62, 1.45, -2.55);
+  // dove compare (locale barca), un metro sopra il fondo: spostata a destra
+  // del vecchio posto del barile (x 0.62 → 1.0, 2026-12-04; murata a ~1.39)
+  const ANC_SPAWN_L = new T.Vector3(1.0, 1.45, -2.55);
   // sezioni solide della barca (locali, verificate sulla geometria vera):
   // fondo scafo a 0.40 (quasi tutta la barca), ponte a 0.16 nel pozzetto di
   // prua, murata spessa ANC_WALL_T fino alla cima del capo di banda
@@ -43855,8 +45137,8 @@ const boatLevel = (function () {
     // giro della catena attorno al palo: percorso fisso nel riferimento di
     // hoopMount (anello → elica), gli ultimi K nodi ci stanno inchiodati
     las: { K: 0, n: 0, pts: [], cum: null, len: 0, ring: new T.Vector3() },
-    // catena
-    X: null, P: null, C: null, n: 0, firstLen: 0, maxN: 0
+    // catena (chainSleep: ferma a riposo sul ponte, viaggia con la barca senza fisica)
+    X: null, P: null, C: null, n: 0, firstLen: 0, maxN: 0, chainSleep: false, chainStill: 0
   };
   for (let i = 0; i < 260; i++) anchor.las.pts.push(new T.Vector3());
   anchor.las.cum = new Float32Array(260);
@@ -44539,6 +45821,7 @@ const boatLevel = (function () {
     if (!A.built) buildAnchor();
     boatGroup.updateMatrixWorld(true);
     A.on = true; A.held = false; A.flying = false; A.hauling = false; A.sleep = false; A.still = 0;
+    A.chainSleep = false; A.chainStill = 0;
     A.pos.copy(ANC_SPAWN_L).applyMatrix4(boatGroup.matrixWorld);
     A.q.setFromEuler(new T.Euler(1.2, 0.55, 0.35));
     // punto di partenza: finché non si posa vale la comparsa (poi la posa di riposo, ancStep)
@@ -44573,7 +45856,7 @@ const boatLevel = (function () {
     A.on = false; A.spawned = false; A.held = false; A.flying = false; A.hauling = false; A.sleep = false;
     A.hooked = false; A.homeOk = false; A.ret.ph = null; A.launched = false; A.haulStuck = 0;
     A.toss.ph = null; A.las.K = 0; A.las.n = 0;
-    A.n = 0; A.hist.length = 0; _boatPrevOk = false;
+    A.n = 0; A.hist.length = 0; _boatPrevOk = false; A.chainSleep = false; A.chainStill = 0;
     if (A.grp) A.grp.visible = false;
     if (A.chain) { A.chain.visible = false; A.chain.count = 0; }
     if (A.fair) A.fair.visible = false;
@@ -44661,7 +45944,8 @@ const boatLevel = (function () {
       const k = (n - 1) * 3;
       let dx = X[k] - _av2.x, dy = X[k + 1] - _av2.y, dz = X[k + 2] - _av2.z;
       let d = Math.hypot(dx, dy, dz);
-      if (d > S + 0.01 && A.sleep) ancWake();
+      // addormentata la catena non la smuove (dondolio della barca): solo uno strattone vero
+      if (d > S + ANC.WAKE_PULL && A.sleep) ancWake();
       if (pin0 >= n && d > S && d > 1e-9) {
         _an.set(dx / d, dy / d, dz / d);
         _ar.copy(A.ring).applyQuaternion(A.q);
@@ -44676,7 +45960,7 @@ const boatLevel = (function () {
         dx = _av2.x - X[0]; dy = _av2.y - X[1]; dz = _av2.z - X[2];
         d = Math.hypot(dx, dy, dz);
         const tot = chainTotal();
-        if (d > tot + 0.01 && A.sleep) ancWake();
+        if (d > tot + ANC.WAKE_PULL && A.sleep) ancWake();
         if (d > tot && !A.sleep) {
           _an.set(-dx / d, -dy / d, -dz / d);
           _ar.copy(A.ring).applyQuaternion(A.q);
@@ -44716,7 +46000,8 @@ const boatLevel = (function () {
         const den = wa * wa + wb * wb;
         if (den < 1e-6) continue;
         const s = _hbS2.pen / den, nx = _hbS2.nx, ny = _hbS2.ny, nz = _hbS2.nz;
-        for (const [k, w] of [[a, wa], [b, wb]]) {
+        for (let e = 0; e < 2; e++) {
+          const k = e ? b : a, w = e ? wb : wa;
           if (!w) continue;
           X[k] += nx * s * w; X[k + 1] += ny * s * w; X[k + 2] += nz * s * w;
           // via la velocità che entra nell'ostacolo (scivola, non rimbalza)
@@ -44798,12 +46083,17 @@ const boatLevel = (function () {
 
     // --- smorzamenti e limiti ---
     if (A.held) {
-      A.v.multiplyScalar(Math.exp(-2.5 * h)); A.w.multiplyScalar(Math.exp(-3.5 * h));
+      // (ferro piccolo = poca inerzia: senza freno sulla rotazione la presa la fa girare a trottola)
+      A.v.multiplyScalar(Math.exp(-2.5 * h)); A.w.multiplyScalar(Math.exp(-6 * h));
       // tenuta: niente giri vorticosi (le punte dei ganci passerebbero lo scafo)
       if (A.v.lengthSq() > ANC.HELD_VMAX * ANC.HELD_VMAX) A.v.setLength(ANC.HELD_VMAX);
       if (A.w.lengthSq() > 49) A.w.setLength(7);
     }
     else if (A.hauling) { A.v.multiplyScalar(Math.exp(-1.2 * h)); A.w.multiplyScalar(Math.exp(-1.5 * h)); }
+    else if (nc > 0 && A.boatContact && !A.flying) {
+      // appoggiata sul ponte senza dito: si assesta subito, niente dondolii da bambola di pezza
+      A.v.multiplyScalar(Math.exp(-ANC.REST_DAMP_V * h)); A.w.multiplyScalar(Math.exp(-ANC.REST_DAMP_W * h));
+    }
     else { A.w.multiplyScalar(Math.exp(-0.15 * h)); }
     if (A.v.lengthSq() > 1600) A.v.setLength(40);
     if (A.w.lengthSq() > 625) A.w.setLength(25);
@@ -44812,9 +46102,9 @@ const boatLevel = (function () {
 
     // --- riposo: ferma e appoggiata (non sulla balena, non in acqua) ---
     if (!A.held && nc >= 2 && !A.whaleContact && A.pos.y > 0.2 &&
-        A.v.lengthSq() < 0.004 && A.w.lengthSq() < 0.015) {
+        A.v.lengthSq() < 0.01 && A.w.lengthSq() < 0.06) {
       A.still += h;
-      if (A.still > 0.6) {
+      if (A.still > ANC.SLEEP_T) {
         A.sleep = true; A.v.set(0, 0, 0); A.w.set(0, 0, 0);
         // la prima posa sul ponte vicino alla comparsa = PUNTO DI PARTENZA (ci torna col verricello)
         if (!A.homeOk && A.boatContact) {
@@ -44858,8 +46148,9 @@ const boatLevel = (function () {
         A.pos.applyMatrix4(_bD); A.q.premultiply(_bqD).normalize();
         A.pPrev.applyMatrix4(_bD); A.qPrev.premultiply(_bqD).normalize();
       }
+      // (catena addormentata: viaggia TUTTA con la barca, come un pezzo solo)
       for (let i = 1; i < A.n; i++) {
-        if (A.C[i] !== 1) continue;
+        if (A.C[i] !== 1 && !A.chainSleep) continue;
         const k = i * 3;
         _av1.set(A.X[k], A.X[k + 1], A.X[k + 2]).applyMatrix4(_bD);
         _av2.set(A.P[k], A.P[k + 1], A.P[k + 2]).applyMatrix4(_bD);
@@ -44951,7 +46242,31 @@ const boatLevel = (function () {
 
     A.impact = 0;
     const h = dt / ANC.SUB;
-    for (let s = 0; s < ANC.SUB; s++) ancStep(h);
+    // a riposo sul ponte (ancora che dorme, nessuno la tocca): quando anche la
+    // catena si è fermata, niente più fisica — tutto viaggia con la barca
+    // (2026-12-04: meno ragdoll e niente costo per frame da ferma)
+    const restOnDeck = A.sleep && !A.held && !A.flying && !A.hauling && !A.launched &&
+      !A.hooked && !A.ret.ph && !A.toss.ph && Math.abs(chainTotal() - tot) < 1e-3;
+    if (!restOnDeck) { A.chainSleep = false; A.chainStill = 0; }
+    if (!A.chainSleep) {
+      for (let s = 0; s < ANC.SUB; s++) ancStep(h);
+      if (restOnDeck) {
+        // nodi quasi fermi da CHAIN_SLEEP_T → la catena dorme (velocità azzerate)
+        const X = A.X, P = A.P, vm = ANC.CHAIN_SLEEP_V * h;
+        let still = true;
+        for (let k = 3; k < A.n * 3 && still; k += 3) {
+          const dx = X[k] - P[k], dy = X[k + 1] - P[k + 1], dz = X[k + 2] - P[k + 2];
+          if (dx * dx + dy * dy + dz * dz > vm * vm) still = false;
+        }
+        A.chainStill = still ? A.chainStill + dt : 0;
+        if (A.chainStill > ANC.CHAIN_SLEEP_T) {
+          A.chainSleep = true;
+          for (let i = 0; i < A.n * 3; i++) P[i] = X[i];
+        }
+      }
+    } else {
+      A.X[0] = A.P[0] = _aFair.x; A.X[1] = A.P[1] = _aFair.y; A.X[2] = A.P[2] = _aFair.z;
+    }
 
     // riavvolta dal verricello: le marre possono incastrarsi in granchio o palo
     if (!A.hooked) ancTryHook();
@@ -45485,7 +46800,7 @@ const boatLevel = (function () {
     if (R.ph === "over") {
       // 1° tratto: l'anello arriva sulla cubia, il ferro si scosta dallo scafo;
       // 2°: l'anello passa dentro e il fuso fa leva sul capo di banda
-      const PHI1 = 0.70, PHI2 = 1.88, SMAX = 0.70, K = 0.35;
+      const PHI1 = 0.70, PHI2 = 1.88, SMAX = ANC.OVER_S, K = 0.35;
       const tt = Math.min(1, R.t / ANC.OVER_T);
       let phi;
       if (tt < K) {
@@ -45612,9 +46927,9 @@ const boatLevel = (function () {
     let hit = null;
     if (hits.length) hit = _av1.copy(hits[0].point);
     else {
-      // vicino a un punto dell'ancora sullo schermo (un dito, 44 px)
+      // vicino a un punto dell'ancora sullo schermo (un dito, GRAB_PX)
       const W = window.innerWidth, H = window.innerHeight;
-      let best = 44 * 44;
+      let best = ANC.GRAB_PX * ANC.GRAB_PX;
       for (const wp of A.wpts) {
         _av2.copy(wp).project(camera);
         if (_av2.z >= 1) continue;
@@ -56007,9 +57322,9 @@ const spaceLevel = (function () {
     // il giocatore (solo per gli alieni: la palla parte da lì)
     physWorld.addBody({ tag: "player", mask: SpacePhys.ACTORS, rest: 0.2, mu: 0.5,
                         shapes: [SpacePhys.capsule([0, 0.6, 0], [0, 1.8, 0], 0.7)],
-                        pre: (b) => {             // segue la camera (dai piedi agli occhi)
+                        pre: (b) => {             // segue la camera (dai piedi agli occhi, anche in volo: 09e)
                           const c = b.shapes[0];
-                          c.a.set(camera.position.x, 0.6, camera.position.z);
+                          c.a.set(camera.position.x, camera.position.y - 1.1, camera.position.z);
                           c.b.copy(camera.position);
                           c.ab.subVectors(c.b, c.a);
                           b.bc.copy(c.a).add(c.b).multiplyScalar(0.5);
@@ -56311,6 +57626,18 @@ const spaceLevel = (function () {
     return true;
   }
 
+  /* VOLO COL JETPACK nella boss (09e-jet-fly.js): dalla fine della cutscene del
+     5° canestro alla fine della boss (fino a quando il braccio comincia a
+     rientrare). Il giocatore vola nella zona degli alieni (flyBox, coordinate
+     della postazione: x, quota sopra l'asteroide, z verso il vortice) e non
+     entra nei corpi solidi del livello (stesso mondo fisico della palla). */
+  const FLY_BOX = { x0: ALIEN_BOX.x0, x1: ALIEN_BOX.x1,
+                    y0: -0.9, y1: ALIEN_BOX.y1 - 1.7,
+                    z0: -2.0, z1: 13.0 };
+  function flying() { return finale.done && (outro.stage === "off" || outro.stage === "wait"); }
+  function flyCollide(p, v, r) { physWorld.resolve(p, v, r, SpacePhys.BALL, 0, 0.3); }
+  const RAIL = FloorMove.rail(-2.4, 2.4);
+
   const mod = { id: "space", enter, exit, update, groundAt,
                 onBasket: updateMatchBoard,      // ogni canestro aggiorna il cartellone X/5
                 onComplete,                      // 5° canestro → cutscene finale
@@ -56323,7 +57650,11 @@ const spaceLevel = (function () {
                 // potenziamenti volanti (10b): niente dalla cutscene in poi (boss aliena)
                 powerupsBlocked: () => finale.active || finale.done,
                 gravityScale: 0.159135, launchScale: 0.6,
-                walkRail: FloorMove.rail(-2.4, 2.4) };   // movimento standard (09c): solo sull'asteroide (PAD_R)
+                // movimento standard (09c): solo sull'asteroide (PAD_R); in volo niente binario
+                get walkRail() { return flying() ? null : RAIL; },
+                // jetpack (09e): joystick fuori dalla palla, zona di volo, collisioni
+                flying, flyBox: FLY_BOX, flyCollide,
+                grabDown: JetFly.down, grabMove: JetFly.move, grabUp: JetFly.up, grabHeld: JetFly.held };
   registerLevel(mod);
   return mod;
 })();
