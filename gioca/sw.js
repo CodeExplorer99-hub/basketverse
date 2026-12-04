@@ -1,5 +1,5 @@
 /* generato da tools/build.mjs */
-const CACHE = "basketverse-vmx9g2d0c";
+const CACHE = "basketverse-vmx9g3pe1";
 const ASSETS = [
   "./index.html",
   "./vendor/three.min.js",
