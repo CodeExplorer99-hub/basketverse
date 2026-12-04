@@ -1026,23 +1026,6 @@ return fetch(m[1]).then(function(r){if(!r.ok)throw new Error(m[0]+" "+r.status);
       transform-origin: 50% 100%;
     }
   }
-  /* JOYSTICK DEL JETPACK (09e-jet-fly.js): nasce dove si appoggia il dito
-     (left/top dal JS = centro), il pomello segue il trascinamento. Non
-     intercetta i tocchi: i gesti li legge 09-input. */
-  #jet-stick {
-    position: fixed; z-index: 37; width: 120px; height: 120px;
-    margin: -60px 0 0 -60px; border-radius: 50%;
-    border: 2px solid rgba(255,255,255,.45);
-    background: radial-gradient(circle, rgba(255,255,255,.08), rgba(255,255,255,.16) 70%);
-    pointer-events: none; opacity: 0; transition: opacity .12s ease;
-  }
-  #jet-stick.on { opacity: 1; }
-  #jet-stick .jet-knob {
-    position: absolute; left: 50%; top: 50%; width: 52px; height: 52px;
-    border-radius: 50%; background: rgba(255,255,255,.55);
-    box-shadow: 0 2px 8px rgba(0,0,0,.45);
-    transform: translate(-50%, -50%);
-  }
   #tut-speaker img { display: block; width: 100%; height: 100%; border-radius: 50%; }
   #tut-spot {
     position: fixed; inset: 0; z-index: 37; pointer-events: none;
@@ -8192,8 +8175,12 @@ const VortexArm = (function () {
        forearm number   lunghezza della parte VISIBILE dell'avambraccio (1 = 7.7 m
                         nel modello; la mano non cambia)
        opaque  bool     squarcio pieno e scuro (niente dischi trasparenti/additivi)
-     Ritorna { update(t), setOpen(k 0..1), setEmerge(k 0..1), fist, point,
-     tipSide(i), crossPoint(i, out), setClose(k, P), sever(i, parent), restore() }. */
+       rift    bool     false = niente squarcio disegnato (il livello mette il suo
+                        portale; restano le luci rosse e il piano di taglio)
+     Ritorna { update(t), setOpen(k 0..1), setEmerge(k 0..1), fist, point, swing,
+     tipSide(i), crossPoint(i, out), setClose(k, P), sever(i, parent), restore() }.
+     swing (Quaternion): rotazione di tutto il braccio attorno al punto E (le
+     frustate del braccio nello spazio); identità = posa di riposo. */
   function build(parent, opts) {
     const lowQ = LOW;
     const s = opts.scale || 1;
@@ -8345,6 +8332,9 @@ const VortexArm = (function () {
     const arm = new T.Group();
     arm.name = "vortexArm";
     const restPos = E.clone().addScaledVector(Z, -IN_WALL * s);
+    const armPos = restPos.clone();          // posizione senza swing (uscita dal buco)
+    const swing = new T.Quaternion();        // rotazione attorno a E (inst.swing)
+    const placeArm = () => arm.position.copy(armPos).sub(E).applyQuaternion(swing).add(E);
     arm.position.copy(restPos);
     arm.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(X, Y, Z));
     arm.scale.setScalar(s);
@@ -8413,6 +8403,8 @@ const VortexArm = (function () {
     const camDir = cam.clone().sub(handC).normalize();
     const rimPos = handC.clone().addScaledVector(camDir, -2.2 * s).add(new T.Vector3(0, 0.5 * s, 0));
     const rift = buildVortexRift(parent, E, N, rimPos, s, !!opts.wall, !!opts.opaque, lowQ);
+    const showRift = opts.rift !== false;
+    if (!showRift) rift.g.visible = false;
 
     // tutta la lunghezza del braccio (dita comprese) oltre il piano dello squarcio:
     // arretrandolo di tanto lungo l'asse sparisce del tutto dietro al buco
@@ -8478,12 +8470,13 @@ const VortexArm = (function () {
           rift: { obj: rift.g, holeR: opts.opaque ? 2.35 : 2.3, rimR: 2.25, rimTube: 0.45 }
         };
       },
-      open: 1, emerge: 1,
+      open: 1, emerge: 1, swing,
       // pugno (0..1): le dita si chiudono, il dito `point` resta teso (indica)
       fist: 0, point: 0,
       update(t) {
         _vaQ.setFromEuler(_vaE.set(Math.sin(t * 0.5) * 0.012, Math.sin(t * 0.37 + 1) * 0.015, 0));
-        arm.quaternion.copy(baseQ).multiply(_vaQ);
+        arm.quaternion.copy(swing).multiply(baseQ).multiply(_vaQ);
+        placeArm();
         if (cut) {
           // il taglio segue il dito staccato (lo muove il livello)
           cut.fg.g.updateWorldMatrix(true, false);
@@ -8508,14 +8501,15 @@ const VortexArm = (function () {
       // apertura dello squarcio (0 = chiuso/invisibile, 1 = pieno)
       setOpen(k) {
         inst.open = k;
-        rift.g.visible = k > 0.001;
+        rift.g.visible = showRift && k > 0.001;
         rift.g.scale.setScalar(s * Math.max(0.001, k));
       },
       // uscita del braccio dallo squarcio (0 = tutto dentro, 1 = posa piena)
       setEmerge(k) {
         inst.emerge = k;
         arm.visible = k > 0.001;
-        arm.position.copy(restPos).addScaledVector(Z, -(1 - k) * emergeLen);
+        armPos.copy(restPos).addScaledVector(Z, -(1 - k) * emergeLen);
+        placeArm();
         // il polso (da ~LF−0.6) è oltre il piano, bordo tubo compreso, da k ≈ 0.62
         setBend(_vaSmooth(0.64, 1.0, k));
       },
@@ -8556,7 +8550,7 @@ const VortexArm = (function () {
       // lo squarcio si richiude stringendosi attorno al punto P (k 0 → 1):
       // centro che scivola su P, raggio che cala fino a fasciare il dito
       setClose(k, P) {
-        rift.g.visible = true;
+        rift.g.visible = showRift;
         rift.g.position.copy(riftBase).lerp(_cw.copy(P).addScaledVector(N, 0.03), k);
         rift.g.scale.setScalar(s * (1 - 0.83 * k));
       },
@@ -8581,6 +8575,8 @@ const VortexArm = (function () {
       // rimette tutto a posto (dito riattaccato, squarcio al suo centro, niente pugno)
       restore() {
         inst.fist = 0;
+        swing.identity();
+        placeArm();
         rift.g.position.copy(riftBase);
         if (!cut) return;
         const fg = cut.fg;
@@ -25211,9 +25207,11 @@ const BlackBallSplit = (function () {
    la scala del propulsore). Più SCINTILLE (Points in coordinate mondo) e una
    LUCE arancione tremolante fra i due ugelli (non su LOW).
 
-   SPINTA: solo dal joystick (JetFly.thrust, 09e). FUOCO SOLO IN MOVIMENTO:
-   da fermo fiamme, nucleo, luce e scintille spariscono (sfumano in ~0,3 s);
-   LED e arroventamento dell'ugello seguono la spinta.
+   SPINTA: solo dal volante a due dita (JetFly.thrust, 09e). FUOCO SOLO IN
+   MOVIMENTO: da fermo fiamme, nucleo, luce e scintille spariscono (sfumano in
+   ~0,3 s); LED e arroventamento dell'ugello seguono la spinta.
+   DANNI (JetFly.damage, colpi degli alieni): il fuoco perde colpi, sempre più
+   spesso man mano che i guanti si rovinano, e i LED alti sfarfallano.
 
    AGGANCI: si costruisce nell'enter dello spazio (Jetpack.attach: texture,
    gusci e luce nascono sotto il vortice del teletrasporto; accendere una
@@ -25249,7 +25247,7 @@ const Jetpack = (function () {
   const sides = [];                        // un guanto per lato
   let leds = [], tiMat = null;
   let light = null, sparks = null;
-  const st = { thrust: 0, heat: 0, t: 0 };
+  const st = { thrust: 0, heat: 0, t: 0, cough: 1, coughT: 0 };
 
   /* =========================================================
      TEXTURE COTTE (stesso schema del kit 05h2: height/albedo/rough,
@@ -26182,7 +26180,16 @@ const Jetpack = (function () {
     st.thrust += (want - st.thrust) * (1 - Math.exp(-(want > st.thrust ? 7 : 8) * dt));
     if (want === 0 && st.thrust < 0.004) st.thrust = 0;
     const th = st.thrust;
-    const fire = Math.min(1, th / FIRE_ON);
+    // guanti ROVINATI dai colpi degli alieni (JetFly.damage 0..1): il fuoco perde
+    // colpi, sempre più spesso e più a lungo man mano che si rovinano
+    const dmg = JetFly.damage();
+    st.coughT -= dt;
+    if (st.coughT <= 0) {
+      const out = dmg > 0 && Math.random() < 0.15 + 0.55 * dmg;
+      st.cough = out ? 0.12 : 1;
+      st.coughT = out ? 0.05 + 0.15 * Math.random() * (0.5 + dmg) : 0.12 + 0.5 * Math.random() * (1 - 0.7 * dmg);
+    }
+    const fire = Math.min(1, th / FIRE_ON) * st.cough;
     st.heat += (th - st.heat) * (1 - Math.exp(-0.7 * dt));
     const flick = 0.88 + 0.08 * Math.sin(t * 61.0) + 0.06 * Math.sin(t * 23.7 + 1.3);
     const vel = JetFly.velocity();
@@ -26228,7 +26235,7 @@ const Jetpack = (function () {
     }
     tiMat.emissiveIntensity = 0.15 + 2.6 * st.heat * st.heat;
     const lit = th * 5;
-    for (let i = 0; i < leds.length; i++) leds[i].emissiveIntensity = Math.max(0, Math.min(1, lit - i)) * 2.2 + 0.04;
+    for (let i = 0; i < leds.length; i++) leds[i].emissiveIntensity = Math.max(0, Math.min(1, lit - i)) * 2.2 * (i < 5 - Math.round(dmg * 4) ? 1 : st.cough) + 0.04;
 
     // luce arancione delle fiamme, fra gli ugelli accesi
     if (light) {
@@ -27223,7 +27230,6 @@ function onUp(e) {
   powerWrap.style.opacity = 0;
   aimDots.visible = false;
   const l = computeLaunch();
-  JetFly.aimRelease();                  // volo col jetpack (09e): la visuale resta dove hai mirato
   if (l.power > 0.07) {
     // la traiettoria parte dal punto della palla afferrato dal cursore
     ball.x += l.ox; ball.y += l.oy; ball.z += l.oz;
@@ -27418,7 +27424,6 @@ function aimFromDrag(axN, elN) {
    UNICA fonte della conversione: la usa computeLaunch per il giocatore e la
    usa l'AVVERSARIO della sfida 1 vs 1 (bot oggi, giocatore online domani,
    19b-arena-bot.js), così i due tiri sono identici per costruzione. */
-const JETFLY_EL_MAX = 1.45;   // rad: tetto dell'elevazione del tiro in volo (09e)
 function launchFromAim(power, azAim, elAim, flick, yaw, stone) {
   const LV = (level.active && level.current && level.current.launchScale != null)
     ? level.current.launchScale : 1;
@@ -27427,12 +27432,7 @@ function launchFromAim(power, azAim, elAim, flick, yaw, stone) {
   // Elevazione del tiro normale = quella radiale della mira + arco base.
   // GITTATA: verticalità leggera e progressiva sul tiro TESO (bias d'elevazione
   // sull'arco base). Vedi 01b-stats.
-  // VOLO COL JETPACK (09e): l'elevazione parte dallo sguardo verticale (pb),
-  // così si tira dove si guarda anche in alto o in basso. Fuori dal volo pb = 0.
-  const pb = jetFlying() && !game.slingshotOn ? (game.camBasePitch || 0) : 0;
-  const elevN = Math.max(Math.max(-JETFLY_EL_MAX, -AIM_EL_MAX + Math.min(0, pb)),
-    Math.min(Math.min(JETFLY_EL_MAX, FLICK_ELEV_MAX + Math.max(0, pb)),
-    elAim + BASE_ARC + Stats.gittataLift() + pb));
+  const elevN = Math.max(-AIM_EL_MAX, Math.min(FLICK_ELEV_MAX, elAim + BASE_ARC + Stats.gittataLift()));
   // PALLA DI PIETRA: gittata orizzontale ridotta (non porta lontano come il
   // pallone). Tocca solo l'orizzontale: la salita (vy) resta identica, così il
   // lancio "parte" uguale ma cade più corto. Applicato anche alla linea di mira,
@@ -28173,35 +28173,38 @@ function slingPitchPoint(p, cx, cy, cz) {
   return p;
 }
 /* ============================================================
-   VOLO COL JETPACK — boss fight dello SPAZIO (dal 2026-12-04)
+   VOLO COI GUANTI A REAZIONE — boss fight dello SPAZIO (dal 2026-12-04;
+   comandi a VOLANTE con due dita dal 2026-12-04 sera, richiesta utente)
    ------------------------------------------------------------
    Vale nei livelli che dichiarano flying() (oggi solo lo spazio, dalla fine
-   della cutscene del 5° canestro alla fine della boss). Il modello (dal
-   2026-12-04 guanti a reazione, un propulsore per mano, con le fiamme) è in
-   08l-jetpack.js: qui solo movimento e comandi
-   (thrust/velocity gli dicono quanto spingere e dove si va).
+   della cutscene del 5° canestro fino all'ingresso nel portale del braccio).
+   Il modello (guanti a reazione, un propulsore per mano, con le fiamme) è in
+   08l-jetpack.js: qui solo movimento e comandi (thrust/velocity/damage gli
+   dicono quanto spingere, dove si va e quanto sono rovinati i guanti).
 
-   - JOYSTICK: toccando e tenendo premuto FUORI dalla palla, dove appoggi il
-     dito nasce un joystick virtuale (#jet-stick); trascinando dai la
-     direzione. Movimento 3D LIBERO rispetto alla visuale: dito in su =
-     avanti dove guardi (anche in alto o in basso), in giù = indietro, di
-     lato = di fianco. Inerzia morbida (ACCEL), velocità piena SPEED.
-     Il giocatore resta nella zona del livello (flyBox) e non entra nei corpi
+   - SOLO IN AVANTI, in 3D libero: si vola sempre verso dove si guarda; non si
+     può andare indietro né di lato.
+   - DUE DITA sullo schermo = si vola avanti. Le due dita sono un VOLANTE:
+       ruotarle (come un volante) gira la visuale a destra/sinistra, e finché
+       restano ruotate continua a girare;
+       spostarle INSIEME in su/in giù alza/abbassa la visuale.
+     Con un dito solo, o nessuno, la spinta si spegne e si plana fino a fermarsi.
+   - PC (mouse): tasto sinistro tenuto = le due dita; trascinando a destra/
+     sinistra si gira, in su/in giù si alza/abbassa lo sguardo.
+   - NIENTE TIRI in questa fase: in volo ogni tocco è del volante (grabDown li
+     prende tutti, anche quelli sulla palla).
+   - DANNI (setHits): ogni colpo degli alieni rovina i guanti e toglie velocità.
+   - CONTRACCOLPO (knock): la frustata del braccio rilancia indietro il
+     giocatore; per un attimo i comandi non rispondono.
+   - Il giocatore resta nella zona del livello (flyBox) e non entra nei corpi
      solidi (flyCollide: asteroide, pianeti, braccio, massi...).
-     Un tocco secco con la palla in volo resta "prossimo tiro" (09-input).
-   - TIRO: toccando la palla si tira come sempre. SOLO in volo la visuale
-     SEGUE il dito che carica il tiro (dove miri, lì guardi: sensazione di
-     tiro vero) e al rilascio resta lì; il tiro parte dalla visuale (anche
-     in alto o in basso). È l'unico modo di girare la visuale in volo: niente
-     sguardo a trascinamento né doppio tocco che ricentra.
-   - CONSIGLIO DI IVO: al via della boss la palla spiega i comandi (stile dei
-     tutorial: icona a sinistra, battute di max 4 s, un tocco le salta);
-     completato appena si usa il jetpack. Una volta per salvataggio.
+   - CONSIGLIO DI IVO (JetTip, qui sotto): al via della boss; da riscrivere
+     coi comandi nuovi (lo decide l'utente).
 
-   Agganci: 09-input (grabDown/Move/Up/Held del livello, aimRelease in onUp,
-   elevazione del tiro dallo sguardo in launchFromAim), 09b (shotViewYaw/offset, niente
-   ricentraggio), 09d (palla e mani seguono lo sguardo verticale), 12-loop
-   (update dopo la camminata), 18-level-space (flying, flyBox, flyCollide).
+   Agganci: 09-input (grabDown/Move/Up/Held del livello), 09b (niente
+   ricentraggio in volo), 09d (palla e mani seguono lo sguardo verticale),
+   12-loop (update dopo la camminata), 18-level-space (flying, flyBox,
+   flyCollide, setHits, knock).
    ============================================================ */
 /* Si vola adesso? Dichiarata (non dentro il modulo): la chiedono anche
    visuale e mani (09b, 09d) già durante l'avvio, prima che JetFly esista. */
@@ -28211,24 +28214,34 @@ function jetFlying() {
 }
 
 const JetFly = (function () {
-  const STICK_R = 60;          // px: corsa piena del joystick
-  const DEAD = 0.12;           // zona morta (frazione della corsa)
-  const SPEED = 3.6;           // m/s a corsa piena
-  const ACCEL = 3.0;           // 1/s: prontezza della spinta (inerzia del jetpack)
+  const SPEED = 4.0;           // m/s coi guanti integri
+  const HIT_LOSS = 0.15;       // velocità persa a ogni colpo ricevuto
+  const SPEED_MIN = 0.3;       // mai sotto il 30%
+  const ACCEL = 2.4;           // 1/s: prontezza della spinta (inerzia)
+  const GLIDE = 0.9;           // 1/s: senza spinta si rallenta piano fino a fermarsi
+  const YAW_RATE = 1.5;        // rad/s a volante girato del tutto
+  const WHEEL_FULL = 1.2;      // rad di rotazione delle dita per girare al massimo
+  const WHEEL_DEAD = 0.08;     // rad: zona morta del volante
+  const PITCH_RATE = 1.0;      // rad/s a dita spostate del tutto
+  const PITCH_FULL = 0.22;     // frazione dell'altezza dello schermo per il passo pieno
+  const PITCH_DEAD = 0.03;
+  const MOUSE_FULL = 0.25;     // PC: frazione della larghezza per girare al massimo
+  const KICK_DAMP = 1.4;       // 1/s: il contraccolpo si spegne
   const BODY_R = 0.45;         // m: sfera di collisione attorno agli occhi
   const EYE = 1.70;            // occhi sopra la postazione (12-loop)
-  const TAP_PX = 12;           // un tocco che si muove meno di così è un tocco secco
-  const TAP_MS = 350;
-  const AIM_FOLLOW = 12;       // 1/s: la visuale insegue la mira mentre carichi
 
   /* ---------- stato ---------- */
-  const stick = { held: false, x0: 0, y0: 0, nx: 0, ny: 0, t0: 0, moved: 0 };
-  const vel = new T.Vector3();                 // velocità (coord. scena)
-  const _p = new T.Vector3(), _f = new T.Vector3(), _r = new T.Vector3(), _d = new T.Vector3();
-  const _up = new T.Vector3(0, 1, 0);
-  let baseEl = null, knobEl = null;
+  const fingers = new Map();   // dita sullo schermo: id → { x, y }
+  let wheel = null;            // volante: { a: id, b: id, ang0, my0 }
+  let mouse = null;            // PC: { x0, y0, x, y }
+  const vel = new T.Vector3();                 // velocità di crociera (coord. scena)
+  const kick = new T.Vector3();                // contraccolpo (coord. scena)
+  const _out = new T.Vector3(), _tot = new T.Vector3();
+  const _p = new T.Vector3(), _f = new T.Vector3(), _d = new T.Vector3();
+  let stun = 0;                // s di comandi sordi dopo un contraccolpo
+  let hits = 0;                // colpi ricevuti (li conta il livello)
   let wasOn = false;
-  let push = 0;                                // spinta chiesta dal joystick (0..1), per il modello (08l)
+  let push = 0;                // spinta (0..1), per il modello (08l)
 
   function mod() {
     const m = level.current;
@@ -28240,125 +28253,121 @@ const JetFly = (function () {
            game.cannonMode || DialogCam.busy();
   }
 
-  /* ---------- joystick a schermo ---------- */
-  function nodes() {
-    if (baseEl) return true;
-    baseEl = document.createElement("div");
-    baseEl.id = "jet-stick";
-    baseEl.setAttribute("aria-hidden", "true");
-    knobEl = document.createElement("div");
-    knobEl.className = "jet-knob";
-    baseEl.appendChild(knobEl);
-    document.body.appendChild(baseEl);
-    return true;
-  }
-  function showStick(v) {
-    if (!nodes()) return;
-    if (v) {
-      baseEl.style.left = stick.x0 + "px";
-      baseEl.style.top = stick.y0 + "px";
-      knobEl.style.transform = "translate(-50%, -50%)";
+  /* ---------- dita e mouse (letti qui: servono due dita insieme) ---------- */
+  const onHud = (t) => t instanceof Element && !!t.closest("button, a, input, select, [id$='-badge']");
+  function readTouches(e) {
+    isGhostMouse(e);                         // 09-input: segna l'ora del tocco (mouse fantasma)
+    const seen = new Set();
+    for (const t of e.touches) {
+      if (onHud(t.target)) continue;
+      seen.add(t.identifier);
+      fingers.set(t.identifier, { x: t.clientX, y: t.clientY });
     }
-    baseEl.classList.toggle("on", v);
+    for (const id of [...fingers.keys()]) if (!seen.has(id)) fingers.delete(id);
+    // volante: le prime due dita; se una si stacca si riprende da capo
+    if (wheel && !(fingers.has(wheel.a) && fingers.has(wheel.b))) wheel = null;
+    if (!wheel && fingers.size >= 2 && on()) {
+      const [a, b] = fingers.keys();
+      const A = fingers.get(a), B = fingers.get(b);
+      wheel = { a, b, ang0: Math.atan2(B.y - A.y, B.x - A.x), my0: (A.y + B.y) / 2 };
+    }
   }
+  window.addEventListener("touchstart", readTouches, { passive: true });
+  window.addEventListener("touchmove", readTouches, { passive: true });
+  window.addEventListener("touchend", readTouches, { passive: true });
+  window.addEventListener("touchcancel", readTouches, { passive: true });
+  window.addEventListener("mousedown", (e) => {
+    if (e.button !== 0 || isGhostMouse(e) || onHud(e.target) || !on()) return;
+    mouse = { x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY };
+  });
+  window.addEventListener("mousemove", (e) => {
+    if (!mouse || isGhostMouse(e)) return;
+    mouse.x = e.clientX; mouse.y = e.clientY;
+  });
+  window.addEventListener("mouseup", (e) => { if (e.button === 0) mouse = null; });
+  window.addEventListener("blur", () => { fingers.clear(); wheel = null; mouse = null; });
 
-  /* ---------- gesti (dal livello: grabDown/Move/Up/Held, 09-input) ---------- */
-  function down(p) {
-    if (!on() || blocked() || stick.held) return stick.held;
-    // sulla palla in mano si tira: il joystick nasce solo fuori
-    if (ball.state === "ready" && ballZone(p) === 0) return false;
-    stick.held = true;
-    stick.x0 = p.x; stick.y0 = p.y;
-    stick.nx = stick.ny = 0;
-    stick.t0 = performance.now();
-    stick.moved = 0;
-    showStick(true);
-    return true;
-  }
-  function move(p) {
-    if (!stick.held) return;
-    let dx = p.x - stick.x0, dy = p.y - stick.y0;
-    const d = Math.hypot(dx, dy);
-    stick.moved = Math.max(stick.moved, d);
-    if (d > STICK_R) { dx *= STICK_R / d; dy *= STICK_R / d; }
-    stick.nx = dx / STICK_R;
-    stick.ny = dy / STICK_R;
-    if (knobEl) knobEl.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
-  }
-  function up() {
-    if (!stick.held) return;
-    const tap = stick.moved < TAP_PX && performance.now() - stick.t0 < TAP_MS;
-    release();
-    // palla in volo o a terra: il tocco secco resta "prossimo tiro"
-    if (tap && (ball.state === "flying" || ball.state === "done")) tapForNextShot();
-  }
-  function release() {
-    stick.held = false;
-    stick.nx = stick.ny = 0;
-    showStick(false);
-  }
-  function held() { return stick.held; }
+  /* ---------- gesti dal 09-input: in volo ogni tocco è del volante ---------- */
+  function down() { return on() && !blocked(); }
+  function held() { return on() && (fingers.size > 0 || !!mouse); }
+  function move() {}
+  function up() {}
 
-  /* ---------- tiro: la visuale segue la mira ---------- */
-  function aiming() {
-    return on() && drag.active && !game.camMove && ball.state === "ready" && !game.slingshotOn;
+  // volante: turn = rotazione delle dita (rad, + = senso orario a schermo),
+  // lift = spostamento verticale del punto medio (frazione dello schermo, + = giù)
+  const _st = { on: false, turn: 0, lift: 0 };
+  function steer() {
+    _st.on = false; _st.turn = 0; _st.lift = 0;
+    if (wheel) {
+      const A = fingers.get(wheel.a), B = fingers.get(wheel.b);
+      const da = Math.atan2(B.y - A.y, B.x - A.x) - wheel.ang0;
+      _st.on = true;
+      _st.turn = Math.atan2(Math.sin(da), Math.cos(da));
+      _st.lift = ((A.y + B.y) / 2 - wheel.my0) / window.innerHeight;
+    } else if (mouse) {
+      _st.on = true;
+      _st.turn = (mouse.x - mouse.x0) / (window.innerWidth * MOUSE_FULL) * WHEEL_FULL;
+      _st.lift = (mouse.y - mouse.y0) / window.innerHeight;
+    }
+    return _st;
   }
-  // rilascio del tiro (09-input onUp, dopo computeLaunch): la visuale resta dove hai mirato
-  function aimRelease() {
-    if (!on() || game.slingshotOn) return;
-    game.camBaseYaw = (game.camBaseYaw || 0) + (game.aimAz || 0);
-    game.camBasePitch = viewPitchClamp((game.camBasePitch || 0) + (game.aimEl || 0));
-  }
+  const ramp = (v, dead, full) => {
+    const a = Math.abs(v);
+    return a <= dead ? 0 : Math.sign(v) * Math.min(1, (a - dead) / (full - dead));
+  };
 
   /* ---------- per frame (12-loop, dopo la camminata) ---------- */
   function update(dt) {
     const fly = on();
     if (fly !== wasOn) {
       wasOn = fly;
-      if (!fly) { release(); vel.set(0, 0, 0); push = 0; }
+      if (!fly) { vel.set(0, 0, 0); kick.set(0, 0, 0); push = 0; stun = 0; mouse = null; }
+      wheel = null;
     }
     JetTip.update(dt, fly);
     if (!fly) return;
-    if (blocked() && stick.held) release();
+    const s = blocked() ? null : steer();
+    if (stun > 0) stun = Math.max(0, stun - dt);
+    const live = !!(s && s.on) && stun <= 0;
 
-    // visuale agganciata alla mira mentre si carica il tiro
-    if (aiming()) {
-      const k = 1 - Math.exp(-AIM_FOLLOW * dt);
-      game.viewYaw += ((game.camBaseYaw || 0) + (game.aimAz || 0) - game.viewYaw) * k;
-      const tp = viewPitchClamp((game.camBasePitch || 0) + (game.aimEl || 0));
-      game.viewPitch += (tp - (game.viewPitch || 0)) * k;
-    }
-
-    // spinta voluta: avanti = dove guarda la camera, di lato = sua destra
-    let sx = stick.nx, sy = stick.ny;
-    const mag = Math.hypot(sx, sy);
-    push = mag < DEAD ? 0 : Math.min(1, (mag - DEAD) / (1 - DEAD));
-    if (mag < DEAD) { sx = sy = 0; }
-    else {
-      const m2 = push / mag;
-      sx *= m2; sy *= m2;
+    // volante: gira e alza/abbassa la visuale (resta dove la lasci)
+    if (live) {
+      game.viewYaw = (game.viewYaw || 0) - ramp(s.turn, WHEEL_DEAD, WHEEL_FULL) * YAW_RATE * dt;
+      game.viewPitch = viewPitchClamp((game.viewPitch || 0) - ramp(s.lift, PITCH_DEAD, PITCH_FULL) * PITCH_RATE * dt);
+      game.camBaseYaw = game.viewYaw;
+      game.camBasePitch = game.viewPitch;
       JetTip.used();
     }
+
+    // spinta: solo in avanti, dove guarda la camera; senza dita si plana e si ferma
+    push = live ? 1 : 0;
     camera.getWorldDirection(_f);
-    _r.crossVectors(_f, _up).normalize();
-    _d.copy(_f).multiplyScalar(-sy * SPEED).addScaledVector(_r, sx * SPEED);
-    vel.lerp(_d, 1 - Math.exp(-ACCEL * dt));
-    if (vel.lengthSq() < 1e-6 && !stick.held) { vel.set(0, 0, 0); return; }
+    _d.copy(_f).multiplyScalar(live ? SPEED * speedK() : 0);
+    vel.lerp(_d, 1 - Math.exp(-(live ? ACCEL : GLIDE) * dt));
+    kick.multiplyScalar(Math.exp(-KICK_DAMP * dt));
+    if (vel.lengthSq() < 1e-6 && kick.lengthSq() < 1e-6) { vel.set(0, 0, 0); kick.set(0, 0, 0); return; }
 
     // nuova posizione degli occhi (coord. scena), fuori dai corpi solidi
     const m = mod();
-    _p.set(playerSpot.x, EYE + playerSpot.y, -playerSpot.z).addScaledVector(vel, dt);
-    if (m.flyCollide) m.flyCollide(_p, vel, BODY_R);
+    _tot.copy(vel).add(kick);
+    const sp0 = _tot.length();
+    _p.set(playerSpot.x, EYE + playerSpot.y, -playerSpot.z).addScaledVector(_tot, dt);
+    if (m.flyCollide) {
+      m.flyCollide(_p, _tot, BODY_R);
+      // l'urto toglie la parte di velocità che spingeva dentro l'ostacolo
+      const sp1 = _tot.length();
+      if (sp1 < sp0 - 1e-4) { const k = sp1 / sp0; vel.multiplyScalar(k); kick.multiplyScalar(k); }
+    }
     // dentro la zona di volo del livello (postazione: x, y, z fisici)
     const B = m.flyBox;
     let x = _p.x, y = _p.y - EYE, z = -_p.z;
     if (B) {
-      if (x < B.x0) { x = B.x0; if (vel.x < 0) vel.x = 0; }
-      if (x > B.x1) { x = B.x1; if (vel.x > 0) vel.x = 0; }
-      if (y < B.y0) { y = B.y0; if (vel.y < 0) vel.y = 0; }
-      if (y > B.y1) { y = B.y1; if (vel.y > 0) vel.y = 0; }
-      if (z < B.z0) { z = B.z0; if (vel.z > 0) vel.z = 0; }   // scena z = −fisica z
-      if (z > B.z1) { z = B.z1; if (vel.z < 0) vel.z = 0; }
+      if (x < B.x0) { x = B.x0; vel.x = Math.max(0, vel.x); kick.x = Math.max(0, kick.x); }
+      if (x > B.x1) { x = B.x1; vel.x = Math.min(0, vel.x); kick.x = Math.min(0, kick.x); }
+      if (y < B.y0) { y = B.y0; vel.y = Math.max(0, vel.y); kick.y = Math.max(0, kick.y); }
+      if (y > B.y1) { y = B.y1; vel.y = Math.min(0, vel.y); kick.y = Math.min(0, kick.y); }
+      if (z < B.z0) { z = B.z0; vel.z = Math.min(0, vel.z); kick.z = Math.min(0, kick.z); }   // scena z = −fisica z
+      if (z > B.z1) { z = B.z1; vel.z = Math.max(0, vel.z); kick.z = Math.max(0, kick.z); }
     }
     place(x, y, z);
   }
@@ -28370,8 +28379,19 @@ const JetFly = (function () {
     camTargetCur.x += x - ox; camTargetCur.y += y - oy; camTargetCur.z -= z - oz;
   }
 
-  return { on, down, move, up, held, aimRelease, update,
-           thrust: () => push, velocity: () => vel };
+  /* ---------- danni e contraccolpi (dal livello) ---------- */
+  function speedK() { return Math.max(SPEED_MIN, 1 - HIT_LOSS * hits); }
+  function setHits(n) { hits = Math.max(0, n | 0); }
+  // contraccolpo: velocità (coord. scena) e secondi di comandi sordi
+  function knock(v, secs) {
+    kick.copy(v);
+    vel.set(0, 0, 0);
+    stun = Math.max(stun, secs || 0);
+  }
+
+  return { on, down, move, up, held, update, setHits, knock,
+           thrust: () => push, velocity: () => _out.copy(vel).add(kick),
+           damage: () => Math.min(1, hits / 4) };
 })();
 
 /* ============================================================
@@ -56351,6 +56371,7 @@ const spaceLevel = (function () {
 
   // --- fondo stellato (texture di nebulosa) ---
   let bgTex = null;
+  let skyDome = null;               // skydome: segue il giocatore (sfondo infinitamente lontano)
 
   // --- canestro sul pianeta in lontananza ---
   const HOOP_Z = 5.0;               // distanza (world z) del pianeta-canestro (7.5 → 2.5 → 4.5, ora +0.5 m a 5.0). Pianeta, crepe e palo derivano tutti da qui → l'incastro nella superficie resta coerente.
@@ -56398,116 +56419,68 @@ const spaceLevel = (function () {
   const ufoHome = new T.Vector3();   // posizione di riposo del rig (per il reset dopo la cutscene)
 
   // --- FINALE (5° canestro): il canestro si stacca e fluttua via, l'UFO va al
-  //     centro-fondo e sparisce dentro un VORTICE ROSSO che si apre nel vuoto;
-  //     poi dal vortice esce lentamente il BRACCIO gigante nero squamato che
-  //     protende la mano artigliata verso il giocatore (modello condiviso
-  //     05f-vortex-arm.js, dall'immagine 7XMsY.jpg). Apertura della boss fight. ---
-  let vortexArm = null;                          // { update, setOpen, setEmerge }
-  const VX_E = new T.Vector3(-1.5, 8.5, -23);    // centro del vortice (three): al centro, alto sul fondo
-  const VX_W = new T.Vector3(4.5, 4.4, -13.5);   // l'avambraccio punta da qui verso il giocatore (mano a destra del vortice)
-  const VX_SCALE = 1.6;                          // taglia del braccio (garage = 1)
+  //     centro-fondo e sparisce dentro il PORTALE DEL BRACCIO che si apre in
+  //     fondo allo spazio; poi dal portale esce lentamente il BRACCIO gigante
+  //     nero squamato (modello condiviso 05f-vortex-arm.js, dall'immagine
+  //     7XMsY.jpg). Apertura della boss fight. ---
+  let vortexArm = null;                          // { update, setOpen, setEmerge, swing, fist, ... }
+  // PORTALE DEL BRACCIO (dal 2026-12-04 sera, al posto del vortice rosso):
+  // stesso stile dei portali di viaggio (makeRiftPortal, 21-hub-9: contorno
+  // etereo che respira, specchio con la veduta) ma rosso, e nello specchio
+  // SOLO NERO E ROSSO (veduta cotta qui, bakePortalView). Molto in fondo, al
+  // centro. È la META della boss: entrarci = vittoria.
+  const PORTAL_C = new T.Vector3(0, 4.0, -28);   // centro (scena): in fondo, al centro della visuale
+  const PORTAL_K = 1.3;                          // portale e braccio +30% rispetto al vecchio vortice
+  const PORTAL_R = 2.35 * 1.6 * PORTAL_K;        // raggio: vecchio squarcio (2.35 × taglia 1.6) +30% ≈ 4.9 m
+  const PORTAL_COLORS = { a: 0xc4100c, b: 0xff5a2a };   // fascia: rosso cupo → rosso acceso
+  let portal = null, portalG = null;
+  const VX_E = PORTAL_C;                         // il braccio attraversa il portale nel suo centro
+  const VX_W = new T.Vector3(5.0, 1.5, -18.5);   // l'avambraccio punta da qui verso il giocatore (mano a destra)
+  const VX_SCALE = 1.6 * PORTAL_K;               // taglia del braccio (garage = 1): +30%
   const VX_FOREARM = 0.7;                        // avambraccio visibile −30% rispetto al garage (la mano resta uguale)
-  const UFO_CENTER = new T.Vector3(0, 6.2, -18);   // tappa intermedia: l'UFO va al centro-fondo
-  const _ufoInto = VX_E.clone();                   // punto d'ingresso: il centro del vortice
+  const UFO_CENTER = new T.Vector3(0, 5.5, -20); // tappa intermedia: l'UFO va al centro-fondo
+  const _ufoInto = VX_E.clone();                 // punto d'ingresso: il centro del portale
   const finale = {
     active: false, t: 0, done: false,
     hoopFrom: new T.Vector3(), ufoFrom: new T.Vector3(), ufoScale0: 0.4
   };
+  // il portale guarda il giocatore (+z scena): è anche il piano di taglio di
+  // braccio e alieni (ciò che sta dietro non si vede)
+  const VX_N = new T.Vector3(0, 0, 1);
+  const VX_U = new T.Vector3(1, 0, 0);           // destra del portale
+  const VX_V = new T.Vector3(0, 1, 0);           // alto del portale
 
-  // --- FINE DELLA BOSS (tutti gli alieni morti): la mano si chiude a pugno
-  //     tenendo l'INDICE teso e il braccio rientra LENTAMENTE nel vortice; il
-  //     vortice però si richiude PRIMA che l'ultimo dito sia dentro: si stringe
-  //     attorno all'indice e lo trancia. Il pezzo tagliato (carne viva e osso
-  //     nel taglio) resta fuori e fluttua sullo sfondo. Fasi: wait → retract →
-  //     close → float. ---
-  const OUTRO_WAIT = 1.8;        // s dopo l'ultimo scoppio (i pezzi di carne volano ancora)
-  const RETRACT_DUR = 8.0;       // durata del rientro del braccio (s)
-  const FIST_DUR = 1.6;          // la mano si chiude a pugno all'inizio del rientro
-  const CUT_FINGER = 0;          // l'indice: resta teso, è l'ultimo a rientrare
-  const CLOSE_AT = 2.3;          // m di artiglio ancora fuori quando il vortice comincia a chiudersi
-  const CLOSE_DUR = 0.45;        // chiusura a scatto (accelera)
-  const RETURN_AFTER = 5.0;      // s dopo il taglio (boss finita): ritorno in palestra
-  const outro = { stage: "off", t: 0, ct: 0, finger: null, locked: false,
-                  P: new T.Vector3(), home: new T.Vector3(), radii: null,
-                  // corpo rigido del dito tagliato: baricentro (scena e locale), velocità,
-                  // velocità angolare, inerzia per unità di massa, scala, sfere, corpo fisico
-                  com: new T.Vector3(), comL: new T.Vector3(), vel: new T.Vector3(), w: new T.Vector3(),
-                  k2: 1, sc: 1, spheres: null, body: null };
-  const armBodies = [];          // corpi fisici del braccio: [avambraccio+palmo, dita 0..4]
+  // --- BOSS FIGHT (dal 2026-12-04 sera, richiesta utente): si vola coi guanti
+  //     a reazione (09e) fino a ENTRARE nel portale del braccio. Niente tiri.
+  //     Il braccio carica frustate sempre diverse: chi viene colpito è
+  //     rilanciato indietro. Dal portale escono alieni senza fine che si
+  //     lanciano veloci addosso al giocatore e spariscono sullo sfondo: ogni
+  //     alieno che colpisce rovina i guanti (meno velocità); al 5° colpo si
+  //     perde e si riparte dall'inizio del livello, coi tiri che si avevano. ---
+  const LOSE_HITS = 5;
+  const boss = { state: "off", hits: 0 };        // off → fight → won / lost
 
-  // --- ALIENI del finale (modello condiviso 05j-alien.js, lo stesso del garage).
-  //     Quando il braccio ha finito di uscire, dal vortice escono 10 alieni:
-  //     una COPPIA ogni 15 s. Sbucano dal buco (piano di taglio del vortice),
-  //     poi fluttuano senza peso: spinte a impulsi sincronizzate col "respiro"
-  //     del corpo, inerzia, derive lente, pause sospese a fissare il giocatore,
-  //     inclinazione in curva; corpi solidi (fisica del livello). Ognuno
-  //     scoppia in pezzi di carne dopo ALIEN_HP colpi di palla. Il loro
-  //     attacco: RUBANO la palla del contatore dei tiri (vedi ALIENI LADRI). ---
-  const ALIEN_TOTAL = 10;
-  const ALIEN_EVERY = 15.0;                      // secondi fra una coppia e la successiva
+  // --- ALIENI della boss (modello condiviso 05j-alien.js, lo stesso del garage) ---
+  const ALIEN_POOL = LOW ? 8 : 12;               // alieni in scena al massimo (escono senza fine)
   const ALIEN_R = 0.7;                           // raggio del modello (garage 0.55)
   const ALIEN_EMERGE_AT = 15.4;                  // istante della cutscene in cui il braccio è tutto fuori
-  const VX_N = new T.Vector3(0, 1.7, 0).sub(VX_E).normalize();          // il vortice guarda la camera
-  const VX_U = new T.Vector3().crossVectors(new T.Vector3(0, 1, 0), VX_N).normalize();   // destra del buco
-  const VX_V = new T.Vector3().crossVectors(VX_N, VX_U);                                 // alto del buco
-  // punti d'uscita sul disco (m, in U/V): lontani dal braccio, che occupa il
-  // centro e scende verso destra
-  const ALIEN_SLOTS = [[-2.3, 0.2], [-1.6, 1.7], [0.2, 2.3], [-1.7, -1.5], [1.6, 1.6]];
-  // zona in cui fluttuano (coord. scena): fra il vortice e il giocatore
-  const ALIEN_BOX = { x0: -6.5, x1: 6.5, y0: 1.0, y1: 7.5, z0: -16.5, z1: -6.0 };
+  const ALIEN_EVERY = [1.1, 2.2];                // s fra un'uscita e la successiva
+  const ALIEN_EMERGE = [0.7, 1.0];               // s per uscire dal portale
+  const EMERGE_R = [3.0, PORTAL_R - 0.9];        // m dal centro: fuori dal braccio, dentro lo specchio
+  const ALIEN_SPEED = [6.5, 9.0];                // m/s di picchiata sul giocatore
+  const ALIEN_ACC = 10;                          // m/s²: quanto in fretta prende velocità
+  const ALIEN_TURN = 1.6;                        // rad/s: quanto sterza per inseguirti (si può schivare)
+  const ALIEN_LIFE = 12;                         // s: oltre, sparisce comunque
+  const LEAVE_AFTER = 7;                         // m oltre il giocatore: poi sparisce sullo sfondo
+  const LEAVE_T = 0.6;                           // s per sparire (si rimpicciolisce)
+  const PLAYER_HIT_R = 0.45;                     // m: raggio del giocatore (dagli occhi ai piedi) per i colpi
   // corpo fisico dell'alieno: sfera un filo più larga del corpo (occhi e labbra sporgono)
   const ALIEN_BODY = 1.02;
-  // raggio di CONTATTO con la palla: la faccia (occhi, palpebre, labbra) sporge
-  // fino a ~1.1 R e il corpo respira/pulsa di qualche %; con 1.02 la palla
-  // entrava nella faccia prima di rimbalzare e sembrava passarci attraverso
-  const ALIEN_HIT = 1.12;
   const AVOID_M = 1.4;                           // margine con cui l'alieno "sente" gli ostacoli e vira prima
   const alienR = (a) => ALIEN_R * a.size * ALIEN_BODY;
   let alienTpl = null;
   const aliens = [];
-  const swarm = { active: false, t: 0, spawned: 0 };
-
-  // --- DANNO AI NEMICI: meccanica STANDARD del danno da palla (BallDamage,
-  //     05a-ball-damage.js): ALIEN_HP colpi, ai primi lampo rosso + scossone
-  //     (la palla rimbalza e gli dà una piccola spinta); all'ultimo SCOPPIA in
-  //     pezzi di carne, occhi e bava che volano a gravità zero e rimbalzano
-  //     sugli oggetti (AlienModel.buildGibs). ---
-  const ALIEN_HP = BallDamage.HP;                // colpi per far scoppiare un alieno
-  let gibs = null;                               // pool dei pezzi di carne
-
-  // --- ALIENI LADRI (boss fight): a intervalli casuali UN alieno alla volta
-  //     sale LENTAMENTE verso la palla del contatore "SHOTS AVAILABLE", la
-  //     fissa, la annusa, spalanca le fauci e la AFFERRA con la bocca (−1 tiro;
-  //     la palla del contatore sparisce solo 2 s). Poi la porta nel vortice:
-  //     se ci arriva il tiro è perso e dopo 10 s riesce a bocca vuota. Basta UN
-  //     colpo di palla (anche senza ucciderlo) e la sputa: la palla torna come
-  //     una calamita al contatore, che si gonfia un attimo e ridà il tiro.
-  //     Con meno di STEAL_MIN_SHOTS tiri (01-config) non rubano: RIDONO.
-  //     Fasi del ladro: approach → sniff → windup → lunge → chomp → shake →
-  //     flee → escape. La palla rubata ("loot"): off → bait (appena passata
-  //     dal contatore al mondo) → mouth → spit → magnet → off. ---
-  const THEFT_FIRST = [6, 10];                   // primo furto: s dopo la fine della cutscene
-  const THEFT_GAP = [8, 18];                     // fra la fine di un furto e il successivo
-  const GRAB_DIST = 7.0;                         // la palla si prende a 7 m dalla camera, lungo il raggio del contatore
-  const BITE_TILT = 1.2;                         // il ladro morde dal BASSO: faccia rivolta in su verso la palla
-  const MOUTH_IN = 0.80;                         // centro della palla dentro la bocca (× R lungo l'asse)
-  const MOUTH_BALL_R = 0.24;                     // raggio della palla GRANDE in bocca (m, a taglia 1)
-  const MOUTH_GRIP = 0.1;                        // bocca serrata sulla palla: le zanne affondano nel cuoio
-  const HOVER_BACK = 0.6;                        // sosta: bocca a 0.6 m dalla palla
-  const WINDUP_BACK = 0.25;                      // carica: arretra di altri 25 cm prima dello scatto
-  const STEAL_T = { sniff: 0.7, windup: 0.45, lunge: 0.16, chomp: 0.14, shake: 0.6, escape: 1.8 };
-  const APPROACH_MAX = 14;                       // s: se non arriva alla palla (bloccato) rinuncia
-  const FLEE_V = 1.5;                            // m/s verso il vortice con la palla in bocca
-  const REEMERGE_DELAY = 10;                     // s dentro il vortice prima di riuscire a bocca vuota
-  const LAUGH_DUR = 2.4;                         // risata (= playAlienLaugh)
-  const SPIT_T = 0.3;                            // la palla sputata vola libera prima del richiamo
-  const MAGNET_END = 1.2;                        // profondità (m) a cui la palla "tocca" il contatore
-  const theft = { timer: 0, thief: null };
-  const loot = { mesh: null, state: "off", refund: false, t: 0, dur: 0, r: 0, r0: 0, rT: 0,
-                 v: new T.Vector3(), nx0: 0, ny0: 0, depth0: 0, rn0: 0 };
-  const _mouthL = new T.Vector3();               // centro palla nella bocca (locale alieno, taglia 1)
-  const _anc = { x: 0, y: 0, r: 0 };
-  const _ray = new T.Vector3(), _camF = new T.Vector3(), _lp = new T.Vector3(), _ZERO = new T.Vector3();
+  const swarm = { active: false, timer: 0 };
   const rndIn = (r) => r[0] + Math.random() * (r[1] - r[0]);
 
   // --- FISICA VERA del livello (18-level-space-phys.js): ogni oggetto solido
@@ -56928,7 +56901,7 @@ const spaceLevel = (function () {
 
   /* ---------- avvio / reset della cutscene finale ---------- */
   function startSpaceFinale() {
-    if (finale.active) return;
+    if (finale.active || finale.done) return;
     build();
     finale.active = true;
     finale.t = 0;
@@ -56949,9 +56922,7 @@ const spaceLevel = (function () {
   // Ferro, tabellone e zona-canestro (10-physics) leggono hoop.y/z: li porto
   // lontanissimo sotto il vuoto; il palo lo ricava dal mesh (syncHoopPolePhysics),
   // quindi sposto giù anche hoopGroup. hoop.x resta com'è: la camera lo usa per
-  // mirare (camTarget) e non deve girarsi. Con hoop.y così in basso anche la
-  // chiusura anticipata del tiro "palla scesa sotto il ferro" (checkShotEnd) non
-  // scatta più: il tiro resta vivo finché vola, e i colpi agli alieni contano.
+  // mirare (camTarget) e non deve girarsi.
   // Tutto ripristinato da enter() (placeHoop) e dall'uscita dal livello.
   function parkHoopPhysics() {
     // il mesh va riparcheggiato a ogni frame: la FASE 1 lo riposiziona finché
@@ -56968,8 +56939,11 @@ const spaceLevel = (function () {
   // riporta la scena allo stato normale (usata da enter/exit)
   function resetSpaceFinale() {
     finale.active = false; finale.t = 0; finale.done = false;
-    resetOutro();
-    if (vortexArm) { vortexArm.setOpen(0); vortexArm.setEmerge(0); }
+    boss.state = "off"; boss.hits = 0;
+    JetFly.setHits(0);
+    resetWhip();
+    if (vortexArm) { vortexArm.restore(); vortexArm.setOpen(0); vortexArm.setEmerge(0); }
+    if (portal) { portal.setTear(0, 0, 0, 0, 0); portal.setReveal(0, 0); }
     resetAliens();
     if (matchRig) {
       matchRig.visible = true;
@@ -57006,11 +56980,16 @@ const spaceLevel = (function () {
       if (k > 0) matchRig.position.lerpVectors(finale.ufoFrom, UFO_CENTER, k);
     }
 
-    // FASE 3 — il vortice rosso si apre nel vuoto (5.0 → 6.6 s) e poi RESTA:
-    //          non si richiude. È un corpo solido (disco + crosta): palla e alieni ci rimbalzano.
-    if (vortexArm) vortexArm.setOpen(ss((T0 - 5.0) / 1.6));
+    // FASE 3 — in fondo si apre il PORTALE DEL BRACCIO (5.0 → 6.6 s) e poi RESTA.
+    //          Si accendono anche le luci rosse del braccio (lo squarcio del 05f
+    //          qui non si disegna: c'è il portale).
+    {
+      const k = ss((T0 - 5.0) / 1.6);
+      if (portal) portal.setReveal(k, k);
+      if (vortexArm) vortexArm.setOpen(k);
+    }
 
-    // FASE 4 — l'UFO entra nel vortice e sparisce (6.8 → 9.0 s)
+    // FASE 4 — l'UFO entra nel portale e sparisce (6.8 → 9.0 s)
     if (matchRig) {
       const k = ss((T0 - 6.8) / 2.2);
       if (k > 0) {
@@ -57020,7 +56999,7 @@ const spaceLevel = (function () {
       }
     }
 
-    // FASE 5 — dal vortice esce LENTAMENTE il braccio gigante (9.4 → 15.4 s),
+    // FASE 5 — dal portale esce LENTAMENTE il braccio gigante (9.4 → 15.4 s),
     //          fino a protendere la mano aperta verso il giocatore; un leggero
     //          tremore di camera mentre avanza.
     if (vortexArm) {
@@ -57029,315 +57008,283 @@ const spaceLevel = (function () {
       if (k > 0 && k < 1) game.shake = Math.max(game.shake, 0.25);
     }
 
-    // FASE 6 — braccio tutto fuori: dal vortice cominciano a uscire gli alieni
-    if (T0 >= ALIEN_EMERGE_AT && !swarm.active && swarm.spawned === 0) swarm.active = true;
+    // FASE 6 — braccio tutto fuori: dal portale cominciano a uscire gli alieni
+    if (T0 >= ALIEN_EMERGE_AT && !swarm.active) { swarm.active = true; swarm.timer = 0; }
 
-    // FINE — cutscene conclusa: sblocca l'input. Il canestro resta "sparito";
-    // vortice e braccio restano in scena, qui si innesterà la boss fight aliena.
+    // FINE — cutscene conclusa: sblocca l'input e parte la boss fight (volo
+    // coi guanti verso il portale, frustate del braccio, alieni)
     if (T0 >= 16.2 && !finale.done) {
       finale.done = true;
       finale.active = false;
       level.transitioning = false;
-      theft.thief = null;
-      theft.timer = rndIn(THEFT_FIRST);   // boss fight: fra poco il primo alieno ladro
+      boss.state = "fight";
+      boss.hits = 0;
+      JetFly.setHits(0);
+      startWhipPhase("rest");
     }
   }
 
-  // DEV (☝️): salta alla fine della boss — cutscene del 5° canestro chiusa di
-  // colpo (canestro parcheggiato, UFO sparito, vortice aperto, braccio fuori) e
-  // tutti e 10 gli alieni già morti: al frame dopo parte updateOutro.
-  function skipToBossEnd() {
-    if (outro.stage !== "off") return;
-    if (!finale.done) {
-      startSpaceFinale();
-      updateSpaceFinale(16.3, 0);          // tutte le fasi in un colpo solo
-    }
-    resetAliens();
+  // il punto degli occhi del giocatore (coord. scena), anche in volo
+  const eyePos = (out) => out.set(playerSpot.x, playerSpot.y + 1.70, -playerSpot.z);
+  const _eye = new T.Vector3();
+
+  /* ---------- fine della boss: dentro il portale si vince, al 5° colpo si perde ---------- */
+  // Il giocatore entra nello specchio del portale (davanti al suo piano, dentro
+  // il cerchio): vittoria vera dello spazio (markLevelCompleted: il livello non
+  // riappare nel portale) e ritorno all'hub.
+  function checkPortalEntry() {
+    if (boss.state !== "fight") return;
+    if (playerSpot.z < FLY_BOX.z1 - 0.2) return;
+    eyePos(_eye);
+    if (Math.hypot(_eye.x - PORTAL_C.x, _eye.y - PORTAL_C.y) > PORTAL_R - 0.6) return;
+    boss.state = "won";
     swarm.active = false;
-    swarm.spawned = ALIEN_TOTAL;
-    for (const a of aliens) { a.state = "dead"; a.g.visible = false; }
-  }
-
-  /* ---------- fine della boss: braccio che rientra, dito tranciato ---------- */
-  function resetOutro() {
-    if (outro.locked) level.transitioning = false;
-    outro.stage = "off"; outro.t = 0; outro.ct = 0; outro.finger = null; outro.locked = false;
-    if (vortexArm) vortexArm.restore();
-    // corpo fisico del dito: di nuovo intero
-    if (outro.radii) {
-      const d = armBodies[1 + CUT_FINGER].shapes[0].d;
-      for (let i = 0; i < outro.radii.length; i++) d[i * 4 + 3] = outro.radii[i];
-      outro.radii = null;
-    }
-  }
-
-  function updateOutro(dt) {
-    if (!vortexArm) return;
-    const ss = (x) => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); };
-
-    if (outro.stage === "off") {
-      // tutti e 10 usciti e tutti scoppiati → parte la fine
-      if (!finale.done || aliens.length < ALIEN_TOTAL || swarm.spawned < ALIEN_TOTAL) return;
-      for (const a of aliens) if (a.state !== "dead") return;
-      outro.stage = "wait"; outro.t = 0;
-      return;
-    }
-    outro.t += dt;
-
-    if (outro.stage === "wait") {
-      // lascia volare i pezzi dell'ultimo scoppio e finire il tiro in corso
-      if (outro.t < OUTRO_WAIT || ball.state === "flying") return;
-      outro.stage = "retract"; outro.t = 0;
-      level.transitioning = true;        // cutscene: niente tiri
-      outro.locked = true;
-      resetBall();
-      return;
-    }
-
-    if (outro.stage === "retract" || outro.stage === "close") {
-      // il braccio torna dentro piano; la mano si chiude a pugno, l'indice resta teso
-      vortexArm.point = CUT_FINGER;
-      vortexArm.fist = ss(outro.t / FIST_DUR);
-      vortexArm.setEmerge(1 - ss(outro.t / RETRACT_DUR));
-      game.shake = Math.max(game.shake, 0.18);
-      if (outro.stage === "retract") {
-        // si chiude quando fuori è rimasto SOLO l'indice (le altre dita, chiuse
-        // a pugno, sono già dentro); di scorta, comunque prima che rientri tutto
-        const tip = vortexArm.tipSide(CUT_FINGER);
-        let others = -1e9;
-        for (let i = 0; i < vortexArm.count; i++) if (i !== CUT_FINGER) others = Math.max(others, vortexArm.frontSide(i));
-        if ((tip <= CLOSE_AT && others < -0.2) || tip <= 1.2) { outro.stage = "close"; outro.ct = 0; AudioFX.playBuzzer(); }
-        return;
-      }
-      // il vortice si stringe attorno all'indice, sempre più in fretta
-      outro.ct += dt;
-      const k = Math.min(1, outro.ct / CLOSE_DUR);
-      vortexArm.crossPoint(CUT_FINGER, outro.P);
-      vortexArm.setClose(k * k, outro.P);
-      if (k >= 1) severFinger();
-      return;
-    }
-
-    if (outro.stage === "float") {
-      updateFingerBody(dt);
-      // boss finita: input bloccato fino al ritorno, così un ultimo tiro sbagliato
-      // non fa scattare il game over dopo la vittoria. Dopo RETURN_AFTER s si
-      // sblocca (runTransition parte solo a transitioning spento) e si torna a casa.
-      if (outro.locked && outro.t >= RETURN_AFTER) {
-        outro.locked = false;
-        level.transitioning = false;
-        runTransition(exitLevel, "VITTORIA!");
-      }
-    }
-  }
-
-  /* ---------- il dito tranciato come CORPO RIGIDO ----------
-     Niente gravità: deriva lenta attorno a dove si è chiuso il vortice (molla
-     debolissima) e ruota sul proprio baricentro. Le sue sfere di collisione (le
-     stesse del braccio, senza quelle rimaste dentro al vortice) toccano il mondo
-     fisico: pianeti, anelli, asteroide, massi, sole, giocatore. A ogni contatto
-     impulso vero sul punto toccato (rimbalzo + attrito) → il colpo lo fa anche
-     girare, come un oggetto pesante che sbatte. La palla lo spinge un poco
-     (pushFinger, da collideBallWorld). */
-  const FINGER_E = 0.3;          // rimbalzo (carne e osso: poco elastico)
-  const FINGER_MU = 0.4;         // attrito nel punto di contatto
-  const FINGER_BALL = 0.04;      // quota dell'urto della palla che il dito incassa (pesa molto di più)
-  const _fr = new T.Vector3(), _fp = new T.Vector3(), _fv = new T.Vector3(), _fx = new T.Vector3();
-  const _ft = new T.Vector3(), _fq = new T.Quaternion();
-
-  // impulso J (scena) applicato al dito nel punto P (scena)
-  function applyFingerImpulse(P, J) {
-    _fr.subVectors(P, outro.com);
-    outro.vel.add(J);
-    outro.w.addScaledVector(_fx.crossVectors(_fr, J), 1 / outro.k2);
-  }
-
-  // la palla tocca il dito: P punto di contatto, n normale (dal dito verso la
-  // palla, scena), imp = velocità d'urto della palla
-  function pushFinger(P, n, imp) {
-    if (outro.stage !== "float") return;
-    applyFingerImpulse(P, _ft.copy(n).multiplyScalar(-(1 + FINGER_E) * imp * FINGER_BALL));
-  }
-
-  function updateFingerBody(dt) {
-    const g = outro.finger, sc = outro.sc;
-    // deriva: molla debolissima verso "casa" + smorzamenti lievissimi
-    outro.vel.addScaledVector(_fv.subVectors(outro.home, outro.com), 0.015 * dt);
-    outro.vel.multiplyScalar(Math.exp(-0.08 * dt));
-    outro.w.multiplyScalar(Math.exp(-0.03 * dt));
-    outro.com.addScaledVector(outro.vel, dt);
-    const wl = outro.w.length();
-    if (wl > 1e-6) g.quaternion.premultiply(_fq.setFromAxisAngle(_fv.copy(outro.w).divideScalar(wl), wl * dt));
-
-    // contatti col mondo (il corpo del dito stesso escluso durante la sonda)
-    const self = outro.body, wasLive = self.live;
-    self.live = false;
-    for (let it = 0; it < 3; it++) {
-      let any = false;
-      for (const q of outro.spheres) {
-        _fr.set(q[0], q[1], q[2]).sub(outro.comL).multiplyScalar(sc).applyQuaternion(g.quaternion);
-        _fp.copy(outro.com).add(_fr);
-        if (!physWorld.probe(_fp, q[3] * sc, _hit, SpacePhys.ACTORS)) continue;
-        any = true;
-        const n = _hit.n;
-        outro.com.addScaledVector(n, _hit.depth + 1e-4);
-        // velocità del punto toccato (traslazione + rotazione)
-        _fv.crossVectors(outro.w, _fr).add(outro.vel);
-        const vn = _fv.dot(n);
-        if (vn >= 0) continue;
-        const e = Math.min(FINGER_E, _hit.body.rest);
-        _fx.crossVectors(_fr, n);
-        const j = -(1 + e) * vn / (1 + _fx.lengthSq() / outro.k2);
-        _fp.copy(outro.com).add(_fr);
-        applyFingerImpulse(_fp, _ft.copy(n).multiplyScalar(j));
-        // attrito: frena lo scivolamento del punto di contatto (fa rotolare)
-        _ft.copy(_fv).addScaledVector(n, -vn);
-        const vt = _ft.length();
-        if (vt > 1e-5) {
-          _ft.divideScalar(vt);
-          _fx.crossVectors(_fr, _ft);
-          const jt = Math.min(FINGER_MU * j, vt / (1 + _fx.lengthSq() / outro.k2));
-          applyFingerImpulse(_fp, _ft.multiplyScalar(-jt));
-        }
-        if (-vn > 0.25) {
-          AudioFX.playBounce(Math.min(0.5, -vn / 4) * 0.5);
-          game.shake = Math.max(game.shake, 0.12 * Math.min(1, -vn / 2));
-        }
-      }
-      if (!any) break;
-    }
-    self.live = wasLive;
-    // il gruppo del dito ha l'origine alla nocca: lo rimetto attorno al baricentro
-    g.position.copy(outro.comL).multiplyScalar(-sc).applyQuaternion(g.quaternion).add(outro.com);
-  }
-
-  // il vortice si chiude di scatto: l'indice è tranciato, il resto del braccio
-  // sparisce dentro; il pezzo rimasto fuori diventa un oggetto a sé
-  function severFinger() {
-    const cut = vortexArm.sever(CUT_FINGER, world);
-    vortexArm.setOpen(0);
-    vortexArm.setEmerge(0);             // braccio (senza il dito) sparito nel vortice
-    outro.finger = cut.g;
-    outro.stage = "float"; outro.t = 0;
-    // fisica: via le sfere del pezzo rimasto dentro (dietro al taglio)
-    const d = armBodies[1 + CUT_FINGER].shapes[0].d;
-    outro.radii = [];
-    // corpo rigido: sfere rimaste, baricentro (peso ∝ volume) e raggio d'inerzia
-    outro.body = armBodies[1 + CUT_FINGER];
-    outro.spheres = [];
-    outro.comL.set(0, 0, 0);
-    let mw = 0;
-    for (let i = 0; i < d.length; i += 4) {
-      outro.radii.push(d[i + 3]);
-      if (cut.local.distanceToPoint(_aTmp.set(d[i], d[i + 1], d[i + 2])) < -d[i + 3]) { d[i + 3] = -1000; continue; }
-      const r = d[i + 3], w = r * r * r;
-      outro.spheres.push([d[i], d[i + 1], d[i + 2], r]);
-      outro.comL.x += d[i] * w; outro.comL.y += d[i + 1] * w; outro.comL.z += d[i + 2] * w;
-      mw += w;
-    }
-    outro.comL.multiplyScalar(1 / mw);
-    const g = cut.g, sc = outro.sc = g.scale.x;
-    let k2 = 0;
-    for (const q of outro.spheres) {
-      k2 += q[3] ** 3 * ((q[0] - outro.comL.x) ** 2 + (q[1] - outro.comL.y) ** 2 + (q[2] - outro.comL.z) ** 2 + 0.4 * q[3] * q[3]);
-    }
-    outro.k2 = Math.max(0.05, (k2 / mw) * sc * sc);    // inerzia per unità di massa (m²)
-    outro.com.copy(outro.comL).multiplyScalar(sc).applyQuaternion(g.quaternion).add(g.position);
-    // spinta del taglio: si stacca verso il giocatore, poi va alla deriva
-    outro.home.copy(outro.P).addScaledVector(VX_N, 2.2).add(_aTmp.set(0, 0.6, 0));
-    outro.vel.copy(VX_N).multiplyScalar(0.55).add(_aTmp.set((Math.random() - 0.5) * 0.2, 0.15, 0));
-    outro.w.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(0.22);
-    spawnSparks(outro.P.x, outro.P.y, -outro.P.z, 28, false);
-    AudioFX.playChomp();
-    AudioFX.playSplat();
-    game.shake = Math.max(game.shake, 0.9);
-    // boss fight finita = vittoria vera dello spazio: il livello non riapparirà
-    // più nel portale (markLevelCompleted in 14-levels.js)
     markLevelCompleted("space");
+    AudioFX.playSwish();
+    runTransition(exitLevel, "VITTORIA!");
+  }
+  // 5° colpo degli alieni: si perde e si riparte dall'inizio del livello. I tiri
+  // disponibili non si toccano (restano quelli che erano).
+  function loseBoss() {
+    if (boss.state !== "fight") return;
+    boss.state = "lost";
+    swarm.active = false;
+    AudioFX.playAww();
+    runTransition(() => switchLevel(mod), "");
   }
 
   /* =========================================================
-     ALIENI DEL FINALE — uscita dal vortice e volo a gravità zero
+     IL BRACCIO A FRUSTATE
      ---------------------------------------------------------
-     Stati: idle (in attesa, invisibile) → emerge (sbuca dal buco lungo la
-     normale del vortice, strizzandosi mentre passa) → float (volo libero).
-     In volo niente gravità né attrito: l'alieno si governa da solo con spinte
-     a IMPULSI (il corpo si contrae e spinge, poi plana per inerzia), punta a
-     mete casuali nella zona fra vortice e giocatore, ogni tanto si ferma
-     sospeso a fissarti; si inclina nelle virate e si tiene lontano dagli
-     altri alieni e dal braccio.
+     Fasi: rest (respiro in posa) → charge (punta il giocatore, arretra di
+     lato e trema; la mano si chiude) → strike (la frustata: parte piano e
+     accelera, la mano si apre, spazza il punto dov'eri) → back (torna in posa).
+     Ogni frustata è diversa: piano della spazzata a caso attorno alla
+     direzione del giocatore, ampiezze e tempi a caso. Tutto il braccio ruota
+     attorno al centro del portale (vortexArm.swing) e resta davanti al
+     portale (il piano di taglio nasconde ciò che sta dietro).
+     Colpito durante la frustata = rilanciato indietro (JetFly.knock).
      ========================================================= */
-  const _aTo = new T.Vector3(), _aSteer = new T.Vector3(), _aAvoid = new T.Vector3();
+  const WHIP = {
+    rest: [0.8, 2.2],          // s di respiro fra una frustata e l'altra
+    charge: [1.0, 1.8],        // s di caricamento
+    strike: [0.32, 0.5],       // s della frustata
+    back: [1.2, 1.8],          // s di ritorno alla posa
+    wind: [0.8, 1.35],         // rad: quanto arretra caricando
+    follow: [0.6, 1.1],        // rad: quanto prosegue oltre il giocatore
+    front: 0.3,                // il braccio resta davanti al portale (coseno minimo con la sua normale)
+    reach: 17.5,               // m dal portale fino in fondo alla mano (taglia +30%)
+    thick: 2.4,                // m: mezzo spessore della spazzata (braccio + mano)
+    knock: 11,                 // m/s: rilancio all'indietro (lontano dal portale)
+    side: 4,                   // m/s: spinta nel verso della frustata
+    stun: 1.1,                 // s di comandi sordi dopo il colpo
+    fist: 0.85                 // quanto si chiude la mano caricando
+  };
+  const whip = { phase: "off", t: 0, dur: 0, a0: 0, a1: 0, ang: 0, hit: false,
+                 D: new T.Vector3(), A: new T.Vector3(), from: new T.Quaternion() };
+  const _wZ0 = new T.Vector3().subVectors(VX_W, VX_E).normalize();   // asse del braccio a riposo
+  const _wP = new T.Vector3(), _wB = new T.Vector3(), _wT = new T.Vector3(), _wV = new T.Vector3();
+  const _wQ = new T.Quaternion(), _wQ2 = new T.Quaternion(), _wE = new T.Euler();
+  const _ID = new T.Quaternion();
+
+  function resetWhip() {
+    whip.phase = "off"; whip.t = 0; whip.hit = false;
+    if (vortexArm) { vortexArm.swing.identity(); vortexArm.fist = 0; }
+  }
+  function startWhipPhase(p) {
+    whip.phase = p; whip.t = 0;
+    whip.dur = rndIn(WHIP[p] || WHIP.rest);
+    if (vortexArm) whip.from.copy(vortexArm.swing);
+  }
+
+  // direzione dal portale al giocatore, tenuta davanti al portale
+  function whipAim(out) {
+    out.subVectors(eyePos(_eye), VX_E).normalize();
+    const dn = out.dot(VX_N);
+    if (dn < WHIP.front) out.addScaledVector(VX_N, WHIP.front - dn).normalize();
+    return out;
+  }
+  // rotazione (swing) che porta l'asse a riposo su D ruotato di ang attorno ad A
+  function whipPose(D, A, ang, out) {
+    _wQ2.setFromUnitVectors(_wZ0, D);
+    return out.setFromAxisAngle(A, ang).multiply(_wQ2);
+  }
+  // fin dove si può ruotare D attorno ad A (verso sgn) restando davanti al portale
+  function whipRoom(D, A, sgn) {
+    let a = 0;
+    while (a < 1.6) {
+      const n = a + 0.05;
+      if (_wV.copy(D).applyAxisAngle(A, sgn * n).dot(VX_N) < WHIP.front) break;
+      a = n;
+    }
+    return a;
+  }
+  // una frustata nuova: piano della spazzata a caso attorno alla direzione del giocatore
+  function pickSweep() {
+    const D = whipAim(whip.D), A = whip.A;
+    for (let k = 0; k < 12; k++) {
+      A.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5);
+      A.addScaledVector(D, -A.dot(D));
+      if (A.lengthSq() < 1e-4) continue;
+      A.normalize();
+      const neg = whipRoom(D, A, -1), pos = whipRoom(D, A, 1);
+      if (neg < 0.55 || pos < 0.35) continue;
+      whip.a0 = Math.min(rndIn(WHIP.wind), neg);
+      whip.a1 = Math.min(rndIn(WHIP.follow), pos);
+      return;
+    }
+    // ripiego: spazzata orizzontale, corta
+    A.crossVectors(VX_N, D);
+    if (A.lengthSq() < 1e-4) A.set(0, 1, 0);
+    A.normalize();
+    whip.a0 = 0.5; whip.a1 = 0.35;
+  }
+
+  // il giocatore (P = occhi − portale) sta nella fetta spazzata fra gli angoli a e b?
+  function sweptPlayer(a, b) {
+    const D = whip.D, A = whip.A;
+    const P = _wP.subVectors(eyePos(_eye), VX_E);
+    const pa = P.dot(A);
+    if (Math.abs(pa) > WHIP.thick + PLAYER_HIT_R) return false;
+    P.addScaledVector(A, -pa);
+    const r = P.length();
+    if (r < 1 || r > WHIP.reach) return false;
+    _wB.crossVectors(A, D);                       // verso della spazzata, partendo da D
+    const ph = Math.atan2(P.dot(_wB), P.dot(D));
+    return ph >= Math.min(a, b) - 0.04 && ph <= Math.max(a, b) + 0.04;
+  }
+
+  // colpito: rilanciato indietro (lontano dal portale) e un po' nel verso della frustata
+  function whipHitPlayer() {
+    if (whip.hit || boss.state !== "fight") return;
+    whip.hit = true;
+    _wP.subVectors(eyePos(_eye), VX_E);
+    _wT.crossVectors(whip.A, _wP).normalize();    // tangente della spazzata nel punto del giocatore
+    _wV.copy(VX_N).multiplyScalar(WHIP.knock).addScaledVector(_wT, WHIP.side);
+    _wV.y += 1.0;
+    JetFly.knock(_wV, WHIP.stun);
+    game.shake = Math.max(game.shake, 1.0);
+    AudioFX.playSplat();
+    AudioFX.playBounce(1);
+    Haptics.pulse(220);
+  }
+
+  function updateWhip(dt, t) {
+    if (!vortexArm) return;
+    const S = vortexArm.swing;
+    const ss = (x) => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); };
+    if (whip.phase === "off") return;
+    // boss finita (vinta/persa): il braccio torna in posa e si ferma
+    if (boss.state !== "fight" && whip.phase !== "back") startWhipPhase("back");
+    whip.t += dt;
+    const u = Math.min(1, whip.t / whip.dur);
+
+    if (whip.phase === "rest") {
+      vortexArm.fist += (0 - vortexArm.fist) * (1 - Math.exp(-4 * dt));
+      if (u >= 1) { pickSweep(); startWhipPhase("charge"); }
+      return;
+    }
+
+    if (whip.phase === "charge") {
+      // segue il giocatore mentre carica (il piano della spazzata gira con lui)
+      const D = whipAim(whip.D), A = whip.A;
+      A.addScaledVector(D, -A.dot(D)).normalize();
+      const k = ss(u);
+      S.slerpQuaternions(whip.from, whipPose(D, A, -whip.a0, _wQ), k);
+      // tremore che cresce: il braccio è teso come una molla
+      const amp = 0.03 * k;
+      _wQ.setFromEuler(_wE.set(Math.sin(t * 23) * amp, Math.sin(t * 29 + 1) * amp, Math.sin(t * 19 + 2) * amp));
+      S.premultiply(_wQ);
+      vortexArm.fist = WHIP.fist * k;
+      if (k > 0.3) game.shake = Math.max(game.shake, 0.12 * k);
+      if (u >= 1) {
+        startWhipPhase("strike");
+        whip.ang = -whip.a0;
+        whip.hit = false;
+        AudioFX.playSwish();
+      }
+      return;
+    }
+
+    if (whip.phase === "strike") {
+      // parte piano e accelera fino in fondo (frustata), la mano si apre
+      const prev = whip.ang;
+      whip.ang = -whip.a0 + (whip.a0 + whip.a1) * u * u;
+      whipPose(whip.D, whip.A, whip.ang, S);
+      vortexArm.fist = WHIP.fist * (1 - ss(u * 2.5));
+      if (boss.state === "fight" && !whip.hit && sweptPlayer(prev, whip.ang)) whipHitPlayer();
+      if (u >= 1) { game.shake = Math.max(game.shake, 0.35); startWhipPhase("back"); }
+      return;
+    }
+
+    if (whip.phase === "back") {
+      S.slerpQuaternions(whip.from, _ID, ss(u));
+      vortexArm.fist += (0 - vortexArm.fist) * (1 - Math.exp(-4 * dt));
+      if (u >= 1) {
+        S.identity();
+        if (boss.state === "fight") startWhipPhase("rest");
+        else whip.phase = "off";
+      }
+    }
+  }
+
+  // contatto vero col braccio durante la frustata (corpi fisici, dopo sync): anche
+  // la mano e le dita, che la fetta spazzata di sweptPlayer non copre bene
+  function whipContact() {
+    if (whip.phase !== "strike" || whip.hit || boss.state !== "fight") return;
+    if (physWorld.probe(eyePos(_eye), PLAYER_HIT_R + 0.1, _hit, SpacePhys.BALL) && _hit.body.tag === "arm") whipHitPlayer();
+  }
+
+  /* =========================================================
+     ALIENI DELLA BOSS — escono senza fine dal portale e si lanciano sul giocatore
+     ---------------------------------------------------------
+     Stati: idle (nel pool, invisibile) → emerge (sbuca dal portale lungo la
+     sua normale, strizzandosi mentre passa il piano di taglio) → fly
+     (picchiata: accelera verso il giocatore sterzando poco, così si può
+     schivare; passato il giocatore tira dritto) → leave (lontano, sullo
+     sfondo: si rimpicciolisce e sparisce, torna nel pool).
+     Chi tocca il giocatore gli rovina i guanti (playerHit) e prosegue.
+     Non si possono uccidere: in questa fase non si tira.
+     ========================================================= */
+  const _aTo = new T.Vector3(), _aDir = new T.Vector3(), _aAx = new T.Vector3();
   const _aTmp = new T.Vector3(), _aAB = new T.Vector3(), _aUp = new T.Vector3(0, 1, 0);
   const _aM = new T.Matrix4(), _aQ = new T.Quaternion(), _aQ2 = new T.Quaternion(), _aE = new T.Euler();
 
-  // un pool fisso di 10: il primo è il modello costruito, gli altri copie
-  // leggere (geometrie e materiali condivisi). Il piano di taglio del vortice
-  // nasconde la parte ancora "dentro" il buco mentre escono.
+  // un pool fisso: il primo è il modello costruito, gli altri copie leggere
+  // (geometrie e materiali condivisi). Il piano di taglio del portale nasconde
+  // la parte ancora "dentro" mentre escono.
   function buildAliens(parent) {
     const plane = new T.Plane(VX_N.clone(), -VX_N.dot(VX_E));
     alienTpl = AlienModel.build(ALIEN_R, { clip: plane });
-    alienTpl.traverse((n) => { n.castShadow = false; });   // 10 alieni: niente passata d'ombra
-    for (let i = 0; i < ALIEN_TOTAL; i++) {
-      const g = i === 0 ? alienTpl : AlienModel.clone(alienTpl, true);   // materiali propri: lampo rosso per-alieno
+    alienTpl.traverse((n) => { n.castShadow = false; });   // tanti alieni: niente passata d'ombra
+    for (let i = 0; i < ALIEN_POOL; i++) {
+      const g = i === 0 ? alienTpl : AlienModel.clone(alienTpl);
       g.visible = false;
       parent.add(g);
       aliens.push({
-        g, state: "idle", t: 0, dur: 0, size: 1,
-        start: new T.Vector3(), pos: new T.Vector3(), vel: new T.Vector3(), acc: new T.Vector3(),
-        target: new T.Vector3(), retarget: 0, hover: false,
-        ph: 0, pf: 0.6, seed: [0, 0, 0, 0], roll: 0,
-        hitCD: 0, flash: 0, shake: 0, hp: ALIEN_HP,   // danno da palla (BallDamage)
-        // ladro: fase, tempo di fase, palla da prendere (B, raggio a video), direzioni
-        phase: "", pt: 0, slot: 0, apV: 1,
-        grabB: new T.Vector3(), grabR: 0.12, bite: new T.Quaternion(), mdir: new T.Vector3(),
-        from: new T.Vector3(), fleeTo: new T.Vector3(),
-        // bocca/occhi (valori correnti, inseguono i bersagli) e risata
-        mo: 0, mg: 0, sq: 0, laughT: LAUGH_DUR, spitT: 0
+        g, state: "idle", t: 0, dur: 0, size: 1, speed: 0, homing: true, struck: false,
+        start: new T.Vector3(), pos: new T.Vector3(), vel: new T.Vector3(),
+        seed: [0, 0, 0, 0], roll: 0, mo: 0, mg: 0, sq: 0
       });
     }
-    // pezzi di carne dell'esplosione (pool condiviso da tutti gli alieni)
-    gibs = AlienModel.buildGibs(parent, ALIEN_R);
-
-    // la palla che i ladri rubano: il pallone vero del gioco (stesso materiale),
-    // tagliato dal piano del vortice come gli alieni (entra nel buco con loro)
-    const lootMat = _ballNormalMat.clone();
-    lootMat.clippingPlanes = [plane];
-    loot.mesh = new T.Mesh(new T.SphereGeometry(1, 48, 32), lootMat);
-    loot.mesh.visible = false;
-    parent.add(loot.mesh);
-    _mouthL.copy(AlienModel.MOUTH_FWD).multiplyScalar(ALIEN_R * MOUTH_IN);
   }
 
   function resetAliens() {
-    swarm.active = false; swarm.t = 0; swarm.spawned = 0;
+    swarm.active = false; swarm.timer = 0;
     for (const a of aliens) {
       a.state = "idle"; a.g.visible = false;
-      BallDamage.clear(a, a.g);
-      BallDamage.init(a, ALIEN_HP);
-      a.phase = ""; a.laughT = LAUGH_DUR; a.spitT = 0; a.mo = a.mg = a.sq = 0;
+      a.mo = a.mg = a.sq = 0;
       AlienModel.setMouth(a.g, 0, 0);
       AlienModel.setSquint(a.g, 0);
     }
-    if (gibs) gibs.reset();
-    // furto: una palla già recuperata che stava tornando si restituisce comunque
-    if (loot.refund && (loot.state === "spit" || loot.state === "magnet")) returnStolenShot();
-    theft.timer = 0; theft.thief = null;
-    lootOff();
-    ShotCounter.showBall();
   }
 
-  // distanza (con segno) di p dal piano del vortice: dietro (< 0) c'è il taglio
+  // distanza (con segno) di p dal piano del portale: dietro (< 0) c'è il taglio
   // del clip, quindi per gli alieni è un muro infinito
   function vortexSide(p) { return _aAB.subVectors(p, VX_E).dot(VX_N); }
 
-  // un punto dove un corpo di raggio r sta senza toccare nulla?
-  function spotFree(p, r) {
-    return vortexSide(p) > r && !physWorld.probe(p, r, _hit, SpacePhys.ACTORS);
-  }
-
-  // corpo dell'alieno contro il mondo: non entra in niente. Carne molle:
-  // rimbalzo smorzato e attrito radente sul contatto.
+  // corpo dell'alieno contro il mondo (giocatore compreso: lo urta e rimbalza
+  // via). Carne molle: rimbalzo smorzato e attrito radente sul contatto.
   function collideAlienWorld(a) {
     const r = alienR(a);
     physWorld.resolve(a.pos, a.vel, r, SpacePhys.ACTORS, 0.3, 0.4);
@@ -57350,7 +57297,7 @@ const spaceLevel = (function () {
   }
 
   // alieno contro alieno: corpi pieni che si urtano. Massa ∝ volume; chi sta
-  // ancora uscendo dal buco è guidato dall'animazione (massa infinita).
+  // ancora uscendo dal portale è guidato dall'animazione (massa infinita).
   function collideAliensPairs() {
     for (let i = 0; i < aliens.length; i++) {
       const a = aliens[i];
@@ -57361,7 +57308,7 @@ const spaceLevel = (function () {
         _aTmp.subVectors(b.pos, a.pos);
         const d = _aTmp.length(), min = alienR(a) + alienR(b);
         if (d >= min || d < 1e-5) continue;
-        const wa = a.state === "float" ? 1 / (a.size ** 3) : 0, wb = b.state === "float" ? 1 / (b.size ** 3) : 0;
+        const wa = a.state === "emerge" ? 0 : 1 / (a.size ** 3), wb = b.state === "emerge" ? 0 : 1 / (b.size ** 3);
         const w = wa + wb;
         if (w === 0) continue;
         _aTmp.multiplyScalar(1 / d);
@@ -57378,202 +57325,137 @@ const spaceLevel = (function () {
     }
   }
 
-  // nuova meta: un punto libero della zona, oppure (a volte) una pausa sospesa
-  function pickAlienTarget(a, noHover) {
-    const B = ALIEN_BOX;
-    a.hover = !noHover && Math.random() < 0.3;
-    if (a.hover) {
-      a.target.copy(a.pos);
-      a.retarget = 2.5 + Math.random() * 3.0;
-      return;
-    }
-    // meta libera con margine (braccio, dita, vortice, pianeta…): una meta dentro
-    // un ostacolo lo farebbe incastrare a spingere avanti e indietro
-    for (let k = 0; k < 12; k++) {
-      a.target.set(B.x0 + Math.random() * (B.x1 - B.x0),
-                   B.y0 + Math.random() * (B.y1 - B.y0),
-                   B.z0 + Math.random() * (B.z1 - B.z0));
-      if (spotFree(a.target, alienR(a) + 1.0)) break;
-    }
-    a.retarget = 7 + Math.random() * 6;
-  }
-
-  function spawnAlien(slot, delay) {
-    const a = aliens[swarm.spawned++];
+  // un alieno libero del pool sbuca da un punto a caso dello specchio del portale
+  function spawnAlien() {
+    const a = aliens.find((q) => q.state === "idle");
     if (!a) return;
     a.size = 0.85 + Math.random() * 0.3;
-    a.hp = ALIEN_HP;
-    startEmerge(a, slot, delay);
-  }
-
-  // punto d'uscita (slot) sul disco del vortice, coord. scena
-  function slotPoint(slot, out) {
-    return out.copy(VX_E).addScaledVector(VX_U, ALIEN_SLOTS[slot][0]).addScaledVector(VX_V, ALIEN_SLOTS[slot][1]);
-  }
-
-  // sbuca dal vortice dallo slot dato dopo delay secondi (prima uscita, o il
-  // ladro che rientra a bocca vuota: taglia e vite restano le sue)
-  function startEmerge(a, slot, delay) {
-    slotPoint(slot, a.start);
-    a.phase = ""; a.laughT = LAUGH_DUR; a.spitT = 0; a.mo = a.mg = a.sq = 0;
-    AlienModel.setMouth(a.g, 0, 0);
-    AlienModel.setSquint(a.g, 0);
-    BallDamage.clear(a, a.g);
-    a.state = "emerge";
-    a.t = -delay;                         // il secondo della coppia sbuca un attimo dopo
-    a.dur = 2.6 + Math.random() * 0.8;
-    a.pf = 0.45 + Math.random() * 0.25;   // ritmo delle spinte (Hz)
+    const ang = Math.random() * Math.PI * 2, rr = rndIn(EMERGE_R);
+    a.start.copy(VX_E).addScaledVector(VX_U, Math.cos(ang) * rr).addScaledVector(VX_V, Math.sin(ang) * rr);
+    a.state = "emerge"; a.t = 0; a.dur = rndIn(ALIEN_EMERGE);
     for (let k = 0; k < 4; k++) a.seed[k] = Math.random() * 100;
-    a.vel.set(0, 0, 0); a.acc.set(0, 0, 0); a.roll = 0;
+    a.vel.set(0, 0, 0); a.roll = 0;
+    a.homing = true; a.struck = false;
+    a.speed = rndIn(ALIEN_SPEED);
     a.g.visible = false;
   }
 
-  // una coppia da due punti diversi del buco
-  function spawnAlienPair() {
-    const n = ALIEN_SLOTS.length, i = (Math.random() * n) | 0;
-    const j = (i + 1 + ((Math.random() * (n - 1)) | 0)) % n;
-    spawnAlien(i, 0);
-    spawnAlien(j, 0.3 + Math.random() * 0.5);
+  // l'alieno tocca il giocatore? (capsula dagli occhi ai piedi)
+  function hitsPlayer(a) {
+    const r = alienR(a) + PLAYER_HIT_R;
+    _aTmp.subVectors(a.pos, eyePos(_eye));
+    _aTmp.y -= Math.max(-1.1, Math.min(0, _aTmp.y));
+    return _aTmp.lengthSq() < r * r;
+  }
+
+  // colpo di un alieno: guanti rovinati (meno velocità); al 5° si perde
+  function playerHit() {
+    boss.hits++;
+    JetFly.setHits(boss.hits);
+    game.shake = Math.max(game.shake, 0.8);
+    AudioFX.playSplat();
+    AudioFX.playBounce(0.8);
+    Haptics.pulse(160);
+    if (boss.hits >= LOSE_HITS) loseBoss();
   }
 
   function updateAliens(dt, t) {
-    // la prima coppia esce appena il braccio è fuori, poi una ogni ALIEN_EVERY s
+    // uscite senza fine, una ogni ALIEN_EVERY s (finché ce n'è uno libero nel pool)
     if (swarm.active) {
-      const due = Math.min(ALIEN_TOTAL, 2 * (1 + Math.floor(swarm.t / ALIEN_EVERY)));
-      while (swarm.spawned < due) spawnAlienPair();
-      swarm.t += dt;
-      if (swarm.spawned >= ALIEN_TOTAL) swarm.active = false;
+      swarm.timer -= dt;
+      if (swarm.timer <= 0) { spawnAlien(); swarm.timer = rndIn(ALIEN_EVERY); }
     }
     const ss = (x) => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); };
 
     // urti fra alieni (sulle posizioni del frame scorso, prima di muoverli)
     collideAliensPairs();
+    eyePos(_eye);
 
     for (const a of aliens) {
-      if (a.state === "idle" || a.state === "dead") continue;
+      if (a.state === "idle") continue;
       const g = a.g, s = a.seed;
       a.t += dt;
 
       if (a.state === "emerge") {
-        if (a.t < 0) continue;
-        // sbuca lungo la normale del vortice: parte tutto dietro al piano (tagliato)
-        // e scivola fuori; mentre attraversa il buco si strizza e si allunga
+        // sbuca lungo la normale del portale: parte tutto dietro al piano (tagliato)
+        // e scivola fuori; mentre attraversa lo specchio si strizza e si allunga
         const k = Math.min(1, a.t / a.dur), e = ss(k), D = ALIEN_R * a.size * 1.25;
         a.pos.copy(a.start).addScaledVector(VX_N, -D + D * 2.2 * e);
         const sq = Math.sin(Math.PI * k);
         g.visible = true;
         g.position.copy(a.pos);
         g.scale.set(a.size * (1 - 0.12 * sq), a.size * (1 - 0.12 * sq), a.size * (1 + 0.16 * sq));
-        _aTmp.copy(a.pos).add(VX_N);
-        _aM.lookAt(_aTmp, a.pos, _aUp);
+        _aM.lookAt(_aTmp.copy(eyePos(_eye)), a.pos, _aUp);     // ti ha già puntato
         _aE.set(0.08 * Math.sin(a.t * 2.7 + s[0]), 0.18 * Math.sin(a.t * 3.1 + s[1]), 0.12 * Math.sin(a.t * 2.3 + s[2]));
         g.quaternion.setFromRotationMatrix(_aM).multiply(_aQ2.setFromEuler(_aE));
+        easeFace(a, dt, 0.6 * e, 0.4 * e, 0.6 * e, 8);
         if (k >= 1) {
-          // fuori: si dà la spinta e comincia a fluttuare
-          a.state = "float";
-          a.vel.copy(VX_N).multiplyScalar(0.6)
-            .addScaledVector(VX_U, (Math.random() - 0.5) * 0.3).addScaledVector(VX_V, (Math.random() - 0.5) * 0.2);
-          a.ph = Math.PI * 0.4;           // parte con un impulso in corso
-          pickAlienTarget(a, true);
+          a.state = "fly"; a.t = 0;
+          a.vel.copy(VX_N).multiplyScalar(2.0);
         }
-        easeFace(a, dt, 0, 0, 0, 6);
-        applyHitFx(a, dt, t);
         AlienModel.update(g, dt, t, { keepScale: true, zeroG: true, vel: a.vel });
         continue;
       }
 
-      // --- LADRO: va a prendersi la palla del contatore e la porta via ---
-      if (a.state === "thief") { updateThief(a, dt, t); continue; }
-
-      // --- FLOAT: volo a gravità zero ---
-      a.retarget -= dt;
-      if (a.retarget <= 0 || (!a.hover && a.pos.distanceTo(a.target) < 1.0)) pickAlienTarget(a, false);
-
-      // impulso di spinta: il corpo si contrae e spinge, poi plana
-      a.ph += dt * a.pf * Math.PI * 2;
-      const pulse = Math.pow(Math.max(0, Math.sin(a.ph)), 2);
-
-      // governo: velocità desiderata verso la meta (rallenta arrivando; in pausa
-      // quasi ferma). La spinta è limitata e segue gli impulsi → inerzia vera.
-      _aTo.subVectors(a.target, a.pos);
-      const d = _aTo.length();
-      _aTo.multiplyScalar(Math.min(a.hover ? 0.08 : 0.9, d * 0.35) / (d || 1));
-      _aSteer.subVectors(_aTo, a.vel).multiplyScalar(0.9);
-      const amax = 0.55 * (0.3 + 0.7 * pulse);
-      const sl = _aSteer.length();
-      if (sl > amax) _aSteer.multiplyScalar(amax / sl);
-
-      // scansi: dagli altri alieni, dagli ostacoli del mondo, dai bordi della zona
-      _aAvoid.set(0, 0, 0);
-      for (const o of aliens) {
-        if (o === a || !o.g.visible) continue;
-        _aTmp.subVectors(a.pos, o.pos);
-        const dd = _aTmp.length(), min = (a.size + o.size) * ALIEN_R * 2.2;
-        if (dd < min && dd > 1e-4) _aAvoid.addScaledVector(_aTmp, 1.6 * (min - dd) / (dd * min));
+      _aTo.subVectors(_eye, a.pos);
+      const dist = _aTo.length();
+      if (a.state === "fly") {
+        let sp = a.vel.length();
+        if (a.homing) {
+          // passato il giocatore (o ormai addosso): smette di inseguire e tira dritto
+          if (dist < 1.6 || _aTo.dot(a.vel) < 0) a.homing = false;
+          else if (sp > 1e-4) {
+            // sterza verso di te, ma poco per volta: si può schivare
+            _aDir.copy(a.vel).divideScalar(sp);
+            _aTmp.copy(_aTo).divideScalar(dist);
+            const ang = _aDir.angleTo(_aTmp);
+            if (ang > 1e-4) {
+              _aAx.crossVectors(_aDir, _aTmp);
+              if (_aAx.lengthSq() > 1e-10) _aDir.applyAxisAngle(_aAx.normalize(), Math.min(ang, ALIEN_TURN * dt));
+            }
+            a.vel.copy(_aDir).multiplyScalar(sp);
+          }
+        }
+        // prende velocità fino alla sua picchiata
+        const ns = Math.min(a.speed, sp + ALIEN_ACC * dt);
+        if (sp > 1e-4) a.vel.multiplyScalar(ns / sp);
+        // scansa gli ostacoli (braccio, pianeta, asteroide…), non il giocatore
+        if (physWorld.probe(a.pos, alienR(a) + AVOID_M, _hit, SpacePhys.ACTORS) && _hit.body.tag !== "player") {
+          a.vel.addScaledVector(_hit.n, 6 * dt * a.speed * Math.min(1, _hit.depth / AVOID_M));
+        }
+        // colpo al giocatore (uno per alieno)
+        if (!a.struck && boss.state === "fight" && hitsPlayer(a)) {
+          a.struck = true;
+          a.homing = false;
+          playerHit();
+        }
+        // ormai oltre il giocatore e lontano → sparisce sullo sfondo
+        if ((!a.homing && _aTo.dot(a.vel) < 0 && dist > LEAVE_AFTER) || a.t > ALIEN_LIFE) { a.state = "leave"; a.t = 0; }
       }
-      // ostacoli veri (braccio, dita, vortice, pianeta, asteroide, giocatore…):
-      // sonda con la sfera del corpo GONFIATA di AVOID_M → vira prima di toccare
-      const rA = alienR(a);
-      if (physWorld.probe(a.pos, rA + AVOID_M, _hit, SpacePhys.ACTORS)) {
-        _aAvoid.addScaledVector(_hit.n, 1.3 * Math.min(1, _hit.depth / AVOID_M));
-      }
-      const vs = vortexSide(a.pos) - rA;
-      if (vs < AVOID_M) _aAvoid.addScaledVector(VX_N, 0.8 * Math.min(1, (AVOID_M - vs) / AVOID_M));
-      const B = ALIEN_BOX, p = a.pos;
-      if (p.x < B.x0) _aAvoid.x += (B.x0 - p.x) * 0.6; else if (p.x > B.x1) _aAvoid.x += (B.x1 - p.x) * 0.6;
-      if (p.y < B.y0) _aAvoid.y += (B.y0 - p.y) * 0.6; else if (p.y > B.y1) _aAvoid.y += (B.y1 - p.y) * 0.6;
-      if (p.z < B.z0) _aAvoid.z += (B.z0 - p.z) * 0.4; else if (p.z > B.z1) _aAvoid.z += (B.z1 - p.z) * 0.6;
-      const al = _aAvoid.length();
-      if (al > 1.0) _aAvoid.multiplyScalar(1.0 / al);
 
-      // micro-derive lente (il corpo non sta mai perfettamente fermo)
-      _aSteer.add(_aAvoid);
-      _aSteer.x += 0.05 * Math.sin(t * 0.37 + s[0]);
-      _aSteer.y += 0.05 * Math.sin(t * 0.29 + s[1]);
-      _aSteer.z += 0.04 * Math.sin(t * 0.23 + s[2]);
-
-      // RISATA: si ferma sospeso a ridere (frena; scansi comunque attivi)
-      const L = laughPose(a, dt);
-      if (L) _aSteer.copy(a.vel).multiplyScalar(-1.6).add(_aAvoid);
-
-      a.vel.addScaledVector(_aSteer, dt);
       a.pos.addScaledVector(a.vel, dt);
       collideAlienWorld(a);                          // contatto vero: fuori da ogni oggetto
-      a.acc.lerp(_aSteer, 1 - Math.exp(-4 * dt));   // accelerazione smussata (per l'inclinazione)
       g.position.copy(a.pos);
 
-      // orientamento: la faccia cerca il giocatore, ma si sbilancia nella
-      // direzione di marcia; si inclina nelle virate, beccheggia un filo con
-      // le spinte e ruota piano (lo scatto lo assorbe lo slerp: niente pose rigide)
-      _aTo.subVectors(camera.position, a.pos).normalize().addScaledVector(a.vel, 0.45);
-      _aTmp.copy(a.pos).add(_aTo);
+      // muso nella direzione di volo, rollio che ondeggia con le spinte
+      _aTmp.copy(a.pos).add(a.vel.lengthSq() > 1e-6 ? a.vel : VX_N);
       _aM.lookAt(_aTmp, a.pos, _aUp);
-      const bank = Math.max(-0.45, Math.min(0.45, -a.acc.x * 0.9));
-      a.roll += (bank - a.roll) * (1 - Math.exp(-2 * dt));
-      _aE.set(0.10 * Math.sin(t * 0.31 + s[3]) - Math.max(-0.2, Math.min(0.2, a.acc.y * 0.3)),
-              0.12 * Math.sin(t * 0.23 + s[1]),
-              a.roll + 0.06 * Math.sin(t * 0.41 + s[2]));
+      _aE.set(0.06 * Math.sin(t * 3.1 + s[3]), 0.08 * Math.sin(t * 2.3 + s[1]), 0.25 * Math.sin(t * 1.7 + s[2]));
       _aQ.setFromRotationMatrix(_aM).multiply(_aQ2.setFromEuler(_aE));
-      // risata: testa buttata all'indietro, scatto in avanti a ogni "ha"
-      if (L) _aQ.multiply(_aQ2.setFromEuler(_aE.set(L.pitch, 0, L.roll)));
-      g.quaternion.slerp(_aQ, 1 - Math.exp(-(L ? 7 : 1.8) * dt));
+      g.quaternion.slerp(_aQ, 1 - Math.exp(-6 * dt));
 
-      // respiro + contrazione durante la spinta (si schiaccia avanti-dietro)
-      const br = 1 + 0.012 * Math.sin(t * 1.8 + s[0]);
-      g.scale.set(a.size * br * (1 + 0.03 * pulse), a.size * br * (1 + 0.03 * pulse), a.size * br * (1 - 0.05 * pulse));
-      if (L) {
-        // sussulto del corpo sulle sillabe della risata
-        g.scale.x *= 1 + 0.045 * L.hb; g.scale.y *= 1 + 0.045 * L.hb; g.scale.z *= 1 - 0.03 * L.hb;
-        g.position.y += 0.035 * L.hb * a.size;
+      // corpo allungato dalla velocità; uscendo di scena si rimpicciolisce
+      let k = 1;
+      if (a.state === "leave") {
+        k = 1 - Math.min(1, a.t / LEAVE_T);
+        if (k <= 0) { a.state = "idle"; g.visible = false; continue; }
       }
+      const st = Math.min(1, a.vel.length() / 9);
+      const br = 1 + 0.012 * Math.sin(t * 1.8 + s[0]);
+      g.scale.set(a.size * br * k * (1 - 0.06 * st), a.size * br * k * (1 - 0.06 * st), a.size * br * k * (1 + 0.12 * st));
 
-      // bocca e occhi: ghigno della risata, sputo appena fatto, o respiro a riposo
-      if (a.spitT > 0) a.spitT = Math.max(0, a.spitT - dt);
-      if (L) easeFace(a, dt, L.open, L.grin, L.squint, 22);
-      else if (a.spitT > 0) easeFace(a, dt, 0.9 * a.spitT / 0.35, 0, 0.3, 22);
-      else easeFace(a, dt, 0.03 + 0.03 * Math.sin(t * 1.8 + s[0]), 0, 0, 6);
-
-      applyHitFx(a, dt, t);
+      // fauci spalancate e occhi a fessura: si lancia per morderti
+      easeFace(a, dt, 0.85, 0.35, 0.7, 10);
       AlienModel.update(g, dt, t, { keepScale: true, zeroG: true, vel: a.vel });
     }
   }
@@ -57591,553 +57473,45 @@ const spaceLevel = (function () {
     AlienModel.setSquint(a.g, a.sq);
   }
 
-  /* RISATA MALEFICA (quando non c'è nulla da rubare): 2.4 s sincronizzati con
-     la voce di AudioFX.playAlienLaugh — un "HAH!" lungo con la testa che va
-     indietro, poi "ha-ha-ha…" a 5 colpi al secondo (a ogni colpo la mascella
-     si apre, il corpo sussulta e la testa scatta avanti), infine il "haaa"
-     trascinato che si spegne. Ghigno pieno e occhi a fessura per tutto il tempo. */
-  const _L = { pitch: 0, roll: 0, hb: 0, open: 0, grin: 0, squint: 0 };
-  function laughPose(a, dt) {
-    if (a.laughT >= LAUGH_DUR) return null;
-    a.laughT += dt;
-    const lt = a.laughT;
-    if (lt < 0 || lt >= LAUGH_DUR) return null;          // sfasato: parte un attimo dopo / finita
-    const ss = (x) => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); };
-    const env = ss(lt / 0.25) * (1 - ss((lt - (LAUGH_DUR - 0.45)) / 0.45));
-    let hb;
-    if (lt < 0.4) hb = 0.8 * Math.sin(Math.PI * Math.min(1, lt / 0.36));
-    else if (lt < 1.6) hb = Math.pow(Math.max(0, Math.cos(Math.PI * 2 * (lt - 0.47) / 0.2)), 3);
-    else hb = 0.5 * Math.max(0, 1 - (lt - 1.6) / 0.6);
-    hb *= env;
-    _L.pitch = -0.34 * env + 0.13 * hb;
-    _L.roll = 0.07 * Math.sin(lt * 9 + a.seed[2]) * env;
-    _L.hb = hb;
-    _L.grin = env;
-    _L.open = env * (0.16 + 0.5 * hb);
-    _L.squint = 0.85 * env;
-    return _L;
-  }
-
-  // tutti gli alieni in volo ridono insieme (ognuno un filo sfasato; il primo
-  // a tempo con la voce), più voci se sono in tanti
-  function startLaugh() {
-    let n = 0;
-    for (const a of aliens) {
-      if (a.state !== "float" || a.laughT < LAUGH_DUR) continue;
-      a.laughT = n ? -Math.random() * 0.35 : 0;
-      n++;
+  /* ---------- veduta nello specchio del portale: SOLO NERO E ROSSO ----------
+     Cotta una volta sulla GPU (GpuBake, ridisegnata da GpuLife se serve):
+     volute di nubi rosso cupo su nero, che si avvitano verso il centro buio
+     (sprofonda), con filamenti rosso acceso. Nessun altro colore. */
+  const FRAG_PORTAL_VIEW = `
+    uniform vec3 cRed, cDeep;
+    void main() {
+      vec2 p = vUv * 2.0 - 1.0;
+      float r = length(p), a = atan(p.y, p.x);
+      float tw = a + 2.2 / (0.35 + r);                    // si avvita verso il centro
+      vec2 q = vec2(cos(tw), sin(tw)) * (0.4 + r);
+      vec3 P = vec3(q * 2.2, 1.7);
+      vec3 w = vec3(fbm(P + 3.1, 4), fbm(P + 7.7, 4), 0.0);
+      float n = fbm(P * 1.3 + w * 1.8, 6) * 0.5 + 0.5;
+      float cloud = smoothstep(0.42, 0.85, n);
+      float fil = pow(1.0 - abs(fbm(P * 2.6 + w * 2.4 + 11.0, 5)), 14.0);
+      float depth = smoothstep(0.05, 0.75, r);            // nero al centro, rosso verso il bordo
+      vec3 col = cDeep * cloud * (0.25 + 0.75 * depth);
+      col += cRed * fil * cloud * (0.3 + 0.9 * depth);
+      col += cRed * 0.35 * pow(cloud, 3.0) * depth;
+      gl_FragColor = vec4(col, 1.0);
     }
-    if (n) AudioFX.playAlienLaugh(Math.min(3, n));
+  `;
+  function bakePortalView() {
+    const S = LOW ? 512 : 1024;
+    return GpuBake.bake(FRAG_PORTAL_VIEW, {
+      cRed: { value: GpuBake.lin("#ff1e0a") }, cDeep: { value: GpuBake.lin("#5c0703") }
+    }, S, S, true, 0);
   }
 
-  /* =========================================================
-     DANNO AGLI ALIENI — 3 colpi e scoppiano
-     ========================================================= */
-
-  // lampo rosso che sfuma + scossone: standard BallDamage, applicato DOPO la
-  // posa del frame, quindi non sporca il moto
-  function applyHitFx(a, dt, t) {
-    BallDamage.update(a, a.g, dt, t, a.size);
-  }
-
-  // un colpo a segno: una vita in meno; ai primi colpi lampo rosso e
-  // scossone, all'ultimo l'alieno scoppia
-  function hitAlien(a, speed) {
-    if (a.state === "thief") thiefHit(a);   // il ladro colpito molla la palla (o rinuncia)
-    if (BallDamage.hit(a, a.g)) { killAlien(a); return; }
-    AudioFX.playBounce(Math.min(1, 0.4 + speed * 0.08));
-  }
-
-  // esplosione: il corpo sparisce e al suo posto volano pezzi di carne, i
-  // cinque occhi strappati, gocce di bava e una nuvola di sangue. I pezzi
-  // partono con la velocità dell'alieno + la spinta dello scoppio e poi
-  // rimbalzano sugli oggetti del mondo fisico (braccio, vortice, pianeta…)
-  function killAlien(a) {
-    retireAlien(a);
-    a.g.visible = false;
-    gibs.burst(a.pos, a.vel, a.size);
-    AudioFX.playSplat();
-    game.shake = Math.max(game.shake, 0.6);
-  }
-
-  // fuori dallo sciame come morto (conta per la fine della boss), senza scoppio:
-  // lo usa anche il BUCO NERO della palla nera (10d), che smonta lui la grafica
-  function retireAlien(a) {
-    if (theft.thief === a) {
-      // ucciso mentre ancora la teneva (ad es. già mezzo dentro il vortice):
-      // la palla si salva solo se è ancora fuori dal buco
-      if (loot.state === "mouth") {
-        loot.mesh.getWorldPosition(_lp);
-        if (vortexSide(_lp) > loot.r) releaseLoot(a); else lootOff();
-      }
-      if (loot.state === "bait") startMagnet(false);
-      endTheft();
-    }
-    a.state = "dead";
-    BallDamage.clear(a, a.g);
-  }
-
-  // BUCO NERO della palla nera (10d): tutti gli alieni in scena
-  function blackHoleVictims() {
-    const out = [];
-    for (const a of aliens) {
-      if (a.state === "idle" || a.state === "dead" || !a.g.visible) continue;
-      retireAlien(a);
-      out.push({ obj: a.g });      // del pool dello sciame: il buco nero lo lascia nascosto
-    }
-    return out;
-  }
-
-  // i pezzi di carne contro il mondo: come gli alieni, ma più molli e
-  // appiccicosi (rimbalzo basso, attrito alto)
-  function collideGib(p, v, r) {
-    physWorld.resolve(p, v, r, SpacePhys.ACTORS, 0.25, 0.7);
-  }
-
-  /* =========================================================
-     ALIENI LADRI — rubano la palla del contatore "SHOTS AVAILABLE"
-     ---------------------------------------------------------
-     Il contatore è disegnato SOPRA lo schermo, non esiste nel mondo: il
-     ladro vola a un punto del cielo che a video cade esattamente dietro la
-     palla del contatore (a GRAB_DIST m dalla camera, sul suo raggio). Un
-     attimo prima del morso la palla del contatore sparisce e al suo posto,
-     nello stesso punto dello schermo e con la stessa grandezza apparente,
-     compare una palla vera ("bait"): nessuno stacco. Al ritorno succede il
-     contrario: la palla vola verso lo schermo mantenendo il punto a video
-     sul contatore e rimpicciolendo fino alla sua grandezza, poi ci si fonde.
-     ========================================================= */
-
-  // posa del morso: la faccia guarda la camera ma inclinata IN SU (BITE_TILT):
-  // il ladro addenta la palla dal basso, così il suo corpo resta sotto la
-  // scritta e dentro lo schermo. a.bite = orientamento, a.mdir = asse della
-  // bocca nel mondo.
-  function biteFrame(a) {
-    _aTo.subVectors(camera.position, a.grabB).normalize();
-    _aTo.y += BITE_TILT;
-    _aTo.normalize();
-    _aM.lookAt(_aTo, _ZERO, _aUp);
-    a.bite.setFromRotationMatrix(_aM);
-    a.mdir.copy(AlienModel.MOUTH_FWD).applyQuaternion(a.bite);
-  }
-
-  // dove dev'essere il centro del ladro perché il centro della sua bocca stia
-  // a "back" metri dalla palla, lungo l'asse della bocca (0 = palla in bocca)
-  function biteSpot(a, back, out) {
-    _aTmp.copy(_mouthL).multiplyScalar(a.size).applyQuaternion(a.bite);
-    return out.copy(a.grabB).sub(_aTmp).addScaledVector(a.mdir, -back);
-  }
-
-  function setPhase(a, p) { a.phase = p; a.pt = 0; }
-
-  // il più vicino alla palla fra quelli che volano liberi (non colpiti, non
-  // mentre ridono)
-  function pickThief() {
-    hudBallWorld(GRAB_DIST, _lp);
-    let best = null, bd = Infinity;
-    for (const a of aliens) {
-      if (a.state !== "float" || a.flash > 0 || a.laughT < LAUGH_DUR) continue;
-      const d = a.pos.distanceTo(_lp);
-      if (d < bd) { bd = d; best = a; }
-    }
-    return best;
-  }
-
-  function startThief(a) {
-    theft.thief = a;
-    a.state = "thief";
-    a.hover = false;
-    a.grabR = hudBallWorld(GRAB_DIST, a.grabB);
-    biteFrame(a);
-    biteSpot(a, HOVER_BACK, _aTo);
-    // lento: arriva in ~5 s qualunque sia la distanza (0.8..1.6 m/s)
-    a.apV = Math.min(1.6, Math.max(0.8, a.pos.distanceTo(_aTo) / 5));
-    setPhase(a, "approach");
-  }
-
-  // fine del furto per il ladro (preso, perso o rinunciato): il prossimo
-  // furto si conta da qui, ma parte solo quando la palla non è più in giro
-  function endTheft() {
-    theft.thief = null;
-    theft.timer = rndIn(THEFT_GAP);
-  }
-
-  // rinuncia prima del morso (colpito, bloccato, o tiri scesi a 1)
-  function abortThief(a) {
-    if (loot.state === "bait") startMagnet(false);   // era già passata nel mondo: torna al contatore
-    a.state = "float";
-    a.phase = "";
-    a.hover = false;
-    pickAlienTarget(a, true);
-    if (theft.thief === a) endTheft();
-  }
-
-  // il ladro è stato colpito
-  function thiefHit(a) {
-    const ph = a.phase;
-    if (ph === "approach" || ph === "sniff" || ph === "windup" || ph === "lunge") { abortThief(a); return; }
-    if (ph === "escape") {
-      // già mezzo nel buco: la palla si salva solo se è ancora fuori dal vortice;
-      // lui finisce di entrare (e riesce dopo, a bocca vuota)
-      if (loot.state === "mouth") {
-        loot.mesh.getWorldPosition(_lp);
-        if (vortexSide(_lp) > loot.r) releaseLoot(a);
-      }
-      return;
-    }
-    // chomp / shake / flee: SPUTA la palla e torna a volare libero
-    releaseLoot(a);
-    a.state = "float";
-    a.phase = "";
-    a.hover = false;
-    a.vel.addScaledVector(_aTmp.copy(AlienModel.MOUTH_FWD).applyQuaternion(a.g.quaternion), -0.5);   // rinculo
-    pickAlienTarget(a, true);
-    if (theft.thief === a) endTheft();
-  }
-
-  function updateThief(a, dt, t) {
-    const g = a.g, s = a.seed;
-    a.pt += dt;
-    const ss = (x) => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); };
-    let open = 0.1, squint = 0.2, pitch = 0, yaw = 0, roll = 0, stretch = 0, squash = 0;
-    let look = a.grabB, turn = 3;
-    // finché non c'è il morso la palla è quella del contatore (che ondeggia):
-    // la si insegue ogni frame
-    // (dallo scatto in poi la posa del morso resta congelata: la palla è nel
-    // mondo e il tremolio di camera del morso non deve farla ballare)
-    if (a.phase === "approach" || a.phase === "sniff" || a.phase === "windup") {
-      a.grabR = hudBallWorld(GRAB_DIST, a.grabB);
-      biteFrame(a);
-    }
-
-    switch (a.phase) {
-      case "approach": {
-        // sale LENTO verso la palla: velocità voluta che cala arrivando, spinta
-        // limitata (inerzia), scansa gli ostacoli finché è lontano
-        biteSpot(a, HOVER_BACK, _aTo);
-        _aSteer.subVectors(_aTo, a.pos);
-        const d = _aSteer.length();
-        _aSteer.multiplyScalar(Math.min(a.apV, d * 1.4) / (d || 1)).sub(a.vel).multiplyScalar(2.0);
-        const sl = _aSteer.length();
-        if (sl > 1.4) _aSteer.multiplyScalar(1.4 / sl);
-        if (d > 1.5 && physWorld.probe(a.pos, alienR(a) + AVOID_M, _hit, SpacePhys.ACTORS)) {
-          _aSteer.addScaledVector(_hit.n, 1.3 * Math.min(1, _hit.depth / AVOID_M));
-        }
-        a.vel.addScaledVector(_aSteer, dt);
-        a.pos.addScaledVector(a.vel, dt);
-        collideAlienWorld(a);
-        open = 0.12 + 0.05 * Math.sin(t * 3 + s[0]);
-        squint = 0.15;
-        if (d < 0.12 && a.vel.length() < 0.15) setPhase(a, "sniff");
-        else if (a.pt > APPROACH_MAX) { abortThief(a); return; }
-        break;
-      }
-      case "sniff": {
-        // sospeso davanti alla palla: la fissa e la annusa (scattini del muso)
-        biteSpot(a, HOVER_BACK, _aTo);
-        a.pos.lerp(_aTo, 1 - Math.exp(-6 * dt));
-        a.vel.set(0, 0, 0);
-        const fade = 1 - ss((a.pt - STEAL_T.sniff + 0.2) / 0.2);   // si ferma prima della carica
-        yaw = 0.09 * Math.sin(a.pt * Math.PI * 2 * 2.2) * fade;
-        pitch = 0.05 * Math.sin(a.pt * Math.PI * 2 * 6) * fade;
-        open = 0.14 + 0.07 * Math.max(0, Math.sin(a.pt * Math.PI * 2 * 6));
-        squint = 0.3;
-        turn = 6;
-        if (a.pt >= STEAL_T.sniff) {
-          // nel frattempo è rimasto un tiro solo: niente furto, ridono tutti
-          if (game.shotsAvailable < STEAL_MIN_SHOTS) { abortThief(a); startLaugh(); return; }
-          setPhase(a, "windup");
-        }
-        break;
-      }
-      case "windup": {
-        // carica: arretra, spalanca le fauci, stringe gli occhi, si allunga
-        const k = ss(a.pt / STEAL_T.windup);
-        biteSpot(a, HOVER_BACK + WINDUP_BACK * k, _aTo);
-        a.pos.lerp(_aTo, 1 - Math.exp(-14 * dt));
-        a.vel.set(0, 0, 0);
-        open = 0.14 + 0.86 * (1 - (1 - k) * (1 - k));
-        squint = 0.3 + 0.45 * k;
-        pitch = -0.14 * k;
-        stretch = 0.06 * k;
-        if (a.pt >= STEAL_T.windup) {
-          // la palla del contatore diventa una palla vera, nello stesso punto a
-          // video e della stessa grandezza; il contatore la mostra di nuovo 2 s
-          // dopo il morso
-          a.from.copy(a.pos);
-          lootOff();
-          loot.state = "bait";
-          loot.refund = false;
-          loot.t = 0;
-          loot.r = a.grabR;
-          loot.mesh.position.copy(a.grabB);
-          loot.mesh.scale.setScalar(loot.r);
-          loot.mesh.visible = true;
-          ShotCounter.hideBall(2 + STEAL_T.lunge);
-          setPhase(a, "lunge");
-        }
-        break;
-      }
-      case "lunge": {
-        // scatto: accelera fino a chiudere la bocca attorno alla palla
-        const k = Math.min(1, a.pt / STEAL_T.lunge), e = k * k * k;
-        biteSpot(a, 0, _aTo);
-        a.pos.lerpVectors(a.from, _aTo, e);
-        a.vel.set(0, 0, 0);
-        open = 1;
-        squint = 0.75;
-        pitch = -0.14 * (1 - e);          // a contatto la posa è esatta: bocca sulla palla
-        stretch = 0.06 - 0.1 * e;
-        if (k >= 1) {
-          if (!stealShot()) { abortThief(a); startLaugh(); return; }   // tiri scesi a 1 proprio adesso
-          // AFFERRATA: la palla passa nella bocca e diventa GRANDE
-          g.add(loot.mesh);
-          loot.mesh.position.copy(_mouthL);
-          loot.state = "mouth";
-          loot.refund = true;
-          loot.t = 0;
-          loot.r0 = loot.r;
-          loot.rT = MOUTH_BALL_R * a.size;
-          AudioFX.playChomp();
-          game.shake = Math.max(game.shake, 0.35);
-          setPhase(a, "chomp");
-        }
-        break;
-      }
-      case "chomp": {
-        // le fauci si serrano sulla palla, il corpo si schiaccia per il colpo
-        const k = Math.min(1, a.pt / STEAL_T.chomp);
-        open = 1 - (1 - MOUTH_GRIP) * (1 - Math.pow(1 - k, 3));
-        squash = Math.sin(Math.PI * k);
-        pitch = 0.08 * Math.sin(Math.PI * k);   // il colpo del morso fa annuire la testa
-        squint = 0.75;
-        if (k >= 1) setPhase(a, "shake");
-        break;
-      }
-      case "shake": {
-        // strattone: scuote la testa come un cane col bastone
-        const k = Math.min(1, a.pt / STEAL_T.shake), dcy = Math.pow(1 - k, 1.5);
-        yaw = 0.38 * Math.sin(a.pt * Math.PI * 2 * 6.5) * dcy;
-        roll = 0.2 * Math.sin(a.pt * Math.PI * 2 * 6.5 + 1.1) * dcy;
-        open = MOUTH_GRIP;
-        squint = 0.25 + 0.5 * (1 - k);
-        look = null;
-        if (k >= 1) {
-          // fuga: verso il punto d'uscita del vortice più vicino (lontano dal braccio)
-          let best = 0, bd = Infinity;
-          for (let i = 0; i < ALIEN_SLOTS.length; i++) {
-            const d2 = slotPoint(i, _aTmp).distanceToSquared(a.pos);
-            if (d2 < bd) { bd = d2; best = i; }
-          }
-          a.slot = best;
-          slotPoint(best, a.fleeTo).addScaledVector(VX_N, alienR(a) * 1.25 + 0.3);
-          setPhase(a, "flee");
-        }
-        break;
-      }
-      case "flee": {
-        // vola al vortice con la palla in bocca, guardandoti (ti sfotte)
-        _aSteer.subVectors(a.fleeTo, a.pos);
-        const d = _aSteer.length();
-        _aSteer.multiplyScalar(Math.min(FLEE_V, d * 0.9) / (d || 1)).sub(a.vel).multiplyScalar(1.2);
-        const sl = _aSteer.length();
-        if (sl > 1.1) _aSteer.multiplyScalar(1.1 / sl);
-        // scansi solo lontano dalla meta (vicino al buco il vortice stesso lo respingerebbe)
-        if (d > 2.5 && physWorld.probe(a.pos, alienR(a) + AVOID_M, _hit, SpacePhys.ACTORS)) {
-          _aSteer.addScaledVector(_hit.n, 1.3 * Math.min(1, _hit.depth / AVOID_M));
-        }
-        a.vel.addScaledVector(_aSteer, dt);
-        a.pos.addScaledVector(a.vel, dt);
-        collideAlienWorld(a);
-        a.acc.lerp(_aSteer, 1 - Math.exp(-4 * dt));
-        open = MOUTH_GRIP;
-        squint = 0.25;
-        look = null;
-        // arrivato (o incastrato da troppo): si infila nel buco
-        if (d < 0.45 || a.pt > 25) {
-          a.from.copy(a.pos);
-          a.dur = Math.max(0, vortexSide(a.pos)) + 1.0 * a.size + 0.2;   // corsa fino a sparire del tutto (palla compresa)
-          setPhase(a, "escape");
-        }
-        break;
-      }
-      case "escape": {
-        // ENTRA nel vortice: scivola dietro il piano (tagliato) strizzandosi
-        const k = Math.min(1, a.pt / STEAL_T.escape);
-        a.pos.copy(a.from).addScaledVector(VX_N, -a.dur * ss(k));
-        a.vel.set(0, 0, 0);
-        open = loot.state === "mouth" ? MOUTH_GRIP : 0.05;
-        squint = 0.25;
-        look = null;
-        turn = 4;
-        if (k >= 1) {
-          g.visible = false;
-          if (loot.state === "mouth") lootOff();        // tiro PERSO: la palla è andata
-          endTheft();
-          startEmerge(a, a.slot, REEMERGE_DELAY);       // riesce fra 10 s, a bocca vuota
-          return;
-        }
-        break;
-      }
-    }
-
-    // --- posa ---
-    g.position.copy(a.pos);
-    if (a.phase === "flee") {
-      _aTo.subVectors(camera.position, a.pos).normalize().addScaledVector(a.vel, 0.25);
-      _aTmp.copy(a.pos).add(_aTo);
-      _aM.lookAt(_aTmp, a.pos, _aUp);
-      _aQ.setFromRotationMatrix(_aM);
-    } else if (a.phase === "escape") {
-      _aTmp.copy(a.pos).add(VX_N);
-      _aM.lookAt(_aTmp, a.pos, _aUp);
-      _aQ.setFromRotationMatrix(_aM);
-    } else {
-      _aQ.copy(a.bite);
-    }
-    _aQ.multiply(_aQ2.setFromEuler(_aE.set(pitch, yaw, roll)));
-    // morso e strattone: posa esatta (la bocca deve stare sulla palla); il resto gira morbido
-    const exact = a.phase === "windup" || a.phase === "lunge" || a.phase === "chomp" || a.phase === "shake";
-    if (exact) g.quaternion.copy(_aQ);
-    else g.quaternion.slerp(_aQ, 1 - Math.exp(-turn * dt));
-
-    const br = 1 + 0.012 * Math.sin(t * 1.8 + s[0]);
-    let sx = a.size * br * (1 + 0.07 * squash), sz = a.size * br * (1 + stretch - 0.1 * squash);
-    if (a.phase === "escape") {
-      const q = Math.sin(Math.PI * Math.min(1, a.pt / STEAL_T.escape));   // si strizza passando nel buco
-      sx *= 1 - 0.12 * q;
-      sz *= 1 + 0.16 * q;
-    }
-    g.scale.set(sx, sx, sz);
-
-    easeFace(a, dt, open, 0, squint, 25);
-    applyHitFx(a, dt, t);
-    AlienModel.update(g, dt, t, { keepScale: true, zeroG: true, vel: a.vel, look });
-  }
-
-  // la palla esce dalla bocca con uno sputo e vola libera un attimo, poi il
-  // contatore la richiama
-  function releaseLoot(a) {
-    if (loot.state !== "mouth") return;
-    const m = loot.mesh;
-    m.getWorldPosition(_lp);
-    world.add(m);
-    m.position.copy(_lp);
-    m.scale.setScalar(loot.r);
-    loot.v.copy(AlienModel.MOUTH_FWD).applyQuaternion(a.g.quaternion).multiplyScalar(2.4).add(a.vel);
-    loot.state = "spit";
-    loot.refund = true;
-    loot.t = 0;
-    a.spitT = 0.35;                       // la bocca si spalanca nello sputo
-    AudioFX.playSpit();
-  }
-
-  // richiamo a calamita verso il contatore (refund: restituisce il tiro all'arrivo)
-  function startMagnet(refund) {
-    const m = loot.mesh;
-    m.getWorldPosition(_lp);
-    if (m.parent !== world) { world.add(m); m.position.copy(_lp); }
-    camera.updateMatrixWorld();
-    camera.getWorldDirection(_camF);
-    loot.depth0 = Math.max(MAGNET_END, _ray.subVectors(_lp, camera.position).dot(_camF));
-    _ray.copy(_lp).project(camera);
-    loot.nx0 = _ray.x;
-    loot.ny0 = _ray.y;
-    loot.rn0 = loot.r / (loot.depth0 * Math.tan(camera.fov * Math.PI / 360));
-    loot.state = "magnet";
-    loot.refund = refund;
-    loot.t = 0;
-    loot.dur = 0.8 + 0.035 * _lp.distanceTo(camera.position);
-    AudioFX.playMagnet(loot.dur);
-  }
-
-  const easeOutBack = (k) => { const c1 = 1.70158, c3 = c1 + 1, x = k - 1; return 1 + c3 * x * x * x + c1 * x * x; };
-
-  function updateLoot(dt) {
-    if (loot.state === "off" || !loot.mesh) return;
-    loot.t += dt;
-    const m = loot.mesh;
-    if (loot.state === "bait") {
-      m.rotation.y += dt * 0.5;
-    } else if (loot.state === "mouth") {
-      // risucchiata tra le fauci si gonfia fino alla palla GRANDE (col rimbalzo
-      // elastico del cuoio) e nei primi istanti è schiacciata dal morso
-      const g = m.parent;
-      loot.r = loot.r0 + (loot.rT - loot.r0) * easeOutBack(Math.min(1, loot.t / 0.4));
-      const sq = loot.t < 0.3 ? Math.sin(Math.PI * loot.t / 0.3) : 0;
-      m.position.copy(_mouthL);
-      m.scale.set(loot.r * (1 + 0.1 * sq) / g.scale.x, loot.r * (1 - 0.16 * sq) / g.scale.y, loot.r * (1 + 0.1 * sq) / g.scale.z);
-    } else if (loot.state === "spit") {
-      m.position.addScaledVector(loot.v, dt);
-      loot.v.multiplyScalar(Math.exp(-5 * dt));
-      m.rotation.x += dt * 7;
-      m.scale.setScalar(loot.r);
-      if (loot.t >= SPIT_T) startMagnet(true);
-    } else if (loot.state === "magnet") {
-      // COME UNA CALAMITA: parte piano e accelera; il punto a video scivola
-      // sul contatore (con un filo d'arco) mentre la profondità cala e la
-      // grandezza apparente va a quella della palla del contatore
-      const u = Math.min(1, loot.t / loot.dur), e = Math.pow(u, 1.7);
-      ShotCounter.ballAnchor(_anc);
-      const nx = loot.nx0 + (_anc.x - loot.nx0) * e;
-      const ny = loot.ny0 + (_anc.y - loot.ny0) * e + 0.05 * Math.sin(Math.PI * e);
-      const depth = loot.depth0 + (MAGNET_END - loot.depth0) * e;
-      ndcToWorld(nx, ny, depth, m.position);
-      loot.r = (loot.rn0 + (_anc.r - loot.rn0) * e) * depth * Math.tan(camera.fov * Math.PI / 360);
-      m.scale.setScalar(loot.r);
-      m.rotation.x += dt * 8;
-      m.rotation.y += dt * 3;
-      if (u >= 1) arriveLoot();
-    }
-  }
-
-  // la palla tocca il contatore: sparisce dentro di lui, che si gonfia per
-  // mezzo secondo; se era stata rubata, il tiro torna al giocatore
-  function arriveLoot() {
-    const refund = loot.refund;
-    lootOff();
-    ShotCounter.showBall();
-    ShotCounter.pulseBall();
-    if (refund) returnStolenShot();
-    AudioFX.playCollect();
-  }
-
-  function lootOff() {
-    loot.state = "off";
-    loot.refund = false;
-    if (!loot.mesh) return;
-    if (world && loot.mesh.parent !== world) world.add(loot.mesh);
-    loot.mesh.visible = false;
-  }
-
-  // regia dei furti: uno alla volta, a intervalli casuali; con meno di
-  // STEAL_MIN_SHOTS tiri al posto del furto gli alieni ridono
-  function updateTheft(dt) {
-    if (!finale.done || game.gameOver || game.statsOpen || outro.stage !== "off") return;
-    if (theft.thief || loot.state !== "off") return;
-    theft.timer -= dt;
-    if (theft.timer > 0) return;
-    theft.timer = rndIn(THEFT_GAP);
-    if (game.shotsAvailable < STEAL_MIN_SHOTS) { startLaugh(); return; }
-    const a = pickThief();
-    if (a) startThief(a);
-    else theft.timer = 2;                // nessuno libero adesso: riprova fra poco
-  }
-
-  // palla contro TUTTO il livello (chiamata a ogni substep da stepPhysics):
-  // prima gli oggetti solidi, poi gli alieni. Gira anche a tiro chiuso ("done"),
-  // così i rimbalzi residui non attraversano nulla.
-  function collideBall() {
-    if (ball.state !== "flying" && ball.state !== "done") return;
-    collideBallWorld();
-    collideBallAliens();
-  }
-
-  // palla contro i corpi del mondo fisico (coord. palla: z = −z scena).
+  // palla contro i corpi del mondo fisico (chiamata a ogni substep da
+  // stepPhysics, anche a tiro chiuso "done": i rimbalzi residui non
+  // attraversano nulla). Coord. palla: z = −z scena.
   // Rimbalzo sulla sola componente normale con la restituzione del materiale
   // (roccia, carne del braccio, metallo dell'UFO…) + attrito vero nel punto di
   // contatto (accoppia velocità e spin, come ferro e tabellone). Sotto i
   // 15 cm/s niente rimbalzo: la palla si posa e rotola invece di vibrare.
-  function collideBallWorld() {
+  function collideBall() {
+    if (ball.state !== "flying" && ball.state !== "done") return;
     if (!physWorld) return;
     _bp.set(ball.x, ball.y, -ball.z);
     let moved = false;
@@ -58153,65 +57527,12 @@ const spaceLevel = (function () {
       const e = b.rest * soft * soft * (3 - 2 * soft);
       ball.vx -= (1 + e) * vn * nx; ball.vy -= (1 + e) * vn * ny; ball.vz -= (1 + e) * vn * nz;
       contactFriction(nx, ny, nz, (1 + e) * imp, b.mu);
-      // il dito tranciato non è fermo: incassa una piccola spinta nel punto toccato
-      if (b === outro.body && outro.stage === "float") pushFinger(_fp.copy(_bp).addScaledVector(_hit.n, -ball.r), _hit.n, imp);
       if (imp > 0.3) {
         AudioFX.playBounce(Math.min(0.6, imp / 5) * 0.4);
         game.shake = Math.max(game.shake, 0.15 * Math.min(1, imp / 4));
       }
     }
     if (moved) { ball.x = _bp.x; ball.y = _bp.y; ball.z = -_bp.z; }
-  }
-
-  // palla contro alieni: sfera contro sfera (fisica: z = −z scena). La palla
-  // viene respinta fuori dal corpo e rimbalza sulla velocità RELATIVA
-  // all'alieno (che si muove); l'alieno incassa una piccola spinta. Il contatto
-  // c'è SEMPRE (anche in ricarica del colpo o a tiro chiuso): il danno no.
-  function collideBallAliens() {
-    collideSphereAliens(ball, ball.state === "flying");
-  }
-
-  // Sfera generica {x,y,z,vx,vy,vz,r} (coord. fisica) contro alieni e palla in
-  // bocca al ladro (i palloni della MINIGUN ci arrivano come `ball`, vedi 08f).
-  // `canDamage` = il contatto toglie vita (con la ricarica hitCD dell'alieno).
-  // Ritorna true se ha toccato qualcosa.
-  const _bc = { nx: 0, ny: 0, nz: 0, vn: 0 };
-  function collideSphereAliens(s, canDamage) {
-    let touched = false;
-    for (const a of aliens) {
-      if (a.state === "idle" || !a.g.visible) continue;
-      // corpo molle: rimbalzo smorzato standard (coord. palla: z = −z scena)
-      if (!BallDamage.contact(s, a.pos.x, a.pos.y, -a.pos.z, a.vel.x, a.vel.y, -a.vel.z,
-                              ALIEN_R * a.size * ALIEN_HIT, BallDamage.BOUNCE, _bc)) continue;
-      touched = true;
-      const vn = _bc.vn;
-      if (vn < 0) {
-        const imp = -vn * BallDamage.MASS_SHARE;   // spinta all'alieno (in coord. scena z si nega)
-        a.vel.x -= _bc.nx * imp; a.vel.y -= _bc.ny * imp; a.vel.z += _bc.nz * imp;
-      }
-      if (canDamage && BallDamage.canHit(a)) hitAlien(a, Math.abs(vn));
-    }
-    // la palla GRANDE in bocca al ladro sporge dalla faccia: è bersaglio anche lei
-    // (colpirla = colpire il ladro, che la sputa)
-    const th = theft.thief;
-    if (th && loot.state === "mouth" && th.g.visible) {
-      loot.mesh.getWorldPosition(_lp);
-      const rr = loot.r + s.r;
-      const dx = s.x - _lp.x, dy = s.y - _lp.y, dz = s.z + _lp.z;
-      const d2 = dx * dx + dy * dy + dz * dz;
-      if (d2 < rr * rr) {
-        touched = true;
-        const d = Math.sqrt(d2) || 1e-4, nx = dx / d, ny = dy / d, nz = dz / d;
-        s.x = _lp.x + nx * rr; s.y = _lp.y + ny * rr; s.z = -_lp.z + nz * rr;
-        const vn = (s.vx - th.vel.x) * nx + (s.vy - th.vel.y) * ny + (s.vz + th.vel.z) * nz;
-        if (vn < 0) {
-          const e = 0.6;                   // cuoio contro cuoio: rimbalza più della carne
-          s.vx -= (1 + e) * vn * nx; s.vy -= (1 + e) * vn * ny; s.vz -= (1 + e) * vn * nz;
-        }
-        if (canDamage && BallDamage.canHit(th)) hitAlien(th, Math.abs(vn));
-      }
-    }
-    return touched;
   }
 
   function build() {
@@ -58235,6 +57556,7 @@ const spaceLevel = (function () {
     );
     dome.renderOrder = -1;
     world.add(dome);
+    skyDome = dome;
 
     // --- luci: una "stella-sole" calda direzionale + fill freddo bassissimo ---
     const sun = new T.DirectionalLight(0xfff2e0, 2.6);
@@ -58268,7 +57590,8 @@ const spaceLevel = (function () {
     //     pianeti e del sole ---
     starsStatic = SpaceGfx.buildStars(170, [
       { c: [-18, 11, -20], r: 6.0 }, { c: [21, 9, -16], r: 4.0 }, { c: [9, 17, -25], r: 1.8 },
-      { c: [0, -4.15, -HOOP_Z], r: 5.0 }, { c: [-9.5, 19, -22.6], r: 3.6 }
+      { c: [0, -4.15, -HOOP_Z], r: 5.0 }, { c: [-9.5, 19, -22.6], r: 3.6 },
+      { c: [PORTAL_C.x, PORTAL_C.y, PORTAL_C.z], r: PORTAL_R + 1.0 }
     ], new T.Vector3(0, 1.7, 0), STAR_R);
     world.add(starsStatic);
     movers = buildMovers();                    // le sole due stelle che si muovono
@@ -58423,28 +57746,36 @@ const spaceLevel = (function () {
     // UFO col cartellone del conteggio (meccanica del livello)
     buildMatchBoard(world);
 
-    // vortice rosso + braccio del finale (nascosti finché non scatta la cutscene).
-    // clip: nel vuoto non c'è una parete, quindi ciò che sta dietro al vortice
-    // viene tagliato → il braccio esce davvero dal buco. opaque: vortice pieno e
-    // scuro, senza dischi trasparenti né bagliori additivi.
-    vortexArm = VortexArm.build(world, { E: VX_E, W: VX_W, scale: VX_SCALE, clip: true,
-                                         forearm: VX_FOREARM, opaque: true });
+    // PORTALE DEL BRACCIO (stile dei portali di viaggio, rosso; nello specchio
+    // solo nero e rosso): costruito ora e nascosto finché la cutscene non lo
+    // apre (shader pronti sotto il vortice del teletrasporto). Guarda il giocatore.
+    portal = makeRiftPortal({
+      dim: { H: 40, HX: 0, HZ: 0, CH: 0, RIFT: { x: 0, z: 0, y: 0, R: PORTAL_R } }, id: "space-arm",
+      colors: PORTAL_COLORS,
+      view: () => bakePortalView()
+    });
+    portalG = new T.Group();
+    portalG.name = "portale-braccio";
+    portalG.position.copy(PORTAL_C);
+    world.add(portalG);
+    portal.build(portalG, () => true);
+    portal.enter();
+    portal.setTear(0, 0, 0, 0, 0);
+    portal.setReveal(0, 0);
+
+    // braccio del finale (nascosto finché non scatta la cutscene): esce dal
+    // centro del portale. clip: nel vuoto non c'è una parete, quindi ciò che sta
+    // dietro al piano del portale viene tagliato → il braccio esce davvero dal
+    // buco. rift: false → niente squarcio del 05f (c'è il portale), restano le
+    // luci rosse.
+    vortexArm = VortexArm.build(world, { E: VX_E, W: VX_W, scale: VX_SCALE, clip: true, normal: VX_N,
+                                         forearm: VX_FOREARM, opaque: true, rift: false });
     vortexArm.setOpen(0);
     vortexArm.setEmerge(0);
-    // corpi del braccio (avambraccio+palmo, 5 dita con artigli: seguono sway e
-    // flessione) e dello squarcio (disco pieno + crosta di roccia ad anello)
-    {
-      const vc = vortexArm.colliders();
-      for (const pt of vc.parts) {
-        armBodies.push(physWorld.addBody({ obj: pt.obj, tag: "arm", rest: 0.3, mu: 0.5, shapes: [SpacePhys.spheres(pt.spheres)] }));
-      }
-      const rf = vc.rift, rim = [];
-      for (let i = 0; i < 28; i++) {
-        const a = i / 28 * Math.PI * 2;
-        rim.push([Math.cos(a) * rf.rimR, Math.sin(a) * rf.rimR, 0, rf.rimTube]);
-      }
-      physWorld.addBody({ obj: rf.obj, tag: "vortex", rest: 0.15, mu: 0.6,
-                          shapes: [SpacePhys.cyl([0, 0, 0.01], "z", 0, rf.holeR, 0.05), SpacePhys.spheres(rim)] });
+    // corpi del braccio (avambraccio+palmo, 5 dita con artigli: seguono frustate,
+    // ondeggio e flessione). Il portale non è un corpo: ci si entra.
+    for (const pt of vortexArm.colliders().parts) {
+      physWorld.addBody({ obj: pt.obj, tag: "arm", rest: 0.3, mu: 0.5, shapes: [SpacePhys.spheres(pt.spheres)] });
     }
     // il giocatore (solo per gli alieni: la palla parte da lì)
     physWorld.addBody({ tag: "player", mask: SpacePhys.ACTORS, rest: 0.2, mu: 0.5,
@@ -58458,7 +57789,7 @@ const spaceLevel = (function () {
                           b.br = c.ab.length() / 2 + c.r;
                         } });
 
-    // i 10 alieni che usciranno dal vortice (nascosti fino al finale)
+    // gli alieni che usciranno dal portale (pool, nascosti fino al finale)
     buildAliens(world);
   }
 
@@ -58526,7 +57857,6 @@ const spaceLevel = (function () {
     // Esposta per il pulsante dev 🛸 (vedi 09-input.js), come startKrakenFight nel mare.
     resetSpaceFinale();
     window.startSpaceFinale = startSpaceFinale;
-    window.devSpaceBossEnd = skipToBossEnd;   // DEV ☝️: salta alla fine della boss
     physWorld.sync();                  // corpi pronti già per il primo tiro
 
     // guanti a reazione del volo (08l): costruiti/agganciati ora, sotto il vortice del
@@ -58598,21 +57928,23 @@ const spaceLevel = (function () {
       if (ufoBeacon) ufoBeacon.material.opacity = 0.2 + 0.8 * Math.pow(0.5 + 0.5 * Math.sin(t * 3.4), 8);
     }
 
-    // cutscene del 5° canestro (canestro che fluttua via + UFO nel portale rosso)
+    // cutscene del 5° canestro (canestro che fluttua via + UFO nel portale del braccio)
     updateSpaceFinale(dt, t);
-    // fine della boss: braccio che rientra, vortice che trancia l'indice, dito alla deriva
-    updateOutro(dt);
-    // vortice che gira, braccio che respira e dita che si flettono
+    // boss: frustate del braccio (ruota tutto attorno al centro del portale)
+    updateWhip(dt, t);
+    // braccio che respira e dita che si flettono; portale che respira
     if (vortexArm) vortexArm.update(t);
-    // mondo fisico: corpi allineati alle animazioni del frame (UFO, braccio, dita, vortice)
+    if (portal) portal.update(dt, t);
+    // mondo fisico: corpi allineati alle animazioni del frame (UFO, braccio, dita)
     physWorld.sync();
-    // alieni del finale: uscita a coppie dal vortice e volo a gravità zero
+    whipContact();
+    // alieni: escono senza fine dal portale e si lanciano sul giocatore
     updateAliens(dt, t);
-    // alieni ladri: regia dei furti (o della risata) e palla rubata/restituita
-    updateTheft(dt);
-    updateLoot(dt);
-    // pezzi di carne degli alieni scoppiati: volano e rimbalzano sugli oggetti
-    gibs.update(dt, collideGib);
+    // dentro il portale = vittoria
+    checkPortalEntry();
+    // fondale e stelle fisse seguono il giocatore in volo: restano infinitamente lontani
+    if (skyDome) skyDome.position.copy(camera.position);
+    if (starsStatic) starsStatic.position.set(camera.position.x, camera.position.y - 1.7, camera.position.z);
 
     // titolo d'ingresso: pop-in, hold, sfumata (come "SEA" nel mare)
     // (durante la cutscene finale continua ad animarsi, anche se transitioning è true)
@@ -58758,33 +58090,29 @@ const spaceLevel = (function () {
     return true;
   }
 
-  /* VOLO COL JETPACK nella boss (09e-jet-fly.js): dalla fine della cutscene del
-     5° canestro alla fine della boss (fino a quando il braccio comincia a
-     rientrare). Il giocatore vola nella zona degli alieni (flyBox, coordinate
-     della postazione: x, quota sopra l'asteroide, z verso il vortice) e non
-     entra nei corpi solidi del livello (stesso mondo fisico della palla). */
-  const FLY_BOX = { x0: ALIEN_BOX.x0, x1: ALIEN_BOX.x1,
-                    y0: -0.9, y1: ALIEN_BOX.y1 - 1.7,
-                    z0: -2.0, z1: 13.0 };
-  function flying() { return finale.done && (outro.stage === "off" || outro.stage === "wait"); }
+  /* VOLO COI GUANTI A REAZIONE nella boss (09e-jet-fly.js): dalla fine della
+     cutscene del 5° canestro finché non si entra nel portale (o si perde). Il
+     giocatore vola fra l'asteroide e il portale del braccio (flyBox, coordinate
+     della postazione: x, quota sopra l'asteroide, z verso il portale; z1 = un
+     filo prima del piano del portale, dove si entra) e non entra nei corpi
+     solidi del livello (stesso mondo fisico della palla). */
+  const FLY_BOX = { x0: -9, x1: 9, y0: -2.5, y1: 9.0, z0: -2.0, z1: -PORTAL_C.z - 0.3 };
+  function flying() { return finale.done && boss.state === "fight"; }
   function flyCollide(p, v, r) { physWorld.resolve(p, v, r, SpacePhys.BALL, 0, 0.3); }
   const RAIL = FloorMove.rail(-2.4, 2.4);
 
   const mod = { id: "space", enter, exit, update, groundAt,
                 onBasket: updateMatchBoard,      // ogni canestro aggiorna il cartellone X/5
                 onComplete,                      // 5° canestro → cutscene finale
-                collideBall,                     // palla contro alieni (danno allo sciame)
-                blackHoleVictims,                // buco nero della palla nera (10d): risucchia gli alieni
+                collideBall,                     // palla contro i corpi solidi del livello
                 startSpaceFinale,                // DEV: avvio manuale della cutscene
                 portalPhoto,                     // solo per tools/esporta-portali.mjs (foto fissa del portale del techno)
-                // un tiro recuperato sta tornando al contatore: il game over aspetta
-                shotsPending: () => loot.state === "spit" || (loot.state === "magnet" && loot.refund),
-                // potenziamenti volanti (10b): niente dalla cutscene in poi (boss aliena)
+                // potenziamenti volanti (10b): niente dalla cutscene in poi (boss)
                 powerupsBlocked: () => finale.active || finale.done,
                 gravityScale: 0.159135, launchScale: 0.6,
                 // movimento standard (09c): solo sull'asteroide (PAD_R); in volo niente binario
                 get walkRail() { return flying() ? null : RAIL; },
-                // jetpack (09e): joystick fuori dalla palla, zona di volo, collisioni
+                // guanti a reazione (09e): volante a due dita, zona di volo, collisioni
                 flying, flyBox: FLY_BOX, flyCollide,
                 grabDown: JetFly.down, grabMove: JetFly.move, grabUp: JetFly.up, grabHeld: JetFly.held };
   registerLevel(mod);
