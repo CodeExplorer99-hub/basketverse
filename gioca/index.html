@@ -9,7 +9,7 @@
 <link rel="apple-touch-icon" href="icon/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
 <script>
-window.__BV_ASSETS={};window.__BV_ASSETS_READY=Promise.all([["mani_metahuman.glb","models/mani_metahuman.glb?h=a40e5405f2"],["palestra_cotta.glb","models/palestra_cotta.glb?h=69862d9ff5"],["cotta_garage.glb","models/cotta_garage.glb?h=9ae479f422"],["cotta_secret.glb","models/cotta_secret.glb?h=5893e8814d"],["cotta_shop.glb","models/cotta_shop.glb?h=d0837c141d"],["cotta_techno.glb","models/cotta_techno.glb?h=b2d830aa6a"],["alieno_pelle.glb","models/alieno_pelle.glb?h=37ce412953"],["braccio_pelle.glb","models/braccio_pelle.glb?h=a1ea89f83b"],["dominique_pelle.glb","models/dominique_pelle.glb?h=fa599f4095"],["ivo_pelle.glb","models/ivo_pelle.glb?h=b145ca036e"]].map(function(m){
+window.__BV_ASSETS={};window.__BV_ASSETS_READY=Promise.all([["mani_metahuman.glb","models/mani_metahuman.glb?h=a40e5405f2"],["palestra_cotta.glb","models/palestra_cotta.glb?h=69862d9ff5"],["cotta_garage.glb","models/cotta_garage.glb?h=9ae479f422"],["cotta_secret.glb","models/cotta_secret.glb?h=5893e8814d"],["cotta_shop.glb","models/cotta_shop.glb?h=d0837c141d"],["cotta_techno.glb","models/cotta_techno.glb?h=b2d830aa6a"],["alieno_pelle.glb","models/alieno_pelle.glb?h=37ce412953"],["braccio_pelle.glb","models/braccio_pelle.glb?h=db2840eda5"],["dominique_pelle.glb","models/dominique_pelle.glb?h=fa599f4095"],["ivo_pelle.glb","models/ivo_pelle.glb?h=b145ca036e"]].map(function(m){
 return fetch(m[1]).then(function(r){if(!r.ok)throw new Error(m[0]+" "+r.status);return r.arrayBuffer();})
 .then(function(b){window.__BV_ASSETS[m[0]]=new Uint8Array(b);});}));
 </script>
@@ -997,7 +997,8 @@ return fetch(m[1]).then(function(r){if(!r.ok)throw new Error(m[0]+" "+r.status);
   }
 
   /* ---------- TUTORIAL DELLE REGOLE (21-hub-9e) ----------
-     #tut-speaker: icona della palla che parla, a SINISTRA in basso, accanto
+     #tut-speaker: icona della palla che parla, a SINISTRA in basso (su mobile
+     sopra il dialogo, vedi sotto), accanto
      alla colonna delle icone (che sta a x=44). #tut-spot: schermo scurito con
      un buco attorno alla palla (--x, --y, --r dal JS) + anello che pulsa.
      Nessuno dei due intercetta i tocchi: il blocco lo fa 09-input. */
@@ -1014,6 +1015,17 @@ return fetch(m[1]).then(function(r){if(!r.ok)throw new Error(m[0]+" "+r.status);
     opacity: 0; transform: scale(.7); transition: opacity .2s ease, transform .25s ease;
   }
   #tut-speaker.on { opacity: 1; transform: scale(1); }
+  /* MOBILE (2026-12-04): a sinistra copriva il testo del dialogo (88vw di
+     larghezza). L'icona sta dentro #subtitles (hud.html): qui torna nel flusso
+     e si mette centrata SOPRA il riquadro della battuta, un po' più piccola. */
+  @media (pointer: coarse) {
+    #tut-speaker {
+      position: relative; left: auto; bottom: auto; flex: none;
+      width: clamp(64px, 13vh, 108px); height: clamp(64px, 13vh, 108px);
+      margin-bottom: 8px; border-width: 2px;
+      transform-origin: 50% 100%;
+    }
+  }
   /* JOYSTICK DEL JETPACK (09e-jet-fly.js): nasce dove si appoggia il dito
      (left/top dal JS = centro), il pomello segue il trascinamento. Non
      intercetta i tocchi: i gesti li legge 09-input. */
@@ -2234,11 +2246,11 @@ html.q-lite #mainmenu .mm-slots { -webkit-backdrop-filter: none; backdrop-filter
 </div>
 
 <!-- DIALOGHI a sottotitoli (stile GTA): testo in sovrimpressione al centro in basso. Vedi 05p-subtitles.js -->
-<div id="subtitles" aria-live="polite"><span id="subtitles-text"></span><span id="subtitles-choice"><span class="sub-yes">YES</span><span class="sub-no">NO</span></span></div>
-<!-- TUTORIAL DELLE REGOLE (21-hub-9e): icona della palla che parla, a sinistra,
-     e palla evidenziata (scuro col buco + anello che pulsa) -->
+<div id="subtitles" aria-live="polite"><div id="tut-speaker" aria-hidden="true"><img alt=""></div><span id="subtitles-text"></span><span id="subtitles-choice"><span class="sub-yes">YES</span><span class="sub-no">NO</span></span></div>
+<!-- TUTORIAL DELLE REGOLE (21-hub-9e): palla evidenziata (scuro col buco +
+     anello che pulsa). L'icona di chi parla (#tut-speaker) sta dentro #subtitles:
+     sul PC è fissa a sinistra, su mobile sta sopra il dialogo (game.css) -->
 <div id="tut-spot" aria-hidden="true"><div class="tut-ring"></div></div>
-<div id="tut-speaker" aria-hidden="true"><img alt=""></div>
 <div id="tut-gesture" aria-hidden="true">
   <div class="tut-arrow"></div><div class="tut-arrow down"></div>
   <div class="tut-finger"><svg viewBox="0 0 64 92"><path d="M15 11 A7 7 0 0 1 29 11 L29 40 A5 5 0 0 1 39 41 A5 5 0 0 1 49 43 A5 5 0 0 1 58 46 L58 66 Q58 84 44 86 L26 86 Q16 84 12 72 L6 60 A5 5 0 0 1 14 54 L15 56 Z" fill="#fff" stroke="#1a1a1a" stroke-width="3" stroke-linejoin="round"/><path d="M18 9 Q22 5 26 9" fill="none" stroke="#c9c9c9" stroke-width="2" stroke-linecap="round"/></svg></div>
@@ -25162,6 +25174,1112 @@ const BlackBallSplit = (function () {
   return { update, clear, arm, get armed() { return armT > 0; }, get count() { return copies.length; } };
 })();
 /* ============================================================
+   GUANTI A REAZIONE — un propulsore per mano (volo della boss dello SPAZIO)
+   ------------------------------------------------------------
+   Dal 2026-12-04 prendono il posto del mini jetpack dietro le mani: stessi
+   agganci (Jetpack.attach/detach/update), stesse fiamme e scintille, ma il
+   motore è diviso in due guantini legati alle mani, uno per mano.
+   Modello procedurale three.js (non Unreal), allo standard grafico del
+   progetto: texture cotte UNA volta sulla GPU (GpuBake: colore + normal map
+   dal rilievo + rugosità/metallo), riflessi da un ambiente PMREM proprio.
+
+   GUANTO (per mano) — ricavato dalla PELLE della mano stessa, così calza in
+   ogni posa (a coppa, fionda, minigun) senza compenetrarla:
+   - ZONA del guanto decisa sulla mano a riposo (frame mano: +Y dita, +Z
+     palmo, +X pollice, metri): dal polso fin sotto le nocche (GLOVE_TOP),
+     con il taglio obliquo che lascia libero il pollice. La zona vive nelle
+     UV (le stesse per tutte le pose): per ogni vertice di una posa si legge
+     il punto corrispondente della mano a riposo (mappa UV → riposo) e si
+     taglia lì, interpolando lungo i lati dei triangoli (bordo liscio, non a
+     scalini).
+   - GUSCIO: la pelle spostata in fuori lungo le normali (D_GLOVE), con un
+     BORDO arrotondato che scende fino alla pelle (spessore vero del guanto).
+     Pelle sintetica nera a grana (pebble) cotta sulla GPU.
+   - Due CINGHIE in nastro di nylon rosso (polso e dorso/palmo), stesso
+     metodo un filo più in fuori (D_STRAP); fibbia in alluminio sul dorso.
+   - PROPULSORE sul dorso del polso, su una staffa sopra la cinghia: calotta
+     e ghiere in alluminio tornito, manicotto in FIBRA DI CARBONIO, fascette,
+     barra di 5 LED della spinta sul lato esterno, giunto sferico e UGELLO a
+     campana in titanio con i colori da calore che si arroventa. L'ugello è
+     su SNODO: punta sempre verso il basso (un filo contro la direzione del
+     volo), mai verso la mano, qualunque sia la posa del polso.
+
+   FIAMME (per ugello): lenzuolo billboard cilindrico (gira attorno all'asse
+   dell'ugello verso la camera) disegnato nel fragment shader: nucleo
+   bianco-azzurro, DIAMANTI D'URTO, pennacchio giallo-arancio → rosso,
+   turbolenza fBm, coda sfrangiata, alone; misure in metri del mondo (seguono
+   la scala del propulsore). Più SCINTILLE (Points in coordinate mondo) e una
+   LUCE arancione tremolante fra i due ugelli (non su LOW).
+
+   SPINTA: solo dal joystick (JetFly.thrust, 09e). FUOCO SOLO IN MOVIMENTO:
+   da fermo fiamme, nucleo, luce e scintille spariscono (sfumano in ~0,3 s);
+   LED e arroventamento dell'ugello seguono la spinta.
+
+   AGGANCI: si costruisce nell'enter dello spazio (Jetpack.attach: texture,
+   gusci e luce nascono sotto il vortice del teletrasporto; accendere una
+   luce a metà livello ricompilerebbe tutto), si stacca nell'exit
+   (Jetpack.detach). Ogni guanto si aggancia alla mesh della mano VISIBILE
+   di quel lato (mani a coppa, fionda o minigun) e ne segue le animazioni.
+   Visibile solo in volo (jetFlying(), 09e). Update in 12-loop dopo le mani.
+   ============================================================ */
+const Jetpack = (function () {
+  /* ---- zona del guanto e delle cinghie (frame della mano a riposo) ---- */
+  const GLOVE_TOP = 0.046;                 // fin sotto le nocche
+  const THUMB_X = 0.024, THUMB_K = 1.6;    // taglio obliquo che libera il pollice
+  const WRIST_BAND = [-0.037, -0.025];     // cinghia del polso (y)
+  const HAND_BAND = [0.011, 0.022];        // cinghia attorno a dorso e palmo (y)
+  const D_GLOVE = 0.0018, D_GLOVE_IN = 0.0003;   // guscio sopra la pelle / base del bordo
+  const D_STRAP = 0.0032, D_STRAP_IN = 0.0016;   // cinghie sopra il guanto
+  /* ---- propulsore (modellato in unità "grandi", poi scalato) ---- */
+  const POD_S = 0.42;                      // scala del propulsore
+  const POD_LIFT = 0.0165;                 // dalla cinghia all'asse del propulsore
+  const POD_UP = 0.019;                    // spostamento verso le dita (calotta sul dorso)
+  const PIVOT_Y = -0.044;                  // snodo dell'ugello (sotto la ghiera bassa)
+  const NOZ_EXIT_Y = -0.1068;              // bocca dell'ugello (frame del propulsore)
+  const MAX_TILT = 0.17;                   // l'ugello resta entro ~80° dall'asse
+  const FIRE_ON = 0.15;                    // spinta oltre la quale il fuoco è pieno
+  const TEX = LOW ? 256 : 512;
+  const RAD = LOW ? 20 : 40;               // segmenti attorno ai solidi di rotazione
+  const MK = 512;                          // risoluzione della mappa UV → mano a riposo
+
+  let built = false, attached = false;
+  let env = null, M = null;                // materiali
+  let restXYZ = null, restOk = null;       // mappa UV → punto della mano a riposo
+  const shellCache = new Map();            // geometria della mano → gusci del guanto
+  const sides = [];                        // un guanto per lato
+  let leds = [], tiMat = null;
+  let light = null, sparks = null;
+  const st = { thrust: 0, heat: 0, t: 0 };
+
+  /* =========================================================
+     TEXTURE COTTE (stesso schema del kit 05h2: height/albedo/rough,
+     in più metal; uNK = 1 / lato della piastrella in metri)
+     ========================================================= */
+  function tpl(body) {
+    return `
+      uniform int uMode;
+      uniform float uNK;
+      ${body}
+      void main() {
+        if (uMode == 1) {
+          vec2 e = 1.0 / uRes;
+          float h0 = height(vUv);
+          float dx = (height(vUv + vec2(e.x, 0.0)) - h0) / e.x;
+          float dy = (height(vUv + vec2(0.0, e.y)) - h0) / e.y;
+          gl_FragColor = vec4(normalize(vec3(-dx * uNK, -dy * uNK, 1.0)) * 0.5 + 0.5, 1.0);
+          return;
+        }
+        if (uMode == 2) { gl_FragColor = vec4(1.0, clamp(rough(vUv), 0.02, 1.0), clamp(metal(vUv), 0.0, 1.0), 1.0); return; }
+        if (uMode == 3) { gl_FragColor = vec4(vec3(clamp(emit(vUv), 0.0, 1.0)), 1.0); return; }
+        gl_FragColor = vec4(max(albedo(vUv), vec3(0.0)), 1.0);
+      }`;
+  }
+  function bakeSet(frag, u, px, withEmit) {
+    const src = tpl(frag);
+    const out = (m, w, srgb) => GpuBake.bake(src, Object.assign({ uMode: { value: m } }, u), w, w, srgb, 0, T.RepeatWrapping);
+    const s = { map: out(0, px, true), normal: out(1, px, false), rough: out(2, px >> 1, false) };
+    if (withEmit) s.emit = out(3, px >> 1, false);
+    return s;
+  }
+  function repeat(set, ru, rv) {
+    for (const k in set) { set[k].repeat.set(ru, rv); set[k].needsUpdate = true; }
+    return set;
+  }
+  const F1 = (v) => ({ value: v });
+
+  /* alluminio spazzolato (albedo neutro: il colore lo dà il materiale) */
+  const FRAG_BRUSH = `
+    float scratch(vec2 uv) {
+      vec2 g = uv * 7.0;
+      vec2 ip = floor(g);
+      float s = 0.0;
+      for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+        vec2 c = mod(ip + vec2(float(i), float(j)), 7.0);
+        vec3 h = hash33(vec3(c, 5.0));
+        if (h.z < 0.55) continue;
+        vec2 a = ip + vec2(float(i), float(j)) + h.xy;
+        float ang = hash13(vec3(c, 9.0)) * 3.14159;
+        vec2 d = vec2(cos(ang), sin(ang));
+        vec2 q = g - a;
+        float tt = clamp(dot(q, d), -0.6, 0.6);
+        float dist = length(q - d * tt);
+        s = max(s, sfall(0.035, 0.0, dist) * (1.0 - abs(tt) / 0.6));
+      }
+      return s;
+    }
+    float streak(vec2 uv) { return fbmT(uv, vec2(3.0, 220.0), 1.0, 4) * 0.5 + 0.5; }
+    float grime(vec2 uv)  { return fbmT(uv, vec2(4.0), 7.0, 4) * 0.5 + 0.5; }
+    float height(vec2 uv) { return (streak(uv) - 0.5) * 0.000012 - scratch(uv) * 0.00003; }
+    vec3 albedo(vec2 uv) {
+      float v = 0.80 + 0.16 * (streak(uv) - 0.5) * 2.0;
+      v *= 1.0 - 0.10 * smoothstep(0.55, 0.85, grime(uv));
+      v += scratch(uv) * 0.22;
+      return vec3(v);
+    }
+    float rough(vec2 uv) {
+      return 0.34 + 0.10 * (streak(uv) - 0.5) * 2.0 + 0.16 * smoothstep(0.5, 0.85, grime(uv)) - scratch(uv) * 0.12;
+    }
+    float metal(vec2 uv) { return 1.0; }
+    float emit(vec2 uv) { return 0.0; }
+  `;
+
+  /* fibra di carbonio twill 2/2 (8 fasci per piastrella) */
+  const FRAG_CARBON = `
+    float tow(vec2 uv, out float warp, out float along) {
+      vec2 g = uv * 8.0;
+      vec2 ip = floor(g), fp = fract(g);
+      float k = mod(ip.x + ip.y, 4.0);
+      warp = k < 2.0 ? 1.0 : 0.0;
+      float across = warp > 0.5 ? fp.x : fp.y;
+      along = warp > 0.5 ? g.y : g.x;
+      float b = sin(3.14159 * across);
+      return sqrt(max(b, 0.0)) * (0.85 + 0.15 * sin(3.14159 * fract(along * 0.5)));
+    }
+    float fib(vec2 uv, float warp) {
+      vec2 p = warp > 0.5 ? vec2(uv.x * 240.0, uv.y * 6.0) : vec2(uv.y * 240.0, uv.x * 6.0);
+      return gnoiseT(vec3(p, 3.0), warp > 0.5 ? vec2(240.0, 6.0) : vec2(240.0, 6.0)) * 0.5 + 0.5;
+    }
+    float height(vec2 uv) { float w, a; return tow(uv, w, a) * 0.00022; }
+    vec3 albedo(vec2 uv) {
+      float w, a;
+      float t = tow(uv, w, a);
+      float f = fib(uv, w);
+      float v = mix(0.030, 0.062, w) * (0.75 + 0.5 * f) * (0.6 + 0.4 * t);
+      return vec3(v * 0.96, v * 0.98, v * 1.05);
+    }
+    float rough(vec2 uv) { float w, a; float t = tow(uv, w, a); return mix(0.42, 0.28, w) + (1.0 - t) * 0.2; }
+    float metal(vec2 uv) { return 0.25; }
+    float emit(vec2 uv) { return 0.0; }
+  `;
+
+  /* titanio dell'ugello: v 0..0.5 = interno (gola → bocca), 0.5..1 = esterno
+     (bocca → attacco). Colore da calore vicino alla bocca, interno annerito. */
+  const FRAG_TI = `
+    vec3 tint(float h) {
+      vec3 c0 = vec3(0.56, 0.56, 0.57);   // titanio nudo
+      vec3 c1 = vec3(0.78, 0.62, 0.34);   // paglierino
+      vec3 c2 = vec3(0.50, 0.26, 0.42);   // viola
+      vec3 c3 = vec3(0.20, 0.30, 0.62);   // blu
+      vec3 c4 = vec3(0.46, 0.55, 0.66);   // azzurro-grigio
+      vec3 c5 = vec3(0.22, 0.20, 0.19);   // bruciato
+      vec3 c = mix(c0, c1, smoothstep(0.10, 0.30, h));
+      c = mix(c, c2, smoothstep(0.30, 0.48, h));
+      c = mix(c, c3, smoothstep(0.48, 0.64, h));
+      c = mix(c, c4, smoothstep(0.64, 0.80, h));
+      return mix(c, c5, smoothstep(0.86, 1.0, h));
+    }
+    float wob(vec2 uv) { return fbmT(uv, vec2(10.0, 4.0), 2.0, 4); }
+    float inner(vec2 uv) { return 1.0 - step(0.5, uv.y); }
+    float heatOut(vec2 uv) { return clamp(1.0 - (uv.y - 0.5) * 2.0 + wob(uv) * 0.10, 0.0, 1.0); }
+    float height(vec2 uv) {
+      float lines = gnoiseT(vec3(uv.x * 120.0, uv.y * 2.0, 4.0), vec2(120.0, 2.0)) * 0.5 + 0.5;
+      return lines * 0.000015 * (1.0 - inner(uv)) + inner(uv) * wob(uv) * 0.00004;
+    }
+    vec3 albedo(vec2 uv) {
+      if (inner(uv) > 0.5) {
+        float n = fbmT(uv, vec2(12.0, 6.0), 6.0, 4) * 0.5 + 0.5;
+        return mix(vec3(0.030, 0.026, 0.024), vec3(0.11, 0.07, 0.05), n * smoothstep(0.1, 0.5, uv.y));
+      }
+      float lines = gnoiseT(vec3(uv.x * 120.0, uv.y * 2.0, 4.0), vec2(120.0, 2.0)) * 0.5 + 0.5;
+      return tint(heatOut(uv)) * (0.9 + 0.15 * lines);
+    }
+    float rough(vec2 uv) { return inner(uv) > 0.5 ? 0.88 : 0.30 + 0.18 * heatOut(uv); }
+    float metal(vec2 uv) { return inner(uv) > 0.5 ? 0.15 : 1.0; }
+    // arroventamento: forte all'interno verso la gola, sul labbro e poco fuori
+    float emit(vec2 uv) {
+      if (inner(uv) > 0.5) return mix(1.0, 0.55, smoothstep(0.0, 0.5, uv.y));
+      return pow(heatOut(uv), 3.0) * 0.6;
+    }
+  `;
+
+  /* pelle sintetica a grana (pebble): celle di Voronoi periodiche, solchi più
+     scuri e opachi, cime un filo lucidate dall'uso */
+  const FRAG_LEATHER = `
+    vec2 cellv(vec2 uv, float n, float seed) {
+      vec2 g = uv * n;
+      vec2 ip = floor(g), fp = fract(g);
+      float d1 = 8.0, d2 = 8.0;
+      for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+        vec2 o = vec2(float(i), float(j));
+        vec2 h = hash33(vec3(mod(ip + o, n), seed)).xy;
+        vec2 r = o + 0.15 + 0.7 * h - fp;
+        float d = dot(r, r);
+        if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
+      }
+      return vec2(sqrt(d1), sqrt(d2) - sqrt(d1));
+    }
+    float peb(vec2 uv)  { return smoothstep(0.0, 0.22, cellv(uv, 14.0, 1.0).y); }
+    float fine(vec2 uv) { return fbmT(uv, vec2(28.0), 3.0, 3); }
+    float tone(vec2 uv) { return fbmT(uv, vec2(3.0), 8.0, 3); }
+    float height(vec2 uv) { return peb(uv) * 0.000035 + fine(uv) * 0.000006; }
+    vec3 albedo(vec2 uv) {
+      float p = peb(uv);
+      float v = 0.052 * (0.78 + 0.30 * p) * (1.0 + 0.14 * tone(uv));
+      return vec3(v * 1.02, v, v * 0.96);
+    }
+    float rough(vec2 uv) { float p = peb(uv); return 0.66 - 0.20 * p + 0.05 * fine(uv); }
+    float metal(vec2 uv) { return 0.0; }
+    float emit(vec2 uv) { return 0.0; }
+  `;
+
+  /* nastro di nylon delle cinghie: trama a spina (twill) fitta, isotropa a
+     sufficienza da non dipendere dal verso delle UV */
+  const FRAG_WEB = `
+    float tow(vec2 uv, out float warp) {
+      vec2 g = uv * 18.0;
+      vec2 ip = floor(g), fp = fract(g);
+      warp = mod(ip.x + ip.y, 4.0) < 2.0 ? 1.0 : 0.0;
+      float across = warp > 0.5 ? fp.x : fp.y;
+      return sqrt(max(sin(3.14159 * across), 0.0));
+    }
+    float fib(vec2 uv) { return gnoiseT(vec3(uv * 90.0, 2.0), vec2(90.0)) * 0.5 + 0.5; }
+    float height(vec2 uv) { float w; return tow(uv, w) * 0.00012; }
+    vec3 albedo(vec2 uv) {
+      float w; float t = tow(uv, w);
+      return vec3((0.52 + 0.48 * t) * (0.82 + 0.30 * fib(uv)) * mix(0.92, 1.0, w));
+    }
+    float rough(vec2 uv) { float w; return 0.74 - 0.16 * tow(uv, w); }
+    float metal(vec2 uv) { return 0.0; }
+    float emit(vec2 uv) { return 0.0; }
+  `;
+
+  /* =========================================================
+     AMBIENTE DEI RIFLESSI: spazio scuro, stella-sole calda dal lato
+     del sole del livello, controluce fredda, riflesso viola del pianeta
+     ========================================================= */
+  function makeEnv() {
+    return GpuBake.environment((es) => {
+      const geo = new T.SphereGeometry(10, 32, 16);
+      const p = geo.attributes.position, col = new Float32Array(p.count * 3);
+      const zen = new T.Color(0x0c1430), hor = new T.Color(0x1b2240), gnd = new T.Color(0x06070b), tmp = new T.Color();
+      for (let i = 0; i < p.count; i++) {
+        const y = p.getY(i) / 10;
+        if (y >= 0) tmp.copy(hor).lerp(zen, y); else tmp.copy(hor).lerp(gnd, Math.min(1, -y * 1.6));
+        col[i * 3] = tmp.r; col[i * 3 + 1] = tmp.g; col[i * 3 + 2] = tmp.b;
+      }
+      geo.setAttribute("color", new T.BufferAttribute(col, 3));
+      es.add(new T.Mesh(geo, new T.MeshBasicMaterial({ side: T.BackSide, vertexColors: true })));
+      const panel = (hex, k, x, y, z, w, h) => {
+        const m = new T.Mesh(new T.PlaneGeometry(w, h),
+          new T.MeshBasicMaterial({ color: new T.Color(hex).multiplyScalar(k), side: T.DoubleSide }));
+        m.position.set(x, y, z);
+        m.lookAt(0, 0, 0);
+        es.add(m);
+      };
+      const sd = new T.Vector3(-9, 12, 6).normalize().multiplyScalar(8);
+      panel(0xfff0dc, 7.0, sd.x, sd.y, sd.z, 2.0, 2.0);       // stella-sole
+      panel(0xa9bcff, 1.4, 6.5, 2.5, -4.5, 3.5, 6.0);         // controluce fredda
+      panel(0x8a5cff, 0.7, 0, -4.5, -7, 9.0, 3.0);            // pianeta viola
+      panel(0xdfe6ff, 0.6, 0, 8.5, 0, 7.0, 7.0);              // diffuso dall'alto
+      panel(0xffb070, 0.5, -7, -1, 5, 3.0, 4.0);              // rimbalzo caldo
+    });
+  }
+
+  /* =========================================================
+     GEOMETRIE
+     ========================================================= */
+  function rrect(w, h, r) {
+    const s = new T.Shape(), x = -w / 2, y = -h / 2;
+    s.moveTo(x + r, y);
+    s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r);
+    s.lineTo(x + w, y + h - r); s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    s.lineTo(x + r, y + h); s.quadraticCurveTo(x, y + h, x, y + h - r);
+    s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y);
+    return s;
+  }
+  function slab(w, h, r, depth, bevel) {
+    const g = new T.ExtrudeGeometry(rrect(w - bevel * 2, h - bevel * 2, Math.max(0.001, r - bevel)), {
+      depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel,
+      bevelSegments: LOW ? 2 : 4, curveSegments: LOW ? 5 : 10
+    });
+    g.translate(0, 0, -depth / 2);
+    return g;
+  }
+  // profilo dal BASSO verso l'ALTO: normali verso l'esterno (LatheGeometry)
+  const lathe = (pts) => new T.LatheGeometry(pts.map((p) => new T.Vector2(p[0], p[1])), RAD);
+
+  /* =========================================================
+     MATERIALI
+     ========================================================= */
+  function pbr(o) {
+    o.envMap = env;
+    if (o.envMapIntensity === undefined) o.envMapIntensity = 1.0;
+    if (LOW) {
+      for (const k of ["clearcoat", "clearcoatRoughness", "sheen", "sheenRoughness", "sheenColor"]) delete o[k];
+      return new T.MeshStandardMaterial(o);
+    }
+    return new T.MeshPhysicalMaterial(o);
+  }
+
+  /* =========================================================
+     MAPPA UV → MANO A RIPOSO
+     Rasterizza nelle UV la mano destra a coppa (_handGeoR): per ogni cella il
+     punto della mano a riposo (frame mano). Le pose condividono le UV, quindi
+     da qualunque vertice di qualunque posa (anche la specchiata) si ritrova
+     il suo punto "di riposo", su cui sono definiti guanto e cinghie.
+     ========================================================= */
+  function buildRestMap() {
+    const g = _handGeoR, pa = g.attributes.position, ua = g.attributes.uv;
+    const idx = g.index ? g.index.array : null;
+    const nT = idx ? idx.length / 3 : pa.count / 3;
+    restXYZ = new Float32Array(MK * MK * 3);
+    restOk = new Uint8Array(MK * MK);
+    const vi = [0, 0, 0], U = [0, 0, 0], V = [0, 0, 0];
+    for (let t = 0; t < nT; t++) {
+      for (let k = 0; k < 3; k++) {
+        vi[k] = idx ? idx[t * 3 + k] : t * 3 + k;
+        U[k] = ua.getX(vi[k]) * MK - 0.5; V[k] = ua.getY(vi[k]) * MK - 0.5;
+      }
+      const den = (V[1] - V[2]) * (U[0] - U[2]) + (U[2] - U[1]) * (V[0] - V[2]);
+      if (Math.abs(den) < 1e-9) continue;
+      const i0 = Math.max(0, Math.ceil(Math.min(U[0], U[1], U[2]))), i1 = Math.min(MK - 1, Math.floor(Math.max(U[0], U[1], U[2])));
+      const j0 = Math.max(0, Math.ceil(Math.min(V[0], V[1], V[2]))), j1 = Math.min(MK - 1, Math.floor(Math.max(V[0], V[1], V[2])));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const w0 = ((V[1] - V[2]) * (i - U[2]) + (U[2] - U[1]) * (j - V[2])) / den;
+        const w1 = ((V[2] - V[0]) * (i - U[2]) + (U[0] - U[2]) * (j - V[2])) / den;
+        const w2 = 1 - w0 - w1;
+        if (w0 < -1e-4 || w1 < -1e-4 || w2 < -1e-4) continue;
+        const c = j * MK + i;
+        restXYZ[c * 3]     = pa.getX(vi[0]) * w0 + pa.getX(vi[1]) * w1 + pa.getX(vi[2]) * w2;
+        restXYZ[c * 3 + 1] = pa.getY(vi[0]) * w0 + pa.getY(vi[1]) * w1 + pa.getY(vi[2]) * w2;
+        restXYZ[c * 3 + 2] = pa.getZ(vi[0]) * w0 + pa.getZ(vi[1]) * w1 + pa.getZ(vi[2]) * w2;
+        restOk[c] = 1;
+      }
+    }
+    // allarga le isole di qualche cella: i vertici sul bordo di un'isola cadono
+    // a metà cella e devono trovare comunque il loro punto
+    for (let pass = 0; pass < 3; pass++) {
+      const add = [];
+      for (let j = 0; j < MK; j++) for (let i = 0; i < MK; i++) {
+        const c = j * MK + i;
+        if (restOk[c]) continue;
+        let n = 0, x = 0, y = 0, z = 0;
+        for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const ii = i + di, jj = j + dj;
+          if (ii < 0 || jj < 0 || ii >= MK || jj >= MK) continue;
+          const d = jj * MK + ii;
+          if (restOk[d] !== 1) continue;
+          x += restXYZ[d * 3]; y += restXYZ[d * 3 + 1]; z += restXYZ[d * 3 + 2]; n++;
+        }
+        if (n) add.push(c, x / n, y / n, z / n);
+      }
+      for (let k = 0; k < add.length; k += 4) {
+        const c = add[k];
+        restXYZ[c * 3] = add[k + 1]; restXYZ[c * 3 + 1] = add[k + 2]; restXYZ[c * 3 + 2] = add[k + 3];
+        restOk[c] = 1;
+      }
+    }
+  }
+  function restAt(u, v, out) {
+    const ci = Math.round(u * MK - 0.5), cj = Math.round(v * MK - 0.5);
+    for (let r = 0; r <= 3; r++) {
+      for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
+        if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
+        const i = ci + di, j = cj + dj;
+        if (i < 0 || j < 0 || i >= MK || j >= MK) continue;
+        const c = j * MK + i;
+        if (!restOk[c]) continue;
+        out[0] = restXYZ[c * 3]; out[1] = restXYZ[c * 3 + 1]; out[2] = restXYZ[c * 3 + 2];
+        return;
+      }
+    }
+    out[0] = 0; out[1] = 1; out[2] = 0;      // fuori dalla mano: mai nel guanto
+  }
+
+  /* =========================================================
+     GUSCI DEL GUANTO per una geometria di mano (in cache)
+     Record di vertice: [px,py,pz, nx,ny,nz, u,v, rx,ry,rz] (r = punto a riposo)
+     ========================================================= */
+  const fGlove = (a) => (a[8] <= THUMB_X ? GLOVE_TOP : GLOVE_TOP - (a[8] - THUMB_X) * THUMB_K) - a[9];
+  const fAbove = (y0) => (a) => a[9] - y0;
+  const fBelow = (y1) => (a) => y1 - a[9];
+  function before(a, b) {
+    for (const k of [0, 1, 2, 6, 7]) if (a[k] !== b[k]) return a[k] < b[k];
+    return true;
+  }
+  // punto del lato a-b dove f si annulla: calcolato sempre nello stesso verso,
+  // così i due triangoli che condividono il lato trovano lo STESSO punto
+  function cut(a, b, fa, fb) {
+    if (!before(a, b)) { const t = a; a = b; b = t; const tf = fa; fa = fb; fb = tf; }
+    const s = fa / (fa - fb), o = new Array(11);
+    for (let i = 0; i < 11; i++) o[i] = a[i] + (b[i] - a[i]) * s;
+    return o;
+  }
+  function clip(poly, f) {
+    const out = [], n = poly.length;
+    if (n < 3) return out;
+    const fv = poly.map(f);
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      if (fv[i] >= 0) out.push(poly[i]);
+      if ((fv[i] >= 0) !== (fv[j] >= 0)) out.push(cut(poly[i], poly[j], fv[i], fv[j]));
+    }
+    return out;
+  }
+  function fan(list, poly) {
+    for (let i = 1; i + 1 < poly.length; i++) list.push([poly[0], poly[i], poly[i + 1]]);
+  }
+  const pkey = (a) => Math.round(a[0] * 2e5) + "," + Math.round(a[1] * 2e5) + "," + Math.round(a[2] * 2e5);
+
+  /* triangoli → guscio spostato di dOut lungo le normali + bordo arrotondato
+     che scende fino a dIn sui lati liberi (spessore vero, niente lamina) */
+  function shellGeometry(tris, dOut, dIn) {
+    const pos = [], nor = [], uv = [];
+    const n = [0, 0, 0];
+    const unit = (a) => {
+      const l = Math.hypot(a[3], a[4], a[5]) || 1;
+      n[0] = a[3] / l; n[1] = a[4] / l; n[2] = a[5] / l;
+      return n;
+    };
+    const push = (p, nn, d, o, k, nx, ny, nz, a) => {
+      pos.push(p[0] + nn[0] * d + o[0] * k, p[1] + nn[1] * d + o[1] * k, p[2] + nn[2] * d + o[2] * k);
+      nor.push(nx, ny, nz);
+      uv.push(a[6], a[7]);
+    };
+    const Z = [0, 0, 0];
+    const edges = new Map();
+    for (const tr of tris) {
+      for (const a of tr) { const nn = unit(a); push(a, nn, dOut, Z, 0, nn[0], nn[1], nn[2], a); }
+      // normale del verso dei vertici (per capire da che parte sta il guanto)
+      const ex = tr[1][0] - tr[0][0], ey = tr[1][1] - tr[0][1], ez = tr[1][2] - tr[0][2];
+      const fx = tr[2][0] - tr[0][0], fy = tr[2][1] - tr[0][1], fz = tr[2][2] - tr[0][2];
+      const fw = [ey * fz - ez * fy, ez * fx - ex * fz, ex * fy - ey * fx];
+      for (let k = 0; k < 3; k++) {
+        const a = tr[k], b = tr[(k + 1) % 3];
+        const ka = pkey(a), kb = pkey(b);
+        if (ka === kb) continue;
+        const key = ka < kb ? ka + "|" + kb : kb + "|" + ka;
+        const e = edges.get(key);
+        if (e) e.n++;
+        else edges.set(key, { n: 1, a, b, ka, kb, fw });
+      }
+    }
+    // lati liberi: direzione "fuori dal guanto", mediata sui vertici del bordo
+    const outV = new Map();
+    const free = [];
+    for (const e of edges.values()) {
+      if (e.n !== 1) continue;
+      const a = e.a, b = e.b, fw = e.fw;
+      const ex = b[0] - a[0], ey = b[1] - a[1], ez = b[2] - a[2];
+      let ox = ey * fw[2] - ez * fw[1], oy = ez * fw[0] - ex * fw[2], oz = ex * fw[1] - ey * fw[0];
+      const l = Math.hypot(ox, oy, oz);
+      if (l < 1e-14) continue;
+      ox /= l; oy /= l; oz /= l;
+      for (const k of [e.ka, e.kb]) {
+        const v = outV.get(k);
+        if (v) { v[0] += ox; v[1] += oy; v[2] += oz; } else outV.set(k, [ox, oy, oz]);
+      }
+      free.push(e);
+    }
+    for (const v of outV.values()) { const l = Math.hypot(v[0], v[1], v[2]) || 1; v[0] /= l; v[1] /= l; v[2] /= l; }
+    const bulge = (dOut - dIn) * 0.4, dMid = (dOut + dIn) / 2;
+    const na = [0, 0, 0], nb = [0, 0, 0];
+    for (const e of free) {
+      let a = e.a, b = e.b, oa = outV.get(e.ka), ob = outV.get(e.kb);
+      Object.assign(na, unit(a)); Object.assign(nb, unit(b));
+      // verso dei triangoli del bordo: la faccia deve guardare fuori
+      const ex = b[0] - a[0], ey = b[1] - a[1], ez = b[2] - a[2];
+      const cx = ey * na[2] - ez * na[1], cy = ez * na[0] - ex * na[2], cz = ex * na[1] - ey * na[0];
+      if (cx * oa[0] + cy * oa[1] + cz * oa[2] < 0) {
+        let t = a; a = b; b = t; t = oa; oa = ob; ob = t;
+        const tn = na.slice(); Object.assign(na, nb); Object.assign(nb, tn);
+      }
+      // tre file: in cima (normale della pelle), a metà (verso fuori), alla base
+      const rows = (p, nn, o) => {
+        const bx = o[0] - nn[0] * 0.5, by = o[1] - nn[1] * 0.5, bz = o[2] - nn[2] * 0.5, bl = Math.hypot(bx, by, bz) || 1;
+        return [
+          [p, nn, dOut, o, 0, nn[0], nn[1], nn[2]],
+          [p, nn, dMid, o, bulge, o[0], o[1], o[2]],
+          [p, nn, dIn, o, 0, bx / bl, by / bl, bz / bl]
+        ];
+      };
+      const A = rows(a, na.slice(), oa), B = rows(b, nb.slice(), ob);
+      for (let r = 0; r < 2; r++) {
+        const at = A[r], ab = A[r + 1], bt = B[r], bb = B[r + 1];
+        for (const q of [[at, ab, bb, a, a, b], [at, bb, bt, a, b, b]]) {
+          for (let k = 0; k < 3; k++) { const s = q[k]; push(s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7], q[k + 3]); }
+        }
+      }
+    }
+    const g = new T.BufferGeometry();
+    g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+    g.setAttribute("normal", new T.Float32BufferAttribute(nor, 3));
+    g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+    g.computeBoundingSphere();
+    return g;
+  }
+
+  // punto della cinghia sul DORSO (lato −Z a riposo) più vicino al centro della fascia
+  function dorsalPoint(tris, yMid) {
+    let best = null, bs = Infinity;
+    for (const tr of tris) for (const a of tr) {
+      if (a[10] > -0.005) continue;
+      const s = a[8] * a[8] + (a[9] - yMid) * (a[9] - yMid);
+      if (s < bs) { bs = s; best = a; }
+    }
+    if (!best) return null;
+    const l = Math.hypot(best[3], best[4], best[5]) || 1;
+    return { p: new T.Vector3(best[0], best[1], best[2]), n: new T.Vector3(best[3] / l, best[4] / l, best[5] / l) };
+  }
+
+  function shellsFor(g) {
+    if (shellCache.has(g)) return shellCache.get(g);
+    const pa = g.attributes.position, na = g.attributes.normal, ua = g.attributes.uv;
+    if (!pa || !pa.count || !na || !ua) return null;   // mano pigra non ancora costruita (LazyGeo)
+    const idx = g.index ? g.index.array : null;
+    const nT = idx ? idx.length / 3 : pa.count / 3;
+    // record dei vertici; i doppioni delle cuciture UV prendono lo stesso punto
+    // a riposo, così il taglio non apre fessure lungo le cuciture
+    const recs = new Array(pa.count), byPos = new Map(), r = [0, 0, 0];
+    for (let v = 0; v < pa.count; v++) {
+      const a = [pa.getX(v), pa.getY(v), pa.getZ(v), na.getX(v), na.getY(v), na.getZ(v), ua.getX(v), ua.getY(v), 0, 0, 0];
+      const k = pkey(a);
+      let rr = byPos.get(k);
+      if (!rr) { restAt(a[6], a[7], r); rr = [r[0], r[1], r[2]]; byPos.set(k, rr); }
+      a[8] = rr[0]; a[9] = rr[1]; a[10] = rr[2];
+      recs[v] = a;
+    }
+    const glove = [], strap = [], wrist = [], hand = [];
+    const fW0 = fAbove(WRIST_BAND[0]), fW1 = fBelow(WRIST_BAND[1]);
+    const fH0 = fAbove(HAND_BAND[0]), fH1 = fBelow(HAND_BAND[1]);
+    for (let t = 0; t < nT; t++) {
+      const A = recs[idx ? idx[t * 3] : t * 3], B = recs[idx ? idx[t * 3 + 1] : t * 3 + 1], C = recs[idx ? idx[t * 3 + 2] : t * 3 + 2];
+      if (fGlove(A) < 0 && fGlove(B) < 0 && fGlove(C) < 0) continue;
+      const poly = clip([A, B, C], fGlove);
+      if (poly.length < 3) continue;
+      fan(glove, poly);
+      const w = clip(clip(poly, fW0), fW1);
+      if (w.length >= 3) { fan(strap, w); fan(wrist, w); }
+      const h = clip(clip(poly, fH0), fH1);
+      if (h.length >= 3) { fan(strap, h); fan(hand, h); }
+    }
+    const res = {
+      glove: shellGeometry(glove, D_GLOVE, D_GLOVE_IN),
+      strap: shellGeometry(strap, D_STRAP, D_STRAP_IN),
+      mount: dorsalPoint(wrist, (WRIST_BAND[0] + WRIST_BAND[1]) / 2),
+      buckle: dorsalPoint(hand, (HAND_BAND[0] + HAND_BAND[1]) / 2)
+    };
+    shellCache.set(g, res);
+    return res;
+  }
+
+  /* =========================================================
+     PROPULSORE (frame del propulsore: +Y verso le dita, +Z verso la mano;
+     misure "grandi", il gruppo è scalato di POD_S)
+     ========================================================= */
+  function addMesh(parent, geo, mat, x, y, z, shadow) {
+    const m = new T.Mesh(geo, mat);
+    m.position.set(x || 0, y || 0, z || 0);
+    m.castShadow = !!shadow; m.receiveShadow = false;
+    parent.add(m);
+    return m;
+  }
+  let podGeo = null;
+  function podGeometries() {
+    if (podGeo) return podGeo;
+    const dome = [[0.0296, 0.058]];
+    for (let i = 0; i <= 10; i++) {
+      const a = (i / 10) * Math.PI / 2;
+      dome.push([Math.max(0.0001, 0.0296 * Math.cos(a)), 0.0605 + 0.017 * Math.sin(a)]);
+    }
+    const collar = (y0, y1) => lathe([[0.0296, y0], [0.0316, y0 + 0.0006], [0.0322, y0 + 0.0018],
+                                      [0.0322, y1 - 0.0018], [0.0316, y1 - 0.0006], [0.0296, y1]]);
+    const clamp = (y) => lathe([[0.0299, y - 0.0034], [0.0312, y - 0.0030], [0.0316, y - 0.0018],
+                                 [0.0316, y + 0.0018], [0.0312, y + 0.0030], [0.0299, y + 0.0034]]);
+    const sleeve = new T.CylinderGeometry(0.0299, 0.0299, 0.0745, RAD, 1, true);
+    sleeve.translate(0, (0.0445 - 0.030) / 2, 0);
+    // carter della turbina con alette (y relativa allo snodo)
+    const hs = [[0.0186, -0.028], [0.0205, -0.028]];
+    for (let i = 4; i >= 0; i--) {
+      const y0 = -0.0035 - i * 0.0046;
+      hs.push([0.0252, y0 - 0.0040], [0.0291, y0 - 0.0034], [0.0291, y0 - 0.0014], [0.0252, y0 - 0.0008]);
+    }
+    hs.push([0.0262, -0.0012], [0.0295, 0.0]);
+    // ugello a campana: interno (dalla gola in giù), labbro, esterno (dalla bocca
+    // in su). v della LatheGeometry: 0..0.5 interno, 0.5..1 esterno (FRAG_TI)
+    const N = 12, yT = -0.028, yE = NOZ_EXIT_Y - PIVOT_Y;
+    const rOut = (t) => 0.0186 + 0.0086 * Math.pow(t, 1.6);
+    const nz = [];
+    for (let i = 0; i <= N; i++) { const t = i / N; nz.push([rOut(t) - 0.0013, yT - 0.0008 + (yE - yT + 0.0008) * t]); }
+    nz.push([rOut(1) - 0.0004, yE - 0.0006]);
+    for (let i = N; i >= 0; i--) { const t = i / N; nz.push([rOut(t), yT + (yE - yT) * t]); }
+    podGeo = {
+      dome: lathe(dome), collarHi: collar(0.0445, 0.058), collarLo: collar(-0.044, -0.030),
+      clampHi: clamp(0.028), clampLo: clamp(-0.016), sleeve,
+      ball: new T.SphereGeometry(0.0265, RAD, RAD >> 1),
+      strip: slab(0.013, 0.050, 0.003, 0.0016, 0.0006),
+      led: new T.BoxGeometry(0.0084, 0.0060, 0.0018),
+      housing: lathe(hs), bell: lathe(nz), yT, yE,
+      core: new T.CircleGeometry(0.0172, RAD).rotateX(Math.PI / 2),
+      bracket: slab(0.013, 0.022, 0.003, POD_LIFT + 0.0012 - 0.002, 0.001),
+      buckle: buckleGeometry()
+    };
+    return podGeo;
+  }
+  // fibbia: telaio arrotondato con due feritoie (la cinghia ci passa dentro)
+  function buckleGeometry() {
+    const s = rrect(0.0096, 0.0152, 0.0022);
+    for (const x of [-0.0023, 0.0023]) {
+      const h = new T.Path(), w = 0.0026, hh = 0.0118, r = 0.0008, x0 = x - w / 2, y0 = -hh / 2;
+      h.moveTo(x0 + r, y0);
+      h.lineTo(x0 + w - r, y0); h.quadraticCurveTo(x0 + w, y0, x0 + w, y0 + r);
+      h.lineTo(x0 + w, y0 + hh - r); h.quadraticCurveTo(x0 + w, y0 + hh, x0 + w - r, y0 + hh);
+      h.lineTo(x0 + r, y0 + hh); h.quadraticCurveTo(x0, y0 + hh, x0, y0 + hh - r);
+      h.lineTo(x0, y0 + r); h.quadraticCurveTo(x0, y0, x0 + r, y0);
+      s.holes.push(h);
+    }
+    const g = new T.ExtrudeGeometry(s, { depth: 0.0008, bevelEnabled: true, bevelThickness: 0.0003,
+      bevelSize: 0.0003, bevelSegments: 2, curveSegments: LOW ? 4 : 8 });
+    g.translate(0, 0, 0.0003);              // la faccia di sotto appoggia a z = 0
+    return g;
+  }
+  function makePod(i) {
+    const G = podGeometries();
+    const pod = new T.Group();
+    pod.scale.setScalar(POD_S);
+    addMesh(pod, G.dome, M.alu, 0, 0, 0, true);
+    addMesh(pod, G.collarHi, M.alu, 0, 0, 0, true);
+    addMesh(pod, G.collarLo, M.alu, 0, 0, 0, true);
+    addMesh(pod, G.sleeve, M.carbon, 0, 0, 0, true);
+    addMesh(pod, G.clampHi, M.body);
+    addMesh(pod, G.clampLo, M.body);
+    addMesh(pod, G.ball, M.alu, 0, PIVOT_Y, 0);       // giunto sferico dello snodo
+    // barra dei LED della spinta sul lato esterno (−Z), dal basso in su
+    addMesh(pod, G.strip, M.strip, 0, 0.007, -0.0305);
+    for (let k = 0; k < 5; k++) addMesh(pod, G.led, leds[k], 0, -0.012 + k * 0.0095, -0.0322);
+    // snodo: carter + ugello + fiamma
+    const piv = new T.Group();
+    piv.position.set(0, PIVOT_Y, 0);
+    pod.add(piv);
+    addMesh(piv, G.housing, M.body, 0, 0, 0, true);
+    addMesh(piv, G.bell, tiMat, 0, 0, 0, true);
+    const coreMat = new T.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, blending: T.AdditiveBlending, depthWrite: false });
+    addMesh(piv, G.core, coreMat, 0, G.yT - 0.001, 0);   // fondo della camera di combustione
+    const exit = new T.Group();
+    exit.position.set(0, G.yE, 0);
+    piv.add(exit);
+    const flame = new T.Mesh(new T.PlaneGeometry(1, 1, 1, LOW ? 12 : 24), flameMaterial(i ? 1 : -1));
+    flame.frustumCulled = false;
+    flame.renderOrder = 5;
+    flame.castShadow = false;
+    exit.add(flame);
+    return { pod, piv, exit, flame, coreMat };
+  }
+
+  /* =========================================================
+     COSTRUZIONE (una volta: al primo ingresso nello spazio)
+     ========================================================= */
+  function build() {
+    built = true;
+    env = makeEnv();
+    const brush = repeat(bakeSet(FRAG_BRUSH, { uNK: F1(1 / 0.05) }, TEX), 20, 20);
+    const carbon = repeat(bakeSet(FRAG_CARBON, { uNK: F1(1 / 0.02) }, TEX), 9, 3.7);
+    const ti = bakeSet(FRAG_TI, { uNK: F1(1 / 0.03) }, TEX, true);
+    // UV della mano: 1 unità ≈ 0,41 m → piastrella di ~1,2 cm (pelle) e ~1 cm (nastro)
+    const leather = repeat(bakeSet(FRAG_LEATHER, { uNK: F1(1 / 0.012) }, TEX), 34, 34);
+    const web = repeat(bakeSet(FRAG_WEB, { uNK: F1(1 / 0.010) }, LOW ? 256 : 512), 41, 41);
+    const nrm = (k) => new T.Vector2(k, k);
+    M = {
+      glove: pbr({ color: 0xffffff, map: leather.map, normalMap: leather.normal, normalScale: nrm(1.0),
+        roughnessMap: leather.rough, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.8,
+        sheen: 0.35, sheenRoughness: 0.55, sheenColor: new T.Color(0x3a3f47),
+        clearcoat: 0.18, clearcoatRoughness: 0.42 }),
+      strap: pbr({ color: 0xb3161b, map: web.map, normalMap: web.normal, normalScale: nrm(1.0),
+        roughnessMap: web.rough, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.6,
+        sheen: 0.5, sheenRoughness: 0.4, sheenColor: new T.Color(0xff8a80) }),
+      body: pbr({ color: 0x2c3036, map: brush.map, normalMap: brush.normal, normalScale: nrm(0.7),
+        roughnessMap: brush.rough, metalnessMap: brush.rough, roughness: 1.0, metalness: 0.92,
+        clearcoat: 0.3, clearcoatRoughness: 0.32 }),
+      alu: pbr({ color: 0xc3c8ce, map: brush.map, normalMap: brush.normal, normalScale: nrm(0.5),
+        roughnessMap: brush.rough, roughness: 0.55, metalness: 1.0, envMapIntensity: 1.2 }),
+      carbon: pbr({ color: 0xffffff, map: carbon.map, normalMap: carbon.normal, normalScale: nrm(0.9),
+        roughnessMap: carbon.rough, metalnessMap: carbon.rough, roughness: 1.0, metalness: 1.0,
+        clearcoat: 1.0, clearcoatRoughness: 0.06 }),
+      strip: new T.MeshStandardMaterial({ color: 0x0b0c0e, roughness: 0.5, metalness: 0.2, envMap: env, envMapIntensity: 0.6 })
+    };
+    tiMat = pbr({ color: 0xffffff, map: ti.map, normalMap: ti.normal, normalScale: nrm(0.6),
+      roughnessMap: ti.rough, metalnessMap: ti.rough, roughness: 1.0, metalness: 1.0,
+      emissive: 0xff5418, emissiveMap: ti.emit, emissiveIntensity: 0, side: T.DoubleSide });
+    const ledCol = [0x22ff66, 0x7dff2a, 0xe8ff1a, 0xffa412, 0xff2a12];
+    leds = ledCol.map((c) => new T.MeshStandardMaterial({ color: 0x0d0f10, roughness: 0.3, emissive: c, emissiveIntensity: 0 }));
+
+    buildRestMap();
+    const G = podGeometries();
+    for (const right of [true, false]) {
+      const group = new T.Group();
+      group.name = right ? "guanto-dx" : "guanto-sx";
+      group.visible = false;
+      const glove = addMesh(group, new T.BufferGeometry(), M.glove, 0, 0, 0, true);
+      const strap = addMesh(group, new T.BufferGeometry(), M.strap, 0, 0, 0, true);
+      const buckle = addMesh(group, G.buckle, M.alu, 0, 0, 0, true);
+      const bracket = addMesh(group, G.bracket, M.body, 0, 0, 0, true);
+      const nz = makePod(right ? 1 : 0);
+      group.add(nz.pod);
+      sides.push({ right, group, glove, strap, buckle, bracket, nz, host: null, geo: null,
+        podBase: new T.Vector3(), q: new T.Quaternion(), qInit: false, live: false });
+    }
+    // gusci delle mani a coppa subito (le pose di fionda/minigun quando servono)
+    shellsFor(_handGeoR);
+    shellsFor(_handGeoL);
+
+    /* ---- LUCE DELLE FIAMME (in scena, sempre presente nello spazio) ---- */
+    if (!LOW) {
+      light = new T.PointLight(0xff8a3c, 0, 1.4, 2);
+      light.castShadow = false;
+    }
+    /* ---- SCINTILLE ---- */
+    sparks = makeSparks(LOW ? 18 : 48);
+  }
+
+  /* guanto sulla geometria della mano ospite: gusci, fibbia, staffa, propulsore */
+  const _bx = new T.Vector3(), _by = new T.Vector3(), _bz = new T.Vector3(), _mb = new T.Matrix4();
+  function basis(n, outward) {
+    // Z = normale (fuori dalla pelle) o il suo opposto, Y = dita (⟂ Z), X = Y × Z
+    _bz.copy(n).multiplyScalar(outward ? 1 : -1);
+    _by.set(0, 1, 0).addScaledVector(_bz, -_bz.y).normalize();
+    _bx.crossVectors(_by, _bz);
+    return _mb.makeBasis(_bx, _by, _bz);
+  }
+  function fit(s, host) {
+    const res = shellsFor(host.geometry);
+    if (!res) return false;
+    s.glove.geometry = res.glove;
+    s.strap.geometry = res.strap;
+    s.buckle.visible = !!res.buckle;
+    if (res.buckle) {
+      s.buckle.quaternion.setFromRotationMatrix(basis(res.buckle.n, true));
+      s.buckle.position.copy(res.buckle.p).addScaledVector(res.buckle.n, D_STRAP - 0.0003);
+    }
+    const ok = !!res.mount;
+    s.bracket.visible = s.nz.pod.visible = ok;
+    if (ok) {
+      const p = res.mount.p, n = res.mount.n;
+      // propulsore: +Z verso la mano, +Y verso le dita
+      s.nz.pod.quaternion.setFromRotationMatrix(basis(n, false));
+      _by.set(0, 1, 0).addScaledVector(n, -n.y).normalize();
+      s.podBase.copy(p).addScaledVector(n, D_STRAP + POD_LIFT).addScaledVector(_by, POD_UP);
+      s.nz.pod.position.copy(s.podBase);
+      // staffa fra la cinghia e il propulsore (affonda un filo nella cinghia curva)
+      s.bracket.quaternion.copy(s.nz.pod.quaternion);
+      s.bracket.position.copy(p).addScaledVector(n, D_STRAP - 0.0012 + (POD_LIFT + 0.0012) / 2)
+        .addScaledVector(_by, POD_UP + 0.0025);
+    }
+    s.geo = host.geometry;
+    s.qInit = false;
+    return true;
+  }
+
+  /* =========================================================
+     FIAMMA — lenzuolo billboard cilindrico attorno all'asse dell'ugello
+     ========================================================= */
+  const premult = {
+    transparent: true, depthWrite: false, depthTest: true, side: T.DoubleSide,
+    blending: T.CustomBlending, blendEquation: T.AddEquation,
+    blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor
+  };
+  const FLAME_VERT = /* glsl */`
+    uniform float uLen;    // lunghezza della fiamma (m)
+    uniform float uW;      // mezza larghezza del lenzuolo (m)
+    uniform float uUp;     // quanto il lenzuolo sale dentro l'ugello (m)
+    varying vec2 vQ;       // x laterale (m), y lungo l'asse dalla bocca (m)
+    void main(){
+      vec2 q = vec2((uv.x - 0.5) * 2.0 * uW, mix(-uUp, uLen, 1.0 - uv.y));
+      vQ = q;
+      vec4 o = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+      vec3 ax = normalize((modelViewMatrix * vec4(0.0, -1.0, 0.0, 0.0)).xyz);
+      vec3 side = cross(ax, normalize(-o.xyz));
+      float sl = length(side);
+      side = sl > 1e-4 ? side / sl : vec3(1.0, 0.0, 0.0);
+      gl_Position = projectionMatrix * vec4(o.xyz + side * q.x + ax * q.y, 1.0);
+    }
+  `;
+  const FLAME_FRAG = /* glsl */`
+    uniform float uTime, uLen, uRad, uPow, uSeed, uThrust;
+    varying vec2 vQ;
+    float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+    float vn(vec2 p){
+      vec2 i = floor(p), f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
+    }
+    float fbm(vec2 p){
+      float s = 0.0, a = 0.5;
+      mat2 m = mat2(1.6, 1.2, -1.2, 1.6);
+      for (int i = 0; i < ${LOW ? 3 : 5}; i++) { s += a * vn(p); p = m * p + vec2(3.1, 1.7); a *= 0.5; }
+      return s / ${LOW ? "0.875" : "0.96875"};
+    }
+    void main(){
+      float s = vQ.y;                         // m dalla bocca, verso valle
+      float sn = clamp(s / uLen, 0.0, 1.0);
+      float r = abs(vQ.x);
+      float t = uTime;
+      // turbolenza che scorre verso valle, più forte lontano dall'ugello
+      vec2 np = vec2(vQ.x / uRad * 0.8 + uSeed, s / uRad * 0.45 - t * (7.0 + 6.0 * uThrust));
+      float n1 = fbm(np);
+      float n2 = fbm(np * 2.3 + vec2(5.2, -t * 5.0));
+      float rr = r + (n1 - 0.5) * uRad * (0.15 + 2.4 * sn * sn);
+      // inviluppo del pennacchio che si allarga
+      float R = uRad * (0.95 + 2.4 * pow(sn, 0.8));
+      float body = 1.0 - smoothstep(R * 0.30, R, rr);
+      float tail = 1.0 - smoothstep(0.40, 1.0, sn + (n2 - 0.5) * 0.45);
+      float start = smoothstep(-0.003, 0.002, s);
+      float plume = body * tail * start;
+      // nucleo bianco-azzurro appena fuori dalla bocca (anche un filo dentro)
+      float Lc = uLen * 0.30;
+      float rc = uRad * 0.80 * max(0.0, 1.0 - max(s, 0.0) / Lc);
+      float core = (1.0 - smoothstep(rc * 0.30, rc + 0.0006, r)) * smoothstep(-0.006, 0.0, s);
+      // diamanti d'urto
+      float sp = uRad * 1.6;
+      float ds = abs(fract(s / sp + 0.1) - 0.5) * 2.0;   // 0 al centro del diamante
+      float rw = uRad * 0.62 * (1.0 - 0.7 * sn);
+      float dia = (1.0 - smoothstep(0.55, 1.0, ds + r / rw)) * step(0.0, s);
+      dia *= 1.0 - smoothstep(sp * 1.5, sp * 4.5, s);
+      // colori (lineari, HDR moderato)
+      vec3 cNear = vec3(1.00, 0.66, 0.26);
+      vec3 cFar  = vec3(0.95, 0.26, 0.05);
+      vec3 cPl = mix(cNear, cFar, smoothstep(0.08, 0.85, sn)) * (1.0 + 1.6 * (1.0 - sn));
+      float inner = 1.0 - smoothstep(0.0, R, rr);
+      vec3 col = cPl * plume * (0.35 + 1.0 * inner) * (0.65 + 0.7 * n2);
+      col += vec3(1.0, 0.94, 1.08) * core * 3.4;
+      col += vec3(1.0, 0.86, 0.62) * dia * plume * 2.2;
+      // alone caldo attorno al getto
+      float halo = exp(-pow(r / (R * 1.7 + 0.003), 2.0)) * (1.0 - sn) * start;
+      col += vec3(1.0, 0.42, 0.12) * halo * 0.10;
+      col *= uPow;
+      gl_FragColor = vec4(col, 0.0);          // alpha 0 → puramente additivo
+    }
+  `;
+  function flameMaterial(seed) {
+    return new T.ShaderMaterial(Object.assign({
+      uniforms: {
+        uTime: { value: 0 }, uLen: { value: 0.2 }, uW: { value: 0.06 }, uUp: { value: 0.008 },
+        uRad: { value: 0.0255 }, uPow: { value: 0 }, uSeed: { value: seed * 17.3 }, uThrust: { value: 0 }
+      },
+      vertexShader: FLAME_VERT, fragmentShader: FLAME_FRAG
+    }, premult));
+  }
+
+  /* =========================================================
+     SCINTILLE — Points in coordinate mondo
+     ========================================================= */
+  const SPARK_VERT = /* glsl */`
+    attribute float aLife;
+    attribute float aSize;
+    uniform float uScale;
+    varying float vLife;
+    void main(){
+      vLife = aLife;
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      gl_PointSize = aLife > 0.0 ? max(1.0, uScale * aSize / -mv.z) : 0.0;
+      gl_Position = projectionMatrix * mv;
+    }
+  `;
+  const SPARK_FRAG = /* glsl */`
+    varying float vLife;
+    void main(){
+      if (vLife <= 0.0) discard;
+      float r = length(gl_PointCoord - 0.5) * 2.0;
+      float a = 1.0 - smoothstep(0.0, 1.0, r);
+      a *= a;
+      vec3 col = mix(vec3(0.9, 0.12, 0.02), vec3(2.6, 1.2, 0.25), smoothstep(0.0, 0.6, vLife));
+      col = mix(col, vec3(3.2, 2.5, 1.2), smoothstep(0.75, 1.0, vLife));
+      gl_FragColor = vec4(col * a * min(1.0, vLife * 2.5), 0.0);
+    }
+  `;
+  function makeSparks(n) {
+    const geo = new T.BufferGeometry();
+    const pos = new Float32Array(n * 3), life = new Float32Array(n), size = new Float32Array(n);
+    geo.setAttribute("position", new T.BufferAttribute(pos, 3));
+    geo.setAttribute("aLife", new T.BufferAttribute(life, 1));
+    geo.setAttribute("aSize", new T.BufferAttribute(size, 1));
+    const mat = new T.ShaderMaterial(Object.assign({
+      uniforms: { uScale: { value: 1 } }, vertexShader: SPARK_VERT, fragmentShader: SPARK_FRAG
+    }, premult));
+    const pts = new T.Points(geo, mat);
+    pts.frustumCulled = false;
+    pts.visible = false;
+    pts.renderOrder = 6;
+    const P = [];
+    for (let i = 0; i < n; i++) P.push({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, age: 1, max: 1 });
+    return { pts, geo, pos, life, size, P, next: 0, spawn: 0 };
+  }
+
+  /* =========================================================
+     AGGANCIO (enter/exit dello spazio)
+     ========================================================= */
+  // la mesh della mano davvero in vista per quel lato (a coppa, fionda, minigun)
+  function hostFor(right) {
+    const c = [right ? handRMesh : handLMesh];
+    try { c.push(right ? _slHandR : _slHandL); } catch (e) {}
+    try { c.push(right ? _mgHandR : _mgHandL); } catch (e) {}
+    for (const m of c) {
+      let o = m, ok = true;
+      for (; o; o = o.parent) { if (!o.visible) { ok = false; break; } if (o === scene) break; }
+      if (ok && o === scene) return m;
+    }
+    return null;
+  }
+  function attach() {
+    try {
+      if (!built) build();
+    } catch (e) { console.error("Guanti a reazione: costruzione", e); return; }
+    if (attached) return;
+    attached = true;
+    // subito sulle mani a coppa (spenti): così sono già nell'albero della scena
+    for (const s of sides) {
+      const host = s.right ? handRMesh : handLMesh;
+      host.add(s.group);
+      s.host = host;
+      s.group.visible = false;
+      fit(s, host);
+    }
+    if (light) scene.add(light);
+    scene.add(sparks.pts);
+  }
+  function detach() {
+    if (!attached) return;
+    attached = false;
+    for (const s of sides) {
+      if (s.group.parent) s.group.parent.remove(s.group);
+      s.host = null; s.live = false;
+    }
+    if (light) { light.intensity = 0; scene.remove(light); }
+    if (sparks.pts.parent) sparks.pts.parent.remove(sparks.pts);
+    for (const p of sparks.P) p.age = p.max;
+    sparks.life.fill(0);
+  }
+
+  /* =========================================================
+     PER FRAME (12-loop, dopo updateBallHands)
+     ========================================================= */
+  const _w = new T.Vector3(), _d = new T.Vector3(), _q = new T.Quaternion(), _qt = new T.Quaternion(),
+        _s = new T.Vector3(), _buf = new T.Vector2(), _down = new T.Vector3(0, -1, 0);
+  function update(dt) {
+    if (!attached) return;
+    const fly = jetFlying();
+    let live = 0;
+    for (const s of sides) {
+      s.live = false;
+      const host = fly ? hostFor(s.right) : null;
+      if (!host) { s.group.visible = false; continue; }
+      if (s.host !== host) { host.add(s.group); s.host = host; s.geo = null; }
+      if (s.geo !== host.geometry && !fit(s, host)) { s.group.visible = false; continue; }
+      s.group.visible = true;
+      s.live = s.nz.pod.visible;
+      if (s.live) live++;
+    }
+    sparks.pts.visible = live > 0;
+    if (!live) {
+      if (light) light.intensity = 0;
+      st.heat = Math.max(0, st.heat - dt * 0.5);
+      return;
+    }
+    st.t += dt;
+    const t = st.t;
+    // spinta: solo dal joystick. Fermo = niente fuoco (richiesta utente 2026-12-04):
+    // fiamme, nucleo, luce e scintille compaiono solo mentre ti muovi
+    const want = Math.min(1, JetFly.thrust());
+    st.thrust += (want - st.thrust) * (1 - Math.exp(-(want > st.thrust ? 7 : 8) * dt));
+    if (want === 0 && st.thrust < 0.004) st.thrust = 0;
+    const th = st.thrust;
+    const fire = Math.min(1, th / FIRE_ON);
+    st.heat += (th - st.heat) * (1 - Math.exp(-0.7 * dt));
+    const flick = 0.88 + 0.08 * Math.sin(t * 61.0) + 0.06 * Math.sin(t * 23.7 + 1.3);
+    const vel = JetFly.velocity();
+
+    _w.set(0, 0, 0);
+    let nl = 0;
+    for (let i = 0; i < sides.length; i++) {
+      const s = sides[i];
+      if (!s.live) continue;
+      const nz = s.nz;
+      // vibrazione a spinta alta
+      const jit = 0.0004 * th;
+      nz.pod.position.set(s.podBase.x + (Math.random() - 0.5) * jit, s.podBase.y + (Math.random() - 0.5) * jit, s.podBase.z);
+      // snodo: getto verso il basso, un filo contro il moto; mai verso la mano
+      nz.pod.getWorldQuaternion(_q).invert();
+      _d.copy(_down).addScaledVector(vel, -0.08).normalize().applyQuaternion(_q);
+      if (_d.z > 0) _d.z = 0;
+      if (_d.y > -MAX_TILT) {
+        const h = Math.hypot(_d.x, _d.z), sh = Math.sqrt(1 - MAX_TILT * MAX_TILT);
+        if (h < 1e-6) _d.set(0, -MAX_TILT, -sh);
+        else _d.set(_d.x / h * sh, -MAX_TILT, _d.z / h * sh);
+      }
+      _d.normalize();
+      _qt.setFromUnitVectors(_down, _d);
+      if (!s.qInit) { s.q.copy(_qt); s.qInit = true; }
+      else s.q.slerp(_qt, 1 - Math.exp(-9 * dt));
+      nz.piv.quaternion.copy(s.q);
+      // fiamma: misure in metri del mondo, scalate come il propulsore
+      nz.exit.getWorldScale(_s);
+      const k = _s.x;
+      const u = nz.flame.material.uniforms;
+      u.uTime.value = t + i * 3.7;
+      u.uLen.value = (0.11 + 0.30 * th) * (0.94 + 0.06 * flick) * k * 1.25;
+      u.uW.value = 0.13 * k;           // ≥ raggio massimo del pennacchio + turbolenza + alone
+      u.uUp.value = 0.008 * k;
+      u.uRad.value = 0.0255 * k;
+      u.uThrust.value = th;
+      u.uPow.value = (0.55 + 0.75 * th) * flick * fire;
+      nz.flame.visible = fire > 0;
+      nz.coreMat.color.setRGB(1.6 * flick * (0.5 + th) * fire, 1.15 * flick * (0.5 + th) * fire, 0.75 * (0.5 + th) * fire);
+      nz.exit.getWorldPosition(_d);
+      _w.add(_d); nl++;
+    }
+    tiMat.emissiveIntensity = 0.15 + 2.6 * st.heat * st.heat;
+    const lit = th * 5;
+    for (let i = 0; i < leds.length; i++) leds[i].emissiveIntensity = Math.max(0, Math.min(1, lit - i)) * 2.2 + 0.04;
+
+    // luce arancione delle fiamme, fra gli ugelli accesi
+    if (light) {
+      light.position.copy(_w).multiplyScalar(1 / nl);
+      light.position.y -= 0.03;
+      light.intensity = (0.08 + 0.24 * th) * flick * fire;
+    }
+    updateSparks(dt, th);
+  }
+
+  function updateSparks(dt, th) {
+    const S = sparks, P = S.P, n = P.length;
+    renderer.getDrawingBufferSize(_buf);
+    S.pts.material.uniforms.uScale.value = camera.projectionMatrix.elements[5] * _buf.y * 0.5;
+    const vel = JetFly.velocity();
+    const on = sides.filter((s) => s.live);
+    // nuove scintille dalle bocche (frequenza con la spinta)
+    S.next -= th > 0 ? dt * (5 + 55 * th * th) : 0;   // fermo: nessuna scintilla nuova
+    while (S.next < 0) {
+      S.next += 1;
+      const nz = on[(Math.random() * on.length) | 0].nz;
+      nz.exit.getWorldPosition(_w);
+      nz.exit.getWorldQuaternion(_q);
+      _d.set((Math.random() - 0.5) * 0.35, -1, (Math.random() - 0.5) * 0.35).normalize().applyQuaternion(_q);
+      let j = -1;
+      for (let s = 0; s < n; s++) { const c = (S.spawn + s) % n; if (P[c].age >= P[c].max) { j = c; break; } }
+      if (j < 0) break;
+      S.spawn = (j + 1) % n;
+      const p = P[j], sp = 1.6 + 2.6 * Math.random() * (0.5 + th);
+      p.x = _w.x + (Math.random() - 0.5) * 0.01; p.y = _w.y; p.z = _w.z + (Math.random() - 0.5) * 0.01;
+      p.vx = _d.x * sp + vel.x; p.vy = _d.y * sp + vel.y; p.vz = _d.z * sp + vel.z;
+      p.age = 0; p.max = 0.10 + Math.random() * 0.26;
+      S.size[j] = 0.004 + Math.random() * 0.005;
+    }
+    for (let i = 0; i < n; i++) {
+      const p = P[i];
+      if (p.age >= p.max) { S.life[i] = 0; continue; }
+      p.age += dt;
+      p.vx *= 1 - 1.2 * dt; p.vy = p.vy * (1 - 1.2 * dt) - 1.56 * dt; p.vz *= 1 - 1.2 * dt;
+      p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+      S.pos[i * 3] = p.x; S.pos[i * 3 + 1] = p.y; S.pos[i * 3 + 2] = p.z;
+      S.life[i] = Math.max(0, 1 - p.age / p.max);
+    }
+    S.geo.attributes.position.needsUpdate = true;
+    S.geo.attributes.aLife.needsUpdate = true;
+    S.geo.attributes.aSize.needsUpdate = true;
+  }
+
+  return { attach, detach, update };
+})();
+/* ============================================================
    INPUT — fionda sulla palla (schermo -> velocità 3D)
    ============================================================ */
 const streakEl = document.getElementById("streak");
@@ -27058,8 +28176,10 @@ function slingPitchPoint(p, cx, cy, cz) {
    VOLO COL JETPACK — boss fight dello SPAZIO (dal 2026-12-04)
    ------------------------------------------------------------
    Vale nei livelli che dichiarano flying() (oggi solo lo spazio, dalla fine
-   della cutscene del 5° canestro alla fine della boss). Il modello del
-   jetpack è un lavoro a parte: qui solo movimento e comandi.
+   della cutscene del 5° canestro alla fine della boss). Il modello (dal
+   2026-12-04 guanti a reazione, un propulsore per mano, con le fiamme) è in
+   08l-jetpack.js: qui solo movimento e comandi
+   (thrust/velocity gli dicono quanto spingere e dove si va).
 
    - JOYSTICK: toccando e tenendo premuto FUORI dalla palla, dove appoggi il
      dito nasce un joystick virtuale (#jet-stick); trascinando dai la
@@ -27108,6 +28228,7 @@ const JetFly = (function () {
   const _up = new T.Vector3(0, 1, 0);
   let baseEl = null, knobEl = null;
   let wasOn = false;
+  let push = 0;                                // spinta chiesta dal joystick (0..1), per il modello (08l)
 
   function mod() {
     const m = level.current;
@@ -27194,7 +28315,7 @@ const JetFly = (function () {
     const fly = on();
     if (fly !== wasOn) {
       wasOn = fly;
-      if (!fly) { release(); vel.set(0, 0, 0); }
+      if (!fly) { release(); vel.set(0, 0, 0); push = 0; }
     }
     JetTip.update(dt, fly);
     if (!fly) return;
@@ -27211,9 +28332,10 @@ const JetFly = (function () {
     // spinta voluta: avanti = dove guarda la camera, di lato = sua destra
     let sx = stick.nx, sy = stick.ny;
     const mag = Math.hypot(sx, sy);
+    push = mag < DEAD ? 0 : Math.min(1, (mag - DEAD) / (1 - DEAD));
     if (mag < DEAD) { sx = sy = 0; }
     else {
-      const m2 = Math.min(1, (mag - DEAD) / (1 - DEAD)) / mag;
+      const m2 = push / mag;
       sx *= m2; sy *= m2;
       JetTip.used();
     }
@@ -27248,7 +28370,8 @@ const JetFly = (function () {
     camTargetCur.x += x - ox; camTargetCur.y += y - oy; camTargetCur.z -= z - oz;
   }
 
-  return { on, down, move, up, held, aimRelease, update };
+  return { on, down, move, up, held, aimRelease, update,
+           thrust: () => push, velocity: () => vel };
 })();
 
 /* ============================================================
@@ -27264,7 +28387,7 @@ const JetTip = (function () {
   const KEY = "jetpack";
   const TIP_MAX = 4;           // s per battuta (standard dei tutorial)
   const LINES = [
-    "We've got a jetpack now! Touch and hold anywhere, then drag to fly around.",
+    "We've got jet gloves now! Touch and hold anywhere, then drag to fly around.",
     "Touch the ball to shoot, just like always!"
   ];
   let state = "idle";          // idle → talk → wait (battute finite, aspetta il volo) → done
@@ -29883,7 +31006,8 @@ const BallUltimate = (function () {
     devUltEl.querySelector("img").src = Companion.portrait(64);
   }
 
-  return { onBasket, tapSprite, consume, setFury, update, ready, portalPhoto, get active() { return phase !== 0; } };
+  // aura: la nasconde anche lo sfondo del menù (MenuArt, 11e), insieme alla palla che circonda
+  return { onBasket, tapSprite, consume, setFury, update, ready, portalPhoto, aura, get active() { return phase !== 0; } };
 })();
 /* ============================================================
    PALLA NERA — ULTIMATE: il BUCO NERO
@@ -34669,9 +35793,11 @@ const MenuArt = (function () {
     backdropCam.lookAt(0, 4.4, -14);
   }
 
+  // l'aura dell'abilità della palla (10c) sta nella scena per conto suo, non dentro
+  // la palla: se la partita salvata ha l'abilità pronta resterebbe accesa nel vuoto
   function hiddenForBackdrop() {
     return [ballMesh, ballHandsGroup, ballFireGroup, blobShadow, heightLine, reticle, aimDots,
-            minigunFxGroup, puGroup, puFireGroup, Companion.group];
+            minigunFxGroup, puGroup, puFireGroup, Companion.group, BallUltimate.aura];
   }
 
   /* Chiamata dal loop (MainMenu.blocking) al posto di un frame normale. */
@@ -35072,6 +36198,7 @@ function loop(now) {
   SlingAim.update();   // mirino a croce della mazzafionda (09d), dopo la camera del frame
   updateAimHelpers(t);
   updateBallHands();
+  Jetpack.update(dt);        // guanti a reazione sulle mani, fiamme e scintille (08l): dopo le mani
   Companion.update(dt, t);   // compagno di viaggio accanto al giocatore (08k)
   BlackBall.update(dt, t);   // palla nera (08k2): icona del tasto dev
   BlackBallSplit.update(dt, t);   // palla nera: sdoppio a ogni urto (08k3)
@@ -57402,6 +58529,10 @@ const spaceLevel = (function () {
     window.devSpaceBossEnd = skipToBossEnd;   // DEV ☝️: salta alla fine della boss
     physWorld.sync();                  // corpi pronti già per il primo tiro
 
+    // guanti a reazione del volo (08l): costruiti/agganciati ora, sotto il vortice del
+    // teletrasporto (texture, gusci, shader e luce pronti prima che la boss li accenda)
+    Jetpack.attach();
+
     // titolo d'ingresso: riparte a ogni entrata
     introTimer = 0;
     if (introLabel) {
@@ -57419,6 +58550,7 @@ const spaceLevel = (function () {
     hoopGroup.rotation.set(0, 0, 0);   // canestro di nuovo dritto per gli altri livelli
     hoop.boardOffs = BOARD_OFFS;        // tabellone di nuovo alla distanza standard
     boardGroup.position.z = 0;
+    Jetpack.detach();                   // via guanti a reazione, loro luce e scintille
   }
 
   /* =========================================================
