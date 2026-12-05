@@ -8211,7 +8211,10 @@ const VortexArm = (function () {
        opaque  bool     squarcio pieno e scuro (niente dischi trasparenti/additivi)
        rift    bool     false = niente squarcio disegnato (il livello mette il suo
                         portale; restano le luci rosse e il piano di taglio)
+       extra   number   avambraccio in più nascosto dietro lo squarcio (unità del
+                        modello): setExtend lo srotola fuori (spazzata dello spazio)
      Ritorna { update(t), setOpen(k 0..1), setEmerge(k 0..1), fist, point, swing,
+     setExtend(m), handRest, axis, maxExtend,
      tipSide(i), crossPoint(i, out), setClose(k, P), sever(i, parent), restore() }.
      swing (Quaternion): rotazione di tutto il braccio attorno al punto E (le
      frustate del braccio nello spazio); identità = posa di riposo. */
@@ -8219,7 +8222,11 @@ const VortexArm = (function () {
     const lowQ = LOW;
     const s = opts.scale || 1;
     const cam = opts.cam || new T.Vector3(0, 1.7, 0);
-    const IN_WALL = opts.inside != null ? opts.inside : 1.3;   // parte nascosta dietro lo squarcio
+    // extra: avambraccio IN PIÙ nascosto dietro lo squarcio (unità del modello),
+    // che si srotola fuori con setExtend (la spazzata dello spazio). La parte
+    // visibile a riposo resta identica: sezione e arco partono da dopo l'extra.
+    const EX = opts.extra || 0;
+    const IN_WALL = (opts.inside != null ? opts.inside : 1.3) + EX;   // parte nascosta dietro lo squarcio
     const LF = IN_WALL + 7.7 * (opts.forearm || 1);            // radice → polso (garage: 9.0)
     const PALM = 2.3, LT = LF + PALM;  // polso → fine del palmo
     const BETA = 1.12;                 // estensione del polso: le dita salgono, il palmo guarda avanti
@@ -8255,7 +8262,7 @@ const VortexArm = (function () {
         pts.push(p.clone());
         const d = i * STEP;
         const w = _vaSmooth(LF - 0.35, LF + 0.9, d);
-        const a = 0.06 * Math.cos(Math.PI * d / LF) * (1 - w) + BETA * bend * w;
+        const a = 0.06 * Math.cos(Math.PI * Math.max(0, d - EX) / (LF - EX)) * (1 - w) + BETA * bend * w;
         const g = GAMMA * bend * _vaSmooth(LF - 0.6, LF + 1.1, d);
         p.x += Math.sin(g) * Math.cos(a) * STEP;
         p.y += Math.sin(a) * STEP;
@@ -8277,8 +8284,8 @@ const VortexArm = (function () {
     const capK = (d) => { const q = (d - (LT - 0.5)) / 0.5; return q > 0 ? Math.sqrt(Math.max(0.0004, 1 - q * q)) : 1; };
     const armSection = (d, th, o) => {
       const c = Math.cos(th), s = Math.sin(th);
-      const taper = 1 - _vaSmooth(1.6, LF, d);
-      let rf = 0.64 + 0.30 * taper + 0.07 * Math.exp(-(((d - 3.0) / 1.4) ** 2));   // ventre muscolare
+      const taper = 1 - _vaSmooth(1.6 + EX, LF, d);
+      let rf = 0.64 + 0.30 * taper + 0.07 * Math.exp(-(((d - EX - 3.0) / 1.4) ** 2));   // ventre muscolare
       rf *= 1 + 0.05 * Math.cos(2 * th - 0.5) * taper                                // masse flessori/estensori
               + 0.07 * Math.exp(-(((d - (LF - 0.15)) / 0.3) ** 2)) * Math.max(0, c) ** 2;   // testa dell'ulna
       const xf = rf * 1.07 * c, yf = rf * 0.93 * s;
@@ -8375,7 +8382,9 @@ const VortexArm = (function () {
     const baseQ = arm.quaternion.clone();
     parent.add(arm);
 
-    const armGeo = vaTube(sp, lowQ ? 190 : 300, lowQ ? 120 : 180, armSection, armSkin, 1, 1 / (CLA * APV), 0, bendSps);
+    // anelli in proporzione: l'extra (quando si srotola fuori) ha la stessa densità
+    const nLA = Math.round((lowQ ? 190 : 300) * LT / (LT - EX));
+    const armGeo = vaTube(sp, nLA, lowQ ? 120 : 180, armSection, armSkin, 1, 1 / (CLA * APV), 0, bendSps);
     if (armMat.normalMap) armGeo.computeTangents();
     const armMesh = new T.Mesh(armGeo, armMat);
     armMesh.castShadow = true; armMesh.receiveShadow = true;
@@ -8443,6 +8452,14 @@ const VortexArm = (function () {
     // tutta la lunghezza del braccio (dita comprese) oltre il piano dello squarcio:
     // arretrandolo di tanto lungo l'asse sparisce del tutto dietro al buco
     const emergeLen = (LT - IN_WALL + 3.2) * s;
+    // allungamento (scena, m): quanto avambraccio in più è fuori dallo squarcio;
+    // la radice resta sempre almeno 1 unità dietro il piano
+    let ext = 0;
+    const maxExt = Math.max(0, (IN_WALL - 1.0) * s);
+    const applyPos = () => {
+      armPos.copy(restPos).addScaledVector(Z, ext - (1 - inst.emerge) * emergeLen);
+      placeArm();
+    };
 
     // sfere di collisione dell'avambraccio + palmo (frame del gruppo `arm`, posa
     // piena): a ogni passo della spina misuro la sezione vera (+ squame/nocche);
@@ -8505,6 +8522,14 @@ const VortexArm = (function () {
         };
       },
       open: 1, emerge: 1, swing,
+      // per mirare la mano (spazzata dello spazio): centro del palmo a riposo
+      // (scena, swing identità, niente allungamento), asse dell'avambraccio e
+      // allungamento massimo. Mano = E + swing·(handRest − E + axis·allungamento).
+      handRest: handC.clone(), axis: Z.clone(), maxExtend: maxExt,
+      setExtend(m) {
+        ext = Math.max(0, Math.min(maxExt, m));
+        applyPos();
+      },
       // pugno (0..1): le dita si chiudono, il dito `point` resta teso (indica)
       fist: 0, point: 0,
       update(t) {
@@ -8542,8 +8567,7 @@ const VortexArm = (function () {
       setEmerge(k) {
         inst.emerge = k;
         arm.visible = k > 0.001;
-        armPos.copy(restPos).addScaledVector(Z, -(1 - k) * emergeLen);
-        placeArm();
+        applyPos();
         // il polso (da ~LF−0.6) è oltre il piano, bordo tubo compreso, da k ≈ 0.62
         setBend(_vaSmooth(0.64, 1.0, k));
       },
@@ -8610,7 +8634,8 @@ const VortexArm = (function () {
       restore() {
         inst.fist = 0;
         swing.identity();
-        placeArm();
+        ext = 0;
+        applyPos();
         rift.g.position.copy(riftBase);
         if (!cut) return;
         const fg = cut.fg;
@@ -27784,10 +27809,12 @@ function mobileLookEnd(e) {
 /* Basta spostare la base: il ritorno morbido lo fa il loop. Lo yaw si riporta entro
    mezzo giro, così dopo più giri completi la visuale prende la via breve. */
 function mobileCamRecenter() {
+  if (HubTutorial.holdCam()) return;     // tutorial, spostamento: la camera resta sulla freccia (21-hub-9e)
   const yaw = game.viewYaw || 0;
   game.viewYaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
   game.camBaseYaw = 0;
   game.camBasePitch = game.camHomePitch;
+  HubTutorial.notify("recenter");        // tutorial, sezione della telecamera (21-hub-9e)
 }
 
 function _mobileTapBlocked() {
@@ -27944,7 +27971,8 @@ const FloorMove = (function () {
 
   function blocked() {
     return game.menuOpen || game.statsOpen || game.gameOver || game.buyOpen || game.invOpen ||
-           game.slingshotOn || game.minigunOn || game.cannonMode || ball.state !== "ready";
+           game.slingshotOn || game.minigunOn || game.cannonMode || ball.state !== "ready" ||
+           HubTutorial.noWalk();      // tutorial, sezione della telecamera: il doppio tocco ricentra e basta
   }
 
   /* ---- doppio tocco ---- */
@@ -28012,7 +28040,9 @@ const FloorMove = (function () {
     const hit = a && floorPoint(p);
     if (!hit) return false;
     // il punto del binario più vicino al clic, girati verso face (o il canestro)
-    const q = a.project(hit.x, hit.z);
+    // tutorial, sezione dello spostamento (21-hub-9e): si arriva esattamente sul punto della freccia
+    const tw = HubTutorial.walkTarget();
+    const q = tw ? a.project(tw.x, tw.z) : a.project(hit.x, hit.z);
     const F = a.face || (hoop.y >= 0 ? hoop : null);
     const face = F ? Math.atan2(-(F.x - q.x), F.z - q.z) : null;
     const g = groundInfo(q.x, q.z);
@@ -34199,6 +34229,7 @@ const SaveSlots = (function () {
       },
       stats,
       ultBaskets: game.ultBaskets | 0,    // carica dell'abilità della palla (10c)
+      ball: Companion.look(),             // palla scelta (IVO = celeste, DOMINIQUE = nera)
       levelsWon: Array.from(completedLevels),
       crowdReturns: CrowdGrowth.returnsCount(),
       hubSeaOpen: !!hubLevel.seaOpen,     // portale del mare aperto coi 5 canestri dell'hub
@@ -34274,6 +34305,10 @@ const SaveSlots = (function () {
     playMs = data ? num(data.playMs, 0, 1e12) : 0;
     playMark = document.hidden ? 0 : performance.now();
     tipsSeen = new Set(data && Array.isArray(data.tipsSeen) ? data.tipsSeen.filter((k) => typeof k === "string") : []);
+    // palla: partita nuova = sempre IVO (utente 2026-12-05); slot ripreso = la sua
+    // (i salvataggi vecchi senza "ball" tengono quella scelta nel menù)
+    if (!data) BallSelect.choose("celeste");
+    else if (typeof data.ball === "string") BallSelect.choose(data.ball);
     if (data) {
       apply(data);                     // nell'hub (sea/V verdi si riallineano lì)
       // poi nel livello in cui era stata lasciata: il menù che svanisce copre il cambio
@@ -35791,7 +35826,15 @@ const BallSelect = (function () {
     freeScene();
   }
 
-  return { open, close, isOpen: () => open_ };
+  /* palla scelta da fuori (11d3-save-slots): partita nuova = IVO (utente
+     2026-12-05), slot ripreso = la palla salvata in quello slot */
+  function choose(id) {
+    if (!Companion.lookNames().includes(id)) return;
+    applyLook(id);
+    try { localStorage.setItem(KEY, id); } catch (e) { /* pazienza */ }
+  }
+
+  return { open, close, isOpen: () => open_, choose };
 })();
 /* ============================================================
    MENÙ PRINCIPALE — schermata iniziale
@@ -56373,6 +56416,307 @@ const SpacePhys = (function () {
   return { BALL, ACTORS, createWorld, sphere, capsule, box, cyl, ell, spheres, sdf };
 })();
 /* ============================================================
+   SPAZIO — PIANETI IN FRANTUMI (boss: la spazzata del braccio)
+   ------------------------------------------------------------
+   Quando il braccio gigante spazza la scena, ogni corpo che tocca (pianeta-
+   canestro, asteroide del giocatore, pianeti gassosi) SCOPPIA: sparisce e al
+   suo posto restano ROCCE (pezzi grandi, corpi solidi del mondo fisico: il
+   giocatore in volo e gli alieni ci sbattono) e DETRITI minuti. Volano via
+   dall'esplosione, rallentano e poi FLUTTUANO a gravità zero, girando piano.
+   Lampo, onda d'urto e nube di polvere del colore del corpo; le rocce appena
+   rotte sono incandescenti e si raffreddano. Gli anelli si sbriciolano in
+   una nuvola di schegge che si allarga nel loro piano.
+
+   Tutti i pezzi si costruiscono PRIMA (nascosti, a schermo coperto): lo
+   scoppio non crea geometrie né materiali.
+
+   API: SpaceShatter.create(parent, physWorld) → {
+          add(spec)              prepara (nascosti) i pezzi di un corpo
+          blast(key, push, eye)  lo fa scoppiare (push = velocità della mano,
+                                 eye = occhi del giocatore; coord. scena)
+          gone(key)              è già scoppiato?
+          update(dt, eye)        moto di rocce, detriti, lampi
+          reset()                tutto com'era (corpi interi, pezzi nascosti) }
+   spec: { key, hide: [Object3D], c: Vector3 centro, e: Vector3 semiassi del
+           volume (ellissoide), mat: materiale dei pezzi, dust: colore,
+           rocks, rockR: [min,max], bits, bitR: [min,max], speed: [min,max],
+           ring: { mesh, rIn, rOut, tint, n } (anello che si sbriciola),
+           shield: raggio attorno agli occhi verso cui i pezzi NON volano,
+           drift: [Object3D] (oggetti interi spinti via: i massi) }
+   ============================================================ */
+const SpaceShatter = (function () {
+  const HOT = new T.Color(0xff5a18);   // roccia appena rotta, incandescente
+  const COOL_T = 8;                    // s per raffreddarsi
+  const DRIFT = [0.12, 0.4];           // m/s: deriva finale dei pezzi
+  const SLOW = 0.55;                   // 1/s: quanto in fretta rallentano fino alla deriva
+  const EYE_GAP = 1.6;                 // m: i pezzi non entrano negli occhi del giocatore
+  const PUSH_K = 0.15;                 // quota della velocità della mano che passa ai pezzi
+
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const rndR = (r) => rnd(r[0], r[1]);
+  const easeOut = (k) => 1 - Math.pow(1 - Math.min(1, Math.max(0, k)), 3);
+  function randDir(out) {
+    do out.set(Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random() * 2 - 1);
+    while (out.lengthSq() > 1 || out.lengthSq() < 1e-4);
+    return out.normalize();
+  }
+
+  // Roccia spaccata: icosaedro bitorzoluto, allungato a caso e tagliato da 1-3
+  // piani (le facce nette della frattura). Facce piatte: pietra sfaccettata.
+  // Lo spostamento dipende solo dalla direzione → nessuna crepa fra le facce.
+  function rockGeo(r, detail) {
+    const g = new T.IcosahedronGeometry(1, detail);
+    const pa = g.attributes.position;
+    const ph = [rnd(0, 6.3), rnd(0, 6.3), rnd(0, 6.3)], f = [rnd(3, 6), rnd(3, 6), rnd(4, 8)];
+    const st = new T.Vector3(rnd(0.7, 1.25), rnd(0.65, 1.1), rnd(0.75, 1.3));
+    const cuts = [];
+    for (let i = 0, nc = 1 + ((Math.random() * 3) | 0); i < nc; i++) cuts.push({ n: randDir(new T.Vector3()), d: rnd(0.35, 0.75) });
+    const v = new T.Vector3();
+    for (let i = 0; i < pa.count; i++) {
+      v.fromBufferAttribute(pa, i).normalize();
+      const k = 1 + 0.18 * Math.sin(v.x * f[0] + ph[0]) * Math.cos(v.y * f[1] + ph[1]) + 0.1 * Math.sin(v.z * f[2] + ph[2]);
+      v.multiplyScalar(k).multiply(st);
+      for (const c of cuts) { const s = v.dot(c.n) - c.d; if (s > 0) v.addScaledVector(c.n, -s); }
+      v.multiplyScalar(r);
+      pa.setXYZ(i, v.x, v.y, v.z);
+    }
+    g.computeVertexNormals();
+    g.computeBoundingSphere();
+    return g;
+  }
+  let bitGeo = null;   // scheggia condivisa da tutti i detriti minuti (variano scala e rotazione)
+
+  function create(parent, phys) {
+    const items = new Map();
+    const _v = new T.Vector3(), _d = new T.Vector3(), _q = new T.Quaternion(), _m = new T.Matrix4();
+
+    // un pezzo che si muove: posizione, velocità, deriva finale, rotazione
+    const piece = () => ({ p: new T.Vector3(), v: new T.Vector3(), d: new T.Vector3(), q: new T.Quaternion(),
+                           ax: new T.Vector3(), ws: 0, wd: 0, s: new T.Vector3(1, 1, 1), r: 0 });
+
+    function add(spec) {
+      if (!bitGeo) bitGeo = rockGeo(1, 0);
+      const mat = spec.mat.clone();
+      mat.emissive = HOT.clone();
+      mat.emissiveIntensity = 0;
+      const it = { spec, mat, gone: false, t: 0, R: Math.max(spec.e.x, spec.e.y, spec.e.z),
+                   rocks: [], bits: [], bitMesh: null, ringBits: [], ringMesh: null, drift: [] };
+
+      // rocce grandi: mesh vere con il loro corpo fisico (sfera un filo dentro la pietra)
+      for (let i = 0; i < spec.rocks; i++) {
+        const pc = piece();
+        pc.r = rndR(spec.rockR);
+        pc.m = new T.Mesh(rockGeo(pc.r, LOW ? 1 : 2), mat);
+        pc.m.visible = false;
+        parent.add(pc.m);
+        phys.addBody({ obj: pc.m, shapes: [SpacePhys.sphere([0, 0, 0], pc.r * 0.85)], rest: 0.35, mu: 0.5, tag: "debris" });
+        it.rocks.push(pc);
+      }
+      // detriti minuti: una sola InstancedMesh
+      it.bitMesh = new T.InstancedMesh(bitGeo, mat, spec.bits);
+      it.bitMesh.frustumCulled = false;
+      it.bitMesh.visible = false;
+      parent.add(it.bitMesh);
+      for (let i = 0; i < spec.bits; i++) it.bits.push(piece());
+      // anello che si sbriciola: schegge del colore dell'anello
+      if (spec.ring) {
+        const rm = new T.MeshStandardMaterial({ color: spec.ring.tint, roughness: 0.7, metalness: 0,
+                                                emissive: spec.ring.tint, emissiveIntensity: 0.12 });
+        it.ringMesh = new T.InstancedMesh(bitGeo, rm, spec.ring.n);
+        it.ringMesh.frustumCulled = false;
+        it.ringMesh.visible = false;
+        parent.add(it.ringMesh);
+        for (let i = 0; i < spec.ring.n; i++) it.ringBits.push(piece());
+      }
+      // oggetti interi spinti via (i massi attorno all'asteroide)
+      for (const o of spec.drift || []) {
+        const pc = piece();
+        pc.m = o; pc.p0 = o.position.clone(); pc.q0 = o.quaternion.clone();
+        it.drift.push(pc);
+      }
+      // lampo, onda d'urto, nube di polvere
+      it.flash = SpaceGfx.glowSprite(0xfff0d8, 1, 0);
+      it.dust = SpaceGfx.glowSprite(spec.dust, 1, 0);
+      it.shock = new T.Mesh(new T.RingGeometry(0.9, 1, 64), new T.MeshBasicMaterial({
+        color: new T.Color(spec.dust).lerp(new T.Color(0xffffff), 0.5), transparent: true, opacity: 0,
+        blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide, toneMapped: false }));
+      for (const f of [it.flash, it.dust, it.shock]) { f.position.copy(spec.c); f.visible = false; parent.add(f); }
+      items.set(spec.key, it);
+    }
+
+    // punto a caso dentro l'ellissoide del corpo (3/4 del volume, i pezzi non sporgono)
+    function inside(spec, out) {
+      randDir(out).multiplyScalar(Math.cbrt(Math.random()) * 0.75);
+      return out.multiply(spec.e).add(spec.c);
+    }
+    // velocità d'esplosione: fuori dal centro, un po' di spinta della mano;
+    // mai verso gli occhi del giocatore (shield)
+    function launch(pc, spec, push, eye, k) {
+      _v.subVectors(pc.p, spec.c);
+      if (_v.lengthSq() < 1e-6) randDir(_v); else _v.normalize();
+      pc.v.copy(_v).multiplyScalar(rndR(spec.speed) * k).addScaledVector(push, PUSH_K * rnd(0.5, 1));
+      if (spec.shield && eye) {
+        _d.subVectors(eye, pc.p);
+        const L = _d.length();
+        if (L > 1e-4) {
+          _d.divideScalar(L);
+          const along = pc.v.dot(_d);
+          if (along > 0) pc.v.addScaledVector(_d, -1.8 * along);
+        }
+      }
+      pc.d.copy(pc.v).normalize().multiplyScalar(rndR(DRIFT));
+      randDir(pc.ax);
+      pc.ws = rnd(0.6, 2.4) / Math.sqrt(Math.max(0.2, pc.r || 0.2));
+      pc.wd = rnd(0.05, 0.3);
+    }
+
+    function blast(key, push, eye) {
+      const it = items.get(key);
+      if (!it || it.gone) return false;
+      const spec = it.spec;
+      it.gone = true; it.t = 0;
+      for (const o of spec.hide) o.visible = false;
+      for (const pc of it.rocks) {
+        inside(spec, pc.p);
+        if (spec.shield && eye && pc.p.distanceTo(eye) < spec.shield + pc.r) {
+          _d.subVectors(pc.p, eye).normalize();
+          pc.p.copy(eye).addScaledVector(_d, spec.shield + pc.r);
+        }
+        pc.m.position.copy(pc.p);
+        pc.m.quaternion.setFromAxisAngle(randDir(_v), rnd(0, 6.3));
+        launch(pc, spec, push, eye, 1);
+        pc.m.visible = true;
+      }
+      for (const pc of it.bits) {
+        inside(spec, pc.p);
+        pc.r = rndR(spec.bitR);
+        pc.s.set(pc.r * rnd(0.7, 1.3), pc.r * rnd(0.6, 1.1), pc.r * rnd(0.7, 1.4));
+        pc.q.setFromAxisAngle(randDir(_v), rnd(0, 6.3));
+        launch(pc, spec, push, eye, rnd(1, 1.8));    // le schegge volano più veloci
+      }
+      it.bitMesh.visible = true;
+      if (it.ringMesh) {
+        const rg = spec.ring;
+        rg.mesh.updateWorldMatrix(true, false);
+        const M = rg.mesh.matrixWorld, n = new T.Vector3(0, 0, 1).transformDirection(M);
+        for (const pc of it.ringBits) {
+          const a = rnd(0, 6.3), rr = rnd(rg.rIn, rg.rOut);
+          pc.p.set(Math.cos(a) * rr, Math.sin(a) * rr, rnd(-0.05, 0.05)).applyMatrix4(M);
+          pc.r = rnd(0.04, 0.2);
+          pc.s.set(pc.r * rnd(0.7, 1.4), pc.r * rnd(0.5, 1), pc.r * rnd(0.7, 1.4));
+          pc.q.setFromAxisAngle(randDir(_v), rnd(0, 6.3));
+          // si allarga nel suo piano, con un filo di spessore
+          _v.subVectors(pc.p, spec.c);
+          _v.addScaledVector(n, -_v.dot(n)).normalize();
+          pc.v.copy(_v).multiplyScalar(rnd(0.6, 2.6)).addScaledVector(n, rnd(-0.25, 0.25)).addScaledVector(push, PUSH_K * 0.3);
+          pc.d.copy(pc.v).normalize().multiplyScalar(rndR(DRIFT));
+          randDir(pc.ax); pc.ws = rnd(0.5, 2); pc.wd = rnd(0.05, 0.3);
+        }
+        it.ringMesh.visible = true;
+      }
+      for (const pc of it.drift) {
+        pc.p.copy(pc.m.position);
+        pc.r = 0.6;
+        launch(pc, spec, push, eye, 0.7);
+      }
+      it.flash.visible = it.dust.visible = it.shock.visible = true;
+      if (eye) it.shock.lookAt(eye);
+      it.mat.emissiveIntensity = 2.4;
+      return true;
+    }
+
+    // un passo di moto: rallenta fino alla deriva, gira; non entra negli occhi
+    function step(pc, dt, decay, eye, gap) {
+      pc.v.sub(pc.d).multiplyScalar(decay).add(pc.d);
+      pc.p.addScaledVector(pc.v, dt);
+      if (eye) {
+        _d.subVectors(pc.p, eye);
+        const L = _d.length(), min = pc.r + gap;
+        if (L < min && L > 1e-4) {
+          _d.divideScalar(L);
+          pc.p.copy(eye).addScaledVector(_d, min);
+          const vn = pc.v.dot(_d);
+          if (vn < 0) pc.v.addScaledVector(_d, -1.5 * vn);
+          pc.d.copy(_d).multiplyScalar(pc.d.length());
+        }
+      }
+      pc.ws = pc.wd + (pc.ws - pc.wd) * decay;
+      pc.q.premultiply(_q.setFromAxisAngle(pc.ax, pc.ws * dt));
+    }
+
+    function update(dt, eye) {
+      const decay = Math.exp(-SLOW * dt);
+      for (const it of items.values()) {
+        if (!it.gone) continue;
+        it.t += dt;
+        const t = it.t, R = it.R;
+        // roccia incandescente che si raffredda
+        const heat = Math.max(0, 1 - t / COOL_T);
+        it.mat.emissiveIntensity = 2.4 * heat * heat;
+        for (const pc of it.rocks) {
+          pc.q.copy(pc.m.quaternion);
+          step(pc, dt, decay, eye, EYE_GAP);
+          pc.m.position.copy(pc.p);
+          pc.m.quaternion.copy(pc.q);
+        }
+        for (const pc of it.drift) {
+          pc.q.copy(pc.m.quaternion);
+          step(pc, dt, decay, eye, EYE_GAP);
+          pc.m.position.copy(pc.p);
+          pc.m.quaternion.copy(pc.q);
+        }
+        for (let i = 0; i < it.bits.length; i++) {
+          const pc = it.bits[i];
+          step(pc, dt, decay, eye, 0.6);
+          it.bitMesh.setMatrixAt(i, _m.compose(pc.p, pc.q, pc.s));
+        }
+        it.bitMesh.instanceMatrix.needsUpdate = true;
+        if (it.ringMesh) {
+          for (let i = 0; i < it.ringBits.length; i++) {
+            const pc = it.ringBits[i];
+            step(pc, dt, decay, eye, 0.6);
+            it.ringMesh.setMatrixAt(i, _m.compose(pc.p, pc.q, pc.s));
+          }
+          it.ringMesh.instanceMatrix.needsUpdate = true;
+        }
+        // lampo (0.9 s), onda d'urto (1.6 s), nube di polvere (8 s)
+        if (it.flash.visible) {
+          const k = t / 0.9;
+          if (k >= 1) it.flash.visible = false;
+          else { it.flash.scale.setScalar(R * (0.8 + 2.4 * easeOut(k))); it.flash.material.opacity = (1 - k) * (1 - k); }
+        }
+        if (it.shock.visible) {
+          const k = t / 1.6;
+          if (k >= 1) it.shock.visible = false;
+          else { it.shock.scale.setScalar(R * (1 + 4.5 * easeOut(k))); it.shock.material.opacity = 0.85 * Math.pow(1 - k, 1.5); }
+        }
+        if (it.dust.visible) {
+          const k = t / 8;
+          if (k >= 1) it.dust.visible = false;
+          else { it.dust.scale.setScalar(R * (1.3 + 1.7 * easeOut(t / 3))); it.dust.material.opacity = 0.38 * Math.pow(1 - k, 1.3); }
+        }
+      }
+    }
+
+    function reset() {
+      for (const it of items.values()) {
+        it.gone = false; it.t = 0;
+        it.mat.emissiveIntensity = 0;
+        for (const o of it.spec.hide) o.visible = true;
+        for (const pc of it.rocks) pc.m.visible = false;
+        it.bitMesh.visible = false;
+        if (it.ringMesh) it.ringMesh.visible = false;
+        for (const pc of it.drift) { pc.m.position.copy(pc.p0); pc.m.quaternion.copy(pc.q0); }
+        it.flash.visible = it.dust.visible = it.shock.visible = false;
+      }
+    }
+
+    return { add, blast, update, reset, gone: (key) => { const it = items.get(key); return !!(it && it.gone); } };
+  }
+
+  return { create };
+})();
+/* ============================================================
    LIVELLO: LO SPAZIO (asteroide nel vuoto stellato)
    ------------------------------------------------------------
    Sei fermo sopra un ASTEROIDE che deriva nello spazio profondo.
@@ -56462,7 +56806,7 @@ const spaceLevel = (function () {
   // stesso stile dei portali di viaggio (makeRiftPortal, 21-hub-9: contorno
   // etereo che respira, specchio con la veduta) ma rosso, e nello specchio
   // SOLO NERO E ROSSO (veduta cotta qui, bakePortalView). Molto in fondo, al
-  // centro. È la META della boss: entrarci = vittoria.
+  // centro. Dopo la spazzata il braccio ci rientra e si chiude.
   const PORTAL_C = new T.Vector3(0, 4.0, -28);   // centro (scena): in fondo, al centro della visuale
   const PORTAL_K = 1.3;                          // portale e braccio +30% rispetto al vecchio vortice
   const PORTAL_R = 2.35 * 1.6 * PORTAL_K;        // raggio: vecchio squarcio (2.35 × taglia 1.6) +30% ≈ 4.9 m
@@ -56478,33 +56822,90 @@ const spaceLevel = (function () {
     active: false, t: 0, done: false,
     hoopFrom: new T.Vector3(), ufoFrom: new T.Vector3(), ufoScale0: 0.4
   };
-  // il portale guarda il giocatore (+z scena): è anche il piano di taglio di
-  // braccio e alieni (ciò che sta dietro non si vede)
+  // il portale guarda il giocatore (+z scena): è anche il piano di taglio del
+  // braccio (ciò che sta dietro non si vede)
   const VX_N = new T.Vector3(0, 0, 1);
-  const VX_U = new T.Vector3(1, 0, 0);           // destra del portale
-  const VX_V = new T.Vector3(0, 1, 0);           // alto del portale
 
-  // --- BOSS FIGHT (dal 2026-12-04 sera, richiesta utente): si vola coi guanti
-  //     a reazione (09e) fino a ENTRARE nel portale del braccio. Niente tiri.
-  //     Il braccio carica frustate sempre diverse: chi viene colpito è
-  //     rilanciato indietro. Dal portale escono alieni senza fine che si
-  //     lanciano veloci addosso al giocatore e spariscono sullo sfondo: ogni
-  //     alieno che colpisce rovina i guanti (meno velocità); al 5° colpo si
-  //     perde e si riparte dall'inizio del livello, coi tiri che si avevano. ---
+  // --- BOSS FIGHT (dal 2026-12-05, richiesta utente). Appena il braccio è tutto
+  //     fuori dal portale, una SPAZZATA gigante distrugge il pianeta-canestro,
+  //     l'asteroide sotto i piedi del giocatore e i pianeti intorno: restano
+  //     rocce e detriti che fluttuano (18-level-space-shatter.js). Poi il braccio
+  //     rientra nel portale e il portale si chiude; MOLTO lontano se ne apre uno
+  //     CELESTE: raggiungerlo in volo coi guanti a reazione (09e) = livello
+  //     completato. Intanto in giro si aprono altri PORTALI ROSSI da cui escono
+  //     senza fine gli alieni, che si lanciano veloci addosso al giocatore e
+  //     spariscono sullo sfondo: ogni alieno che colpisce rovina i guanti (meno
+  //     velocità); al 5° colpo si perde e si riparte dall'inizio del livello,
+  //     coi tiri che si avevano. Niente tiri in volo. ---
   const LOSE_HITS = 5;
   const boss = { state: "off", hits: 0 };        // off → fight → won / lost
+
+  // tempi della cutscene (s dal 5° canestro), dopo l'uscita del braccio (9.4 → 15.4)
+  const T_WIND = 15.4;      // carica: il braccio si alza in alto a sinistra e chiude il pugno
+  const T_STRIKE = 16.9;    // la spazzata (mano aperta) attraversa i pianeti…
+  const T_BACK = 20.3;      // …fino a qui; poi torna in posa col pugno chiuso
+  const T_RETRACT = 21.7;   // rientra lentamente nel portale…
+  const T_IN = 25.0;        // …tutto dentro
+  const T_CLOSE = 24.4, CLOSE_DUR = 1.2;   // il portale rosso si chiude
+  const T_CYAN = 26.0, CYAN_DUR = 2.0;     // si apre il portale celeste, lontanissimo
+  const T_FIGHT = 28.2;     // fine cutscene: si vola
+
+  // la SPAZZATA: la mano segue questa curva (coord. scena), da sinistra in giro
+  // fino in alto a destra, attraversando ogni corpo da distruggere
+  const SWEEP_PTS = [
+    [-9, 15, -17],          // carica: in alto a sinistra
+    [-15.5, 10, -18.5],     // dentro il gigante ambrato
+    [0, -3.4, -7.5],        // giù: pianeta-canestro e asteroide, sotto il giocatore
+    [19, 8.4, -15.5],       // a destra: dentro il pianeta di ghiaccio
+    [8, 15.5, -21.5],       // su: il pianetino rosso
+    [2, 16, -19.5]          // fine della spazzata
+  ].map((p) => new T.Vector3(p[0], p[1], p[2]));
+  const sweepCurve = new T.CatmullRomCurve3(SWEEP_PTS, false, "centripetal");
+  const ARM_EXTRA = 5.0;    // avambraccio in più nascosto dietro il portale: si srotola nella spazzata (05f extra)
+  const SWEEP_CONE = 0.42;  // l'avambraccio resta davanti al portale (coseno minimo con la sua normale)
+  const sweep = { phase: "off", closed: false, qEnd: new T.Quaternion(), eEnd: 0, prev: new T.Vector3(), vel: new T.Vector3(), has: false };
+
+  // corpi che la spazzata distrugge (contatto col braccio): sfere, l'asteroide è un ellissoide
+  const PL_AMBER = [-18, 11, -20], PL_ICE = [21, 9, -16], PL_RED = [9, 17, -25];
+  const ROCK_C = new T.Vector3(0, -3.15, -1.4), ROCK_E = new T.Vector3(5.4, 2.6, 5.4);
+  const TARGETS = [
+    { key: "amber", c: new T.Vector3().fromArray(PL_AMBER), r: 6.0 },
+    { key: "hoopPlanet", c: new T.Vector3(0, -4.15, -HOOP_Z), r: 5.0 },
+    { key: "asteroid", c: ROCK_C, e: ROCK_E },
+    { key: "ice", c: new T.Vector3().fromArray(PL_ICE), r: 4.6 },
+    { key: "red", c: new T.Vector3().fromArray(PL_RED), r: 1.8 + 1.6 }   // basta sfiorarlo
+  ];
+  let shatter = null;                            // SpaceShatter (rocce e detriti)
+  let asteroidGone = false;                      // niente più appoggio: groundAt = vuoto
+  let starsFree = null;                          // stelle anche dove c'erano i pianeti (dopo la spazzata)
+
+  // PORTALE CELESTE: la meta, lontanissimo davanti al giocatore
+  const CYAN_C = new T.Vector3(0, 8, -160);
+  const CYAN_R = 8.0;
+  const CYAN_COLORS = { a: 0x1aa8d8, b: 0x7ff0ff };
+  let cyan = null, cyanHalo = null, cyanOpen = false;
+  let farSaved = null;                           // far della camera prima di vedere il portale celeste
+
+  // PORTALI ROSSI sparsi lungo la strada: da qui escono gli alieni
+  const RED_R = 3.0;
+  const RED_SPOTS = [[-14, 6, -40], [16, 2, -62], [-12, 14, -88], [13, 10, -112], [-6, -6, -134]];
+  const RED_N = LOW ? 4 : 5;
+  const RED_OPEN = 1.4, RED_GAP = 0.7;           // s per aprirsi, sfasamento fra un portale e l'altro
+  const SPAWN_DIST = 70;                         // m: escono solo dai portali abbastanza vicini
+  const reds = [];                               // { p, g, c, n, u, v, k, snd }
+  let redT = 0;
 
   // --- ALIENI della boss (modello condiviso 05j-alien.js, lo stesso del garage) ---
   const ALIEN_POOL = LOW ? 8 : 12;               // alieni in scena al massimo (escono senza fine)
   const ALIEN_R = 0.7;                           // raggio del modello (garage 0.55)
-  const ALIEN_EMERGE_AT = 15.4;                  // istante della cutscene in cui il braccio è tutto fuori
   const ALIEN_EVERY = [1.1, 2.2];                // s fra un'uscita e la successiva
   const ALIEN_EMERGE = [0.7, 1.0];               // s per uscire dal portale
-  const EMERGE_R = [3.0, PORTAL_R - 0.9];        // m dal centro: fuori dal braccio, dentro lo specchio
+  const EMERGE_R = [0.4, RED_R - 1.1];           // m dal centro: dentro lo specchio
   const ALIEN_SPEED = [6.5, 9.0];                // m/s di picchiata sul giocatore
   const ALIEN_ACC = 10;                          // m/s²: quanto in fretta prende velocità
   const ALIEN_TURN = 1.6;                        // rad/s: quanto sterza per inseguirti (si può schivare)
-  const ALIEN_LIFE = 12;                         // s: oltre, sparisce comunque
+  const ALIEN_LIFE = 16;                         // s: oltre, sparisce comunque
+  const NO_CLIP = 1e6;                           // piano di taglio "spento" (tutto davanti)
   const LEAVE_AFTER = 7;                         // m oltre il giocatore: poi sparisce sullo sfondo
   const LEAVE_T = 0.6;                           // s per sparire (si rimpicciolisce)
   const PLAYER_HIT_R = 0.45;                     // m: raggio del giocatore (dagli occhi ai piedi) per i colpi
@@ -56937,6 +57338,7 @@ const spaceLevel = (function () {
   function startSpaceFinale() {
     if (finale.active || finale.done) return;
     build();
+    sweep.phase = "off"; sweep.closed = false; sweep.has = false;
     finale.active = true;
     finale.t = 0;
     finale.done = false;
@@ -56975,9 +57377,20 @@ const spaceLevel = (function () {
     finale.active = false; finale.t = 0; finale.done = false;
     boss.state = "off"; boss.hits = 0;
     JetFly.setHits(0);
-    resetWhip();
+    sweep.phase = "off"; sweep.closed = false; sweep.has = false; sweep.vel.set(0, 0, 0);
     if (vortexArm) { vortexArm.restore(); vortexArm.setOpen(0); vortexArm.setEmerge(0); }
     if (portal) { portal.setTear(0, 0, 0, 0, 0); portal.setReveal(0, 0); }
+    // pianeti e asteroide di nuovo interi, niente rocce in giro
+    if (shatter) shatter.reset();
+    asteroidGone = false;
+    swapStars(false);
+    // portali: rossi e celeste chiusi, far della camera com'era
+    for (const r of reds) { r.k = 0; r.snd = false; r.p.setReveal(0, 0); }
+    redT = 0;
+    cyanOpen = false;
+    if (cyan) cyan.setReveal(0, 0);
+    if (cyanHalo) { cyanHalo.visible = false; cyanHalo.material.opacity = 0; }
+    restoreFar();
     resetAliens();
     if (matchRig) {
       matchRig.visible = true;
@@ -56985,6 +57398,25 @@ const spaceLevel = (function () {
       matchRig.position.copy(ufoHome);
     }
     hoopGroup.scale.set(1, 1, 1);
+  }
+
+  // il portale celeste è lontanissimo: la camera deve vedere fin là
+  function raiseFar() {
+    if (farSaved != null) return;
+    farSaved = camera.far;
+    camera.far = Math.max(camera.far, 240);
+    camera.updateProjectionMatrix();
+  }
+  function restoreFar() {
+    if (farSaved == null) return;
+    camera.far = farSaved;
+    camera.updateProjectionMatrix();
+    farSaved = null;
+  }
+  // stelle: quelle che evitano i pianeti, o (pianeti distrutti) quelle senza buchi
+  function swapStars(free) {
+    if (starsStatic) starsStatic.visible = !free || !starsFree;
+    if (starsFree) starsFree.visible = !!free;
   }
 
   // macchina a stati della cutscene (guidata da finale.t in secondi)
@@ -57014,10 +57446,10 @@ const spaceLevel = (function () {
       if (k > 0) matchRig.position.lerpVectors(finale.ufoFrom, UFO_CENTER, k);
     }
 
-    // FASE 3 — in fondo si apre il PORTALE DEL BRACCIO (5.0 → 6.6 s) e poi RESTA.
-    //          Si accendono anche le luci rosse del braccio (lo squarcio del 05f
-    //          qui non si disegna: c'è il portale).
-    {
+    // FASE 3 — in fondo si apre il PORTALE DEL BRACCIO (5.0 → 6.6 s) e resta
+    //          aperto finché il braccio non è rientrato. Si accendono anche le
+    //          luci rosse del braccio (lo squarcio del 05f qui non si disegna).
+    if (T0 < T_CLOSE) {
       const k = ss((T0 - 5.0) / 1.6);
       if (portal) portal.setReveal(k, k);
       if (vortexArm) vortexArm.setOpen(k);
@@ -57036,25 +57468,96 @@ const spaceLevel = (function () {
     // FASE 5 — dal portale esce LENTAMENTE il braccio gigante (9.4 → 15.4 s),
     //          fino a protendere la mano aperta verso il giocatore; un leggero
     //          tremore di camera mentre avanza.
-    if (vortexArm) {
+    if (vortexArm && T0 < T_RETRACT) {
       const k = ss((T0 - 9.4) / 6.0);
       vortexArm.setEmerge(k);
       if (k > 0 && k < 1) game.shake = Math.max(game.shake, 0.25);
     }
 
-    // FASE 6 — braccio tutto fuori: dal portale cominciano a uscire gli alieni
-    if (T0 >= ALIEN_EMERGE_AT && !swarm.active) { swarm.active = true; swarm.timer = 0; }
+    // FASE 6 — CARICA (T_WIND → T_STRIKE): il braccio si alza in alto a
+    //          sinistra allungandosi fuori dal portale, chiude il pugno e trema
+    if (vortexArm && T0 >= T_WIND && T0 < T_STRIKE) {
+      const k = ss((T0 - T_WIND) / (T_STRIKE - T_WIND));
+      armPoseTo(SWEEP_PTS[0], _pose);
+      vortexArm.swing.slerpQuaternions(_ID, _pose.q, k);
+      const amp = 0.02 * k;
+      _wQ.setFromEuler(_wE.set(Math.sin(t * 23) * amp, Math.sin(t * 29 + 1) * amp, Math.sin(t * 19 + 2) * amp));
+      vortexArm.swing.premultiply(_wQ);
+      vortexArm.setExtend(_pose.e * k);
+      vortexArm.fist = 0.85 * k;
+      if (k > 0.3) game.shake = Math.max(game.shake, 0.15 * k);
+    }
+
+    // FASE 7 — la SPAZZATA (T_STRIKE → T_BACK): la mano si apre e segue la
+    //          curva attraverso i pianeti; ogni corpo toccato scoppia
+    //          (sweepContacts, dopo l'aggiornamento del braccio)
+    if (vortexArm && T0 >= T_STRIKE && sweep.phase !== "done") {
+      if (sweep.phase !== "strike") {
+        sweep.phase = "strike"; sweep.has = false;
+        AudioFX.playSwish();
+        AudioFX.playSurge();
+      }
+      const u = Math.min(1, (T0 - T_STRIKE) / (T_BACK - T_STRIKE));
+      sweepCurve.getPointAt(0.5 - 0.5 * Math.cos(Math.PI * u), _sP);
+      armPoseTo(_sP, _pose);
+      vortexArm.swing.copy(_pose.q);
+      vortexArm.setExtend(_pose.e);
+      vortexArm.fist = 0.85 * (1 - ss(u * 4));
+      if (sweep.has && dt > 1e-4) sweep.vel.subVectors(_sP, sweep.prev).divideScalar(dt);
+      sweep.prev.copy(_sP); sweep.has = true;
+      game.shake = Math.max(game.shake, 0.3);
+      if (u >= 1) {
+        sweep.phase = "done";
+        sweep.qEnd.copy(_pose.q); sweep.eEnd = _pose.e;
+        // nessuno resta intero, anche se la mano l'ha appena sfiorato
+        for (const tg of TARGETS) blastTarget(tg.key);
+        swapStars(true);
+      }
+    }
+
+    // FASE 8 — torna in posa col pugno chiuso (T_BACK → T_RETRACT) e rientra
+    //          lentamente nel portale (T_RETRACT → T_IN)
+    if (vortexArm && sweep.phase === "done") {
+      const kb = ss((T0 - T_BACK) / (T_RETRACT - T_BACK));
+      vortexArm.swing.slerpQuaternions(sweep.qEnd, _ID, kb);
+      vortexArm.setExtend(sweep.eEnd * (1 - kb));
+      vortexArm.fist = 0.9 * kb;
+      const kr = ss((T0 - T_RETRACT) / (T_IN - T_RETRACT));
+      if (kr > 0) {
+        vortexArm.setEmerge(1 - kr);
+        if (kr < 1) game.shake = Math.max(game.shake, 0.2);
+      }
+    }
+
+    // FASE 9 — il portale rosso si chiude (T_CLOSE → +CLOSE_DUR)
+    if (T0 >= T_CLOSE) {
+      const k = ss((T0 - T_CLOSE) / CLOSE_DUR);
+      if (portal) portal.setReveal(1 - k, 1 - k);
+      if (vortexArm) vortexArm.setOpen(1 - k);
+      if (!sweep.closed) { sweep.closed = true; AudioFX.playBlackHoleCollapse(); }
+    }
+
+    // FASE 10 — lontanissimo si apre il portale CELESTE (T_CYAN → +CYAN_DUR)
+    if (T0 >= T_CYAN && cyan) {
+      const k = ss((T0 - T_CYAN) / CYAN_DUR);
+      if (!cyanOpen) { cyanOpen = true; raiseFar(); AudioFX.playBlackHoleOpen(); }
+      cyan.setReveal(k, k);
+      cyanHalo.visible = true;
+      cyanHalo.material.opacity = 0.5 * k;
+    }
 
     // FINE — cutscene conclusa: sblocca l'input e parte la boss fight (volo
-    // coi guanti verso il portale, frustate del braccio, alieni)
-    if (T0 >= 16.2 && !finale.done) {
+    // coi guanti verso il portale celeste, portali rossi, alieni)
+    if (T0 >= T_FIGHT && !finale.done) {
       finale.done = true;
       finale.active = false;
       level.transitioning = false;
       boss.state = "fight";
       boss.hits = 0;
       JetFly.setHits(0);
-      startWhipPhase("rest");
+      redT = 0;
+      swarm.active = true;
+      swarm.timer = 2.5;                 // il primo alieno quando i portali rossi sono aperti
     }
   }
 
@@ -57062,15 +57565,83 @@ const spaceLevel = (function () {
   const eyePos = (out) => out.set(playerSpot.x, playerSpot.y + 1.70, -playerSpot.z);
   const _eye = new T.Vector3();
 
-  /* ---------- fine della boss: dentro il portale si vince, al 5° colpo si perde ---------- */
-  // Il giocatore entra nello specchio del portale (davanti al suo piano, dentro
+  /* =========================================================
+     LA SPAZZATA DEL BRACCIO
+     ---------------------------------------------------------
+     La mano segue sweepCurve: per ogni punto si cerca la posa del braccio
+     (rotazione attorno al centro del portale + quanto avambraccio in più
+     srotolare fuori, 05f setExtend) che porta il CENTRO DEL PALMO lì.
+     L'avambraccio resta davanti al portale (SWEEP_CONE): se il punto è troppo
+     di lato, la mira scivola verso la normale del portale.
+     Contatto vero: le sfere di collisione di braccio e dita contro i corpi
+     da distruggere (TARGETS) → scoppiano (SpaceShatter).
+     ========================================================= */
+  const _pD = new T.Vector3(), _pH = new T.Vector3(), _pV = new T.Vector3(), _pZ = new T.Vector3();
+  const _sP = new T.Vector3(), _cw = new T.Vector3();
+  const _pose = { q: new T.Quaternion(), e: 0 };
+  const _wQ = new T.Quaternion(), _wE = new T.Euler();
+  const _ID = new T.Quaternion();
+  let armParts = null;                           // sfere di collisione di braccio e dita (05f colliders)
+
+  function armPoseTo(P, out) {
+    const A = vortexArm;
+    const d = _pD.subVectors(P, VX_E);
+    const dist = d.length();
+    d.divideScalar(dist);
+    const h = _pH.subVectors(A.handRest, VX_E), Z = A.axis, hz = h.dot(Z);
+    // allungamento che porta il palmo alla distanza giusta dal portale
+    const e = Math.max(0, Math.min(A.maxExtend, -hz + Math.sqrt(Math.max(0, hz * hz - h.lengthSq() + dist * dist))));
+    _pV.copy(h).addScaledVector(Z, e).normalize();
+    for (let it = 0; it < 6; it++) {
+      out.q.setFromUnitVectors(_pV, d);
+      const c = _pZ.copy(Z).applyQuaternion(out.q).dot(VX_N);
+      if (c >= SWEEP_CONE) break;
+      d.addScaledVector(VX_N, (SWEEP_CONE - c) * 1.2).normalize();
+    }
+    out.e = e;
+    return out;
+  }
+
+  // il braccio (sfere di collisione, posa del frame) tocca il corpo tg?
+  function armTouches(tg) {
+    for (const part of armParts) {
+      const M = part.obj.matrixWorld, sc = M.getMaxScaleOnAxis();
+      for (const s of part.spheres) {
+        _cw.set(s[0], s[1], s[2]).applyMatrix4(M);
+        const r = s[3] * sc;
+        if (tg.e) {
+          const qx = (_cw.x - tg.c.x) / tg.e.x, qy = (_cw.y - tg.c.y) / tg.e.y, qz = (_cw.z - tg.c.z) / tg.e.z;
+          if (Math.hypot(qx, qy, qz) < 1 + r / tg.e.y) return true;
+        } else if (_cw.distanceToSquared(tg.c) < (tg.r + r) * (tg.r + r)) return true;
+      }
+    }
+    return false;
+  }
+  function sweepContacts() {
+    if (sweep.phase !== "strike" || !armParts) return;
+    for (const part of armParts) part.obj.updateWorldMatrix(true, false);
+    for (const tg of TARGETS) if (!shatter.gone(tg.key) && armTouches(tg)) blastTarget(tg.key);
+  }
+  // un corpo scoppia: rocce e detriti volano via (con la spinta della mano)
+  function blastTarget(key) {
+    if (!shatter.blast(key, sweep.vel, eyePos(_eye))) return;
+    const big = key === "asteroid";
+    if (big) asteroidGone = true;
+    game.shake = Math.max(game.shake, big ? 1.2 : 0.8);
+    AudioFX.playThunder();
+    AudioFX.playSurge();
+    Haptics.pulse(big ? 260 : 140);
+  }
+
+  /* ---------- fine della boss: nel portale celeste si vince, al 5° colpo si perde ---------- */
+  // Il giocatore entra nello specchio del portale celeste (sul suo piano, dentro
   // il cerchio): vittoria vera dello spazio (markLevelCompleted: il livello non
   // riappare nel portale) e ritorno all'hub.
   function checkPortalEntry() {
-    if (boss.state !== "fight") return;
-    if (playerSpot.z < FLY_BOX.z1 - 0.2) return;
+    if (boss.state !== "fight" || !cyanOpen) return;
     eyePos(_eye);
-    if (Math.hypot(_eye.x - PORTAL_C.x, _eye.y - PORTAL_C.y) > PORTAL_R - 0.6) return;
+    if (_eye.z > CYAN_C.z + 0.6) return;
+    if (Math.hypot(_eye.x - CYAN_C.x, _eye.y - CYAN_C.y) > CYAN_R - 0.8) return;
     boss.state = "won";
     swarm.active = false;
     markLevelCompleted("space");
@@ -57087,193 +57658,28 @@ const spaceLevel = (function () {
     runTransition(() => switchLevel(mod), "");
   }
 
-  /* =========================================================
-     IL BRACCIO A FRUSTATE
-     ---------------------------------------------------------
-     Fasi: rest (respiro in posa) → charge (punta il giocatore, arretra di
-     lato e trema; la mano si chiude) → strike (la frustata: parte piano e
-     accelera, la mano si apre, spazza il punto dov'eri) → back (torna in posa).
-     Ogni frustata è diversa: piano della spazzata a caso attorno alla
-     direzione del giocatore, ampiezze e tempi a caso. Tutto il braccio ruota
-     attorno al centro del portale (vortexArm.swing) e resta davanti al
-     portale (il piano di taglio nasconde ciò che sta dietro).
-     Colpito durante la frustata = rilanciato indietro (JetFly.knock).
-     ========================================================= */
-  const WHIP = {
-    rest: [0.8, 2.2],          // s di respiro fra una frustata e l'altra
-    charge: [1.0, 1.8],        // s di caricamento
-    strike: [0.32, 0.5],       // s della frustata
-    back: [1.2, 1.8],          // s di ritorno alla posa
-    wind: [0.8, 1.35],         // rad: quanto arretra caricando
-    follow: [0.6, 1.1],        // rad: quanto prosegue oltre il giocatore
-    front: 0.3,                // il braccio resta davanti al portale (coseno minimo con la sua normale)
-    reach: 17.5,               // m dal portale fino in fondo alla mano (taglia +30%)
-    thick: 2.4,                // m: mezzo spessore della spazzata (braccio + mano)
-    knock: 11,                 // m/s: rilancio all'indietro (lontano dal portale)
-    side: 4,                   // m/s: spinta nel verso della frustata
-    stun: 1.1,                 // s di comandi sordi dopo il colpo
-    fist: 0.85                 // quanto si chiude la mano caricando
-  };
-  const whip = { phase: "off", t: 0, dur: 0, a0: 0, a1: 0, ang: 0, hit: false,
-                 D: new T.Vector3(), A: new T.Vector3(), from: new T.Quaternion() };
-  const _wZ0 = new T.Vector3().subVectors(VX_W, VX_E).normalize();   // asse del braccio a riposo
-  const _wP = new T.Vector3(), _wB = new T.Vector3(), _wT = new T.Vector3(), _wV = new T.Vector3();
-  const _wQ = new T.Quaternion(), _wQ2 = new T.Quaternion(), _wE = new T.Euler();
-  const _ID = new T.Quaternion();
-
-  function resetWhip() {
-    whip.phase = "off"; whip.t = 0; whip.hit = false;
-    if (vortexArm) { vortexArm.swing.identity(); vortexArm.fist = 0; }
-  }
-  function startWhipPhase(p) {
-    whip.phase = p; whip.t = 0;
-    whip.dur = rndIn(WHIP[p] || WHIP.rest);
-    if (vortexArm) whip.from.copy(vortexArm.swing);
-  }
-
-  // direzione dal portale al giocatore, tenuta davanti al portale
-  function whipAim(out) {
-    out.subVectors(eyePos(_eye), VX_E).normalize();
-    const dn = out.dot(VX_N);
-    if (dn < WHIP.front) out.addScaledVector(VX_N, WHIP.front - dn).normalize();
-    return out;
-  }
-  // rotazione (swing) che porta l'asse a riposo su D ruotato di ang attorno ad A
-  function whipPose(D, A, ang, out) {
-    _wQ2.setFromUnitVectors(_wZ0, D);
-    return out.setFromAxisAngle(A, ang).multiply(_wQ2);
-  }
-  // fin dove si può ruotare D attorno ad A (verso sgn) restando davanti al portale
-  function whipRoom(D, A, sgn) {
-    let a = 0;
-    while (a < 1.6) {
-      const n = a + 0.05;
-      if (_wV.copy(D).applyAxisAngle(A, sgn * n).dot(VX_N) < WHIP.front) break;
-      a = n;
+  // i portali rossi si aprono uno dopo l'altro appena si comincia a volare
+  function updateReds(dt, t) {
+    if (boss.state === "fight") {
+      redT += dt;
+      reds.forEach((r, i) => {
+        const k = Math.max(0, Math.min(1, (redT - i * RED_GAP) / RED_OPEN));
+        if (k <= 0 || r.k >= 1) return;
+        if (!r.snd) { r.snd = true; AudioFX.playBlackHoleOpen(); }
+        r.k = k;
+        const e = k * k * (3 - 2 * k);
+        r.p.setReveal(e, e);
+      });
     }
-    return a;
-  }
-  // una frustata nuova: piano della spazzata a caso attorno alla direzione del giocatore
-  function pickSweep() {
-    const D = whipAim(whip.D), A = whip.A;
-    for (let k = 0; k < 12; k++) {
-      A.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5);
-      A.addScaledVector(D, -A.dot(D));
-      if (A.lengthSq() < 1e-4) continue;
-      A.normalize();
-      const neg = whipRoom(D, A, -1), pos = whipRoom(D, A, 1);
-      if (neg < 0.55 || pos < 0.35) continue;
-      whip.a0 = Math.min(rndIn(WHIP.wind), neg);
-      whip.a1 = Math.min(rndIn(WHIP.follow), pos);
-      return;
-    }
-    // ripiego: spazzata orizzontale, corta
-    A.crossVectors(VX_N, D);
-    if (A.lengthSq() < 1e-4) A.set(0, 1, 0);
-    A.normalize();
-    whip.a0 = 0.5; whip.a1 = 0.35;
-  }
-
-  // il giocatore (P = occhi − portale) sta nella fetta spazzata fra gli angoli a e b?
-  function sweptPlayer(a, b) {
-    const D = whip.D, A = whip.A;
-    const P = _wP.subVectors(eyePos(_eye), VX_E);
-    const pa = P.dot(A);
-    if (Math.abs(pa) > WHIP.thick + PLAYER_HIT_R) return false;
-    P.addScaledVector(A, -pa);
-    const r = P.length();
-    if (r < 1 || r > WHIP.reach) return false;
-    _wB.crossVectors(A, D);                       // verso della spazzata, partendo da D
-    const ph = Math.atan2(P.dot(_wB), P.dot(D));
-    return ph >= Math.min(a, b) - 0.04 && ph <= Math.max(a, b) + 0.04;
-  }
-
-  // colpito: rilanciato indietro (lontano dal portale) e un po' nel verso della frustata
-  function whipHitPlayer() {
-    if (whip.hit || boss.state !== "fight") return;
-    whip.hit = true;
-    _wP.subVectors(eyePos(_eye), VX_E);
-    _wT.crossVectors(whip.A, _wP).normalize();    // tangente della spazzata nel punto del giocatore
-    _wV.copy(VX_N).multiplyScalar(WHIP.knock).addScaledVector(_wT, WHIP.side);
-    _wV.y += 1.0;
-    JetFly.knock(_wV, WHIP.stun);
-    game.shake = Math.max(game.shake, 1.0);
-    AudioFX.playSplat();
-    AudioFX.playBounce(1);
-    Haptics.pulse(220);
-  }
-
-  function updateWhip(dt, t) {
-    if (!vortexArm) return;
-    const S = vortexArm.swing;
-    const ss = (x) => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); };
-    if (whip.phase === "off") return;
-    // boss finita (vinta/persa): il braccio torna in posa e si ferma
-    if (boss.state !== "fight" && whip.phase !== "back") startWhipPhase("back");
-    whip.t += dt;
-    const u = Math.min(1, whip.t / whip.dur);
-
-    if (whip.phase === "rest") {
-      vortexArm.fist += (0 - vortexArm.fist) * (1 - Math.exp(-4 * dt));
-      if (u >= 1) { pickSweep(); startWhipPhase("charge"); }
-      return;
-    }
-
-    if (whip.phase === "charge") {
-      // segue il giocatore mentre carica (il piano della spazzata gira con lui)
-      const D = whipAim(whip.D), A = whip.A;
-      A.addScaledVector(D, -A.dot(D)).normalize();
-      const k = ss(u);
-      S.slerpQuaternions(whip.from, whipPose(D, A, -whip.a0, _wQ), k);
-      // tremore che cresce: il braccio è teso come una molla
-      const amp = 0.03 * k;
-      _wQ.setFromEuler(_wE.set(Math.sin(t * 23) * amp, Math.sin(t * 29 + 1) * amp, Math.sin(t * 19 + 2) * amp));
-      S.premultiply(_wQ);
-      vortexArm.fist = WHIP.fist * k;
-      if (k > 0.3) game.shake = Math.max(game.shake, 0.12 * k);
-      if (u >= 1) {
-        startWhipPhase("strike");
-        whip.ang = -whip.a0;
-        whip.hit = false;
-        AudioFX.playSwish();
-      }
-      return;
-    }
-
-    if (whip.phase === "strike") {
-      // parte piano e accelera fino in fondo (frustata), la mano si apre
-      const prev = whip.ang;
-      whip.ang = -whip.a0 + (whip.a0 + whip.a1) * u * u;
-      whipPose(whip.D, whip.A, whip.ang, S);
-      vortexArm.fist = WHIP.fist * (1 - ss(u * 2.5));
-      if (boss.state === "fight" && !whip.hit && sweptPlayer(prev, whip.ang)) whipHitPlayer();
-      if (u >= 1) { game.shake = Math.max(game.shake, 0.35); startWhipPhase("back"); }
-      return;
-    }
-
-    if (whip.phase === "back") {
-      S.slerpQuaternions(whip.from, _ID, ss(u));
-      vortexArm.fist += (0 - vortexArm.fist) * (1 - Math.exp(-4 * dt));
-      if (u >= 1) {
-        S.identity();
-        if (boss.state === "fight") startWhipPhase("rest");
-        else whip.phase = "off";
-      }
-    }
-  }
-
-  // contatto vero col braccio durante la frustata (corpi fisici, dopo sync): anche
-  // la mano e le dita, che la fetta spazzata di sweptPlayer non copre bene
-  function whipContact() {
-    if (whip.phase !== "strike" || whip.hit || boss.state !== "fight") return;
-    if (physWorld.probe(eyePos(_eye), PLAYER_HIT_R + 0.1, _hit, SpacePhys.BALL) && _hit.body.tag === "arm") whipHitPlayer();
+    for (const r of reds) r.p.update(dt, t);
   }
 
   /* =========================================================
-     ALIENI DELLA BOSS — escono senza fine dal portale e si lanciano sul giocatore
+     ALIENI DELLA BOSS — escono senza fine dai portali rossi e si lanciano sul giocatore
      ---------------------------------------------------------
-     Stati: idle (nel pool, invisibile) → emerge (sbuca dal portale lungo la
-     sua normale, strizzandosi mentre passa il piano di taglio) → fly
+     Stati: idle (nel pool, invisibile) → emerge (sbuca da un portale rosso
+     vicino lungo la sua normale, strizzandosi mentre passa il piano di
+     taglio, che ogni alieno ha suo) → fly
      (picchiata: accelera verso il giocatore sterzando poco, così si può
      schivare; passato il giocatore tira dritto) → leave (lontano, sullo
      sfondo: si rimpicciolisce e sparisce, torna nel pool).
@@ -57285,19 +57691,31 @@ const spaceLevel = (function () {
   const _aM = new T.Matrix4(), _aQ = new T.Quaternion(), _aQ2 = new T.Quaternion(), _aE = new T.Euler();
 
   // un pool fisso: il primo è il modello costruito, gli altri copie leggere
-  // (geometrie e materiali condivisi). Il piano di taglio del portale nasconde
-  // la parte ancora "dentro" mentre escono.
+  // (geometrie condivise). Ognuno ha il SUO piano di taglio (materiali propri,
+  // bava compresa): mentre esce, il piano è quello del suo portale rosso e
+  // nasconde la parte ancora "dentro"; fuori, il piano si spegne (NO_CLIP).
   function buildAliens(parent) {
-    const plane = new T.Plane(VX_N.clone(), -VX_N.dot(VX_E));
-    alienTpl = AlienModel.build(ALIEN_R, { clip: plane });
+    const clip0 = new T.Plane(new T.Vector3(0, 0, 1), NO_CLIP);
+    alienTpl = AlienModel.build(ALIEN_R, { clip: clip0 });
     alienTpl.traverse((n) => { n.castShadow = false; });   // tanti alieni: niente passata d'ombra
     for (let i = 0; i < ALIEN_POOL; i++) {
-      const g = i === 0 ? alienTpl : AlienModel.clone(alienTpl);
+      let g = alienTpl, clip = clip0;
+      if (i > 0) {
+        g = AlienModel.clone(alienTpl, true);
+        clip = new T.Plane(new T.Vector3(0, 0, 1), NO_CLIP);
+        AlienSlime.detach(g);
+        g.traverse((n) => {
+          if (!n.material) return;
+          for (const m of Array.isArray(n.material) ? n.material : [n.material]) m.clippingPlanes = [clip];
+        });
+        AlienSlime.attach(g, g.userData.R, g.userData.slimeSpec, clip);
+        g.userData.clip = clip;
+      }
       g.visible = false;
       parent.add(g);
       aliens.push({
-        g, state: "idle", t: 0, dur: 0, size: 1, speed: 0, homing: true, struck: false,
-        start: new T.Vector3(), pos: new T.Vector3(), vel: new T.Vector3(),
+        g, clip, state: "idle", t: 0, dur: 0, size: 1, speed: 0, homing: true, struck: false,
+        start: new T.Vector3(), pos: new T.Vector3(), vel: new T.Vector3(), n: new T.Vector3(0, 0, 1),
         seed: [0, 0, 0, 0], roll: 0, mo: 0, mg: 0, sq: 0
       });
     }
@@ -57307,27 +57725,18 @@ const spaceLevel = (function () {
     swarm.active = false; swarm.timer = 0;
     for (const a of aliens) {
       a.state = "idle"; a.g.visible = false;
+      a.clip.constant = NO_CLIP;
       a.mo = a.mg = a.sq = 0;
       AlienModel.setMouth(a.g, 0, 0);
       AlienModel.setSquint(a.g, 0);
     }
   }
 
-  // distanza (con segno) di p dal piano del portale: dietro (< 0) c'è il taglio
-  // del clip, quindi per gli alieni è un muro infinito
-  function vortexSide(p) { return _aAB.subVectors(p, VX_E).dot(VX_N); }
-
   // corpo dell'alieno contro il mondo (giocatore compreso: lo urta e rimbalza
   // via). Carne molle: rimbalzo smorzato e attrito radente sul contatto.
   function collideAlienWorld(a) {
     const r = alienR(a);
     physWorld.resolve(a.pos, a.vel, r, SpacePhys.ACTORS, 0.3, 0.4);
-    const pd = vortexSide(a.pos) - r;
-    if (pd < 0) {
-      a.pos.addScaledVector(VX_N, -pd);
-      const vn = a.vel.dot(VX_N);
-      if (vn < 0) a.vel.addScaledVector(VX_N, -1.3 * vn);
-    }
   }
 
   // alieno contro alieno: corpi pieni che si urtano. Massa ∝ volume; chi sta
@@ -57359,13 +57768,29 @@ const spaceLevel = (function () {
     }
   }
 
-  // un alieno libero del pool sbuca da un punto a caso dello specchio del portale
+  // un portale rosso aperto, abbastanza vicino e non ormai alle spalle (a caso fra questi)
+  function pickRed() {
+    eyePos(_eye);
+    let pick = null, n = 0;
+    for (const r of reds) {
+      if (r.k < 1 || r.c.distanceTo(_eye) > SPAWN_DIST) continue;
+      if (r.c.z > _eye.z + 10) continue;          // scena: z più grande = dietro al giocatore
+      n++;
+      if (Math.random() * n < 1) pick = r;
+    }
+    return pick;
+  }
+
+  // un alieno libero del pool sbuca da un punto a caso dello specchio di un portale rosso
   function spawnAlien() {
     const a = aliens.find((q) => q.state === "idle");
-    if (!a) return;
+    const r = a && pickRed();
+    if (!r) return;
     a.size = 0.85 + Math.random() * 0.3;
     const ang = Math.random() * Math.PI * 2, rr = rndIn(EMERGE_R);
-    a.start.copy(VX_E).addScaledVector(VX_U, Math.cos(ang) * rr).addScaledVector(VX_V, Math.sin(ang) * rr);
+    a.start.copy(r.c).addScaledVector(r.u, Math.cos(ang) * rr).addScaledVector(r.v, Math.sin(ang) * rr);
+    a.n.copy(r.n);
+    a.clip.setFromNormalAndCoplanarPoint(r.n, r.c);   // la parte ancora "dentro" non si vede
     a.state = "emerge"; a.t = 0; a.dur = rndIn(ALIEN_EMERGE);
     for (let k = 0; k < 4; k++) a.seed[k] = Math.random() * 100;
     a.vel.set(0, 0, 0); a.roll = 0;
@@ -57414,7 +57839,7 @@ const spaceLevel = (function () {
         // sbuca lungo la normale del portale: parte tutto dietro al piano (tagliato)
         // e scivola fuori; mentre attraversa lo specchio si strizza e si allunga
         const k = Math.min(1, a.t / a.dur), e = ss(k), D = ALIEN_R * a.size * 1.25;
-        a.pos.copy(a.start).addScaledVector(VX_N, -D + D * 2.2 * e);
+        a.pos.copy(a.start).addScaledVector(a.n, -D + D * 2.2 * e);
         const sq = Math.sin(Math.PI * k);
         g.visible = true;
         g.position.copy(a.pos);
@@ -57425,7 +57850,8 @@ const spaceLevel = (function () {
         easeFace(a, dt, 0.6 * e, 0.4 * e, 0.6 * e, 8);
         if (k >= 1) {
           a.state = "fly"; a.t = 0;
-          a.vel.copy(VX_N).multiplyScalar(2.0);
+          a.vel.copy(a.n).multiplyScalar(2.0);
+          a.clip.constant = NO_CLIP;                 // tutto fuori: niente più taglio
         }
         AlienModel.update(g, dt, t, { keepScale: true, zeroG: true, vel: a.vel });
         continue;
@@ -57507,10 +57933,11 @@ const spaceLevel = (function () {
     AlienModel.setSquint(a.g, a.sq);
   }
 
-  /* ---------- veduta nello specchio del portale: SOLO NERO E ROSSO ----------
+  /* ---------- veduta nello specchio dei portali: SOLO NERO E ROSSO ----------
      Cotta una volta sulla GPU (GpuBake, ridisegnata da GpuLife se serve):
      volute di nubi rosso cupo su nero, che si avvitano verso il centro buio
-     (sprofonda), con filamenti rosso acceso. Nessun altro colore. */
+     (sprofonda), con filamenti rosso acceso. Nessun altro colore. Il portale
+     celeste usa la stessa veduta nei suoi colori (azzurro su blu notte). */
   const FRAG_PORTAL_VIEW = `
     uniform vec3 cRed, cDeep;
     void main() {
@@ -57530,12 +57957,15 @@ const spaceLevel = (function () {
       gl_FragColor = vec4(col, 1.0);
     }
   `;
-  function bakePortalView() {
+  function bakePortalView(bright, deep) {
     const S = LOW ? 512 : 1024;
     return GpuBake.bake(FRAG_PORTAL_VIEW, {
-      cRed: { value: GpuBake.lin("#ff1e0a") }, cDeep: { value: GpuBake.lin("#5c0703") }
+      cRed: { value: GpuBake.lin(bright || "#ff1e0a") }, cDeep: { value: GpuBake.lin(deep || "#5c0703") }
     }, S, S, true, 0);
   }
+  // una sola veduta rossa per il portale del braccio e tutti i portali rossi
+  let redView = null;
+  const redViewTex = () => redView || (redView = bakePortalView());
 
   // palla contro i corpi del mondo fisico (chiamata a ogni substep da
   // stepPhysics, anche a tiro chiuso "done": i rimbalzi residui non
@@ -57628,36 +58058,45 @@ const spaceLevel = (function () {
       { c: [PORTAL_C.x, PORTAL_C.y, PORTAL_C.z], r: PORTAL_R + 1.0 }
     ], new T.Vector3(0, 1.7, 0), STAR_R);
     world.add(starsStatic);
+    // le stesse stelle ma senza i buchi dei pianeti: dopo la spazzata i pianeti non ci sono più
+    starsFree = SpaceGfx.buildStars(170, [
+      { c: [-9.5, 19, -22.6], r: 3.6 }, { c: [CYAN_C.x, CYAN_C.y, CYAN_C.z], r: CYAN_R * 2.5 }
+    ], new T.Vector3(0, 1.7, 0), STAR_R);
+    starsFree.visible = false;
+    world.add(starsFree);
     movers = buildMovers();                    // le sole due stelle che si muovono
     world.add(movers);
 
     // --- pianeti gassosi con anelli (in lontananza) ---
     // grande, ambrato tipo Giove, in alto a sinistra
-    buildPlanet(world, {
-      r: 6.0, pos: [-18, 11, -20], spin: 0.02,
+    const amberG = buildPlanet(world, {
+      r: 6.0, pos: PL_AMBER, spin: 0.02,
       bands: ["#c9a26a", "#e6cfa0", "#a87c4a", "#d9bf8e", "#8f6338", "#efe0c2"],
       spot: "#c34a33", ring: true, ringTint: [225, 205, 165], ringTilt: 0.5, ringYaw: 0.3,
       emissive: 0x140d04, roll: 0.15,
       texSize: LOW ? 1024 : 2048, seed: [0.31, 1.7, 2.9], freq: 11, turb: 1.0, ovals: 4,
       atmo: 0xffcf96, atmoK: 0.9
     });
+    const amberP = planets[planets.length - 1];
     // medio, bluastro/ghiaccio, a destra
-    buildPlanet(world, {
-      r: 4.0, pos: [21, 9, -16], spin: -0.03,
+    const iceG = buildPlanet(world, {
+      r: 4.0, pos: PL_ICE, spin: -0.03,
       bands: ["#8fb6d6", "#c4dcec", "#6f96b8", "#a9cbe0", "#5a7ea0"],
       spot: null, ring: true, ringTint: [190, 215, 235], ringTilt: 0.35, ringYaw: -0.4,
       emissive: 0x08131c, roll: -0.1,
       texSize: 1024, seed: [2.4, 0.6, 1.1], freq: 8, turb: 0.55, ovals: 0,
       atmo: 0x9fd4ff, atmoK: 1.1
     });
+    const iceP = planets[planets.length - 1];
     // piccolo lontano, rossastro
-    buildPlanet(world, {
-      r: 1.8, pos: [9, 17, -25], spin: 0.05,
+    const redG = buildPlanet(world, {
+      r: 1.8, pos: PL_RED, spin: 0.05,
       bands: ["#b05a3a", "#d68a5e", "#8f4028", "#c47048"],
       spot: null, ring: false, emissive: 0x160804,
       texSize: 512, seed: [4.2, 3.3, 0.4], freq: 9, turb: 1.2, ovals: 0,
       atmo: 0xff9a70, atmoK: 0.8
     });
+    const redP = planets[planets.length - 1];
 
     // --- pianeta-CANESTRO: sotto/dietro il ferro, così il canestro sembra
     //     piantato su un mondo in lontananza.
@@ -57679,6 +58118,7 @@ const spaceLevel = (function () {
       atmo: 0xa996ff, atmoK: 0.45
     });
     hoopPlanet.rotation.z = 0.2;
+    const hoopP = planets[planets.length - 1];
 
     // crepe attorno al punto in cui il palo entra nella crosta: decal orizzontale
     // sulla cima del pianeta, appena sopra la superficie (no z-fighting), leggermente
@@ -57723,7 +58163,7 @@ const spaceLevel = (function () {
     }));
     // schiacciato (piatto in cima) e abbassato: la sommità affiora a ~y=0
     rock.scale.set(1.25, 0.6, 1.25);
-    rock.position.set(0, -3.15, -1.4);   // three z ≈ sotto/appena avanti al giocatore
+    rock.position.copy(ROCK_C);          // three z ≈ sotto/appena avanti al giocatore
     rock.receiveShadow = true;
     rock.castShadow = true;
     world.add(rock);
@@ -57731,7 +58171,8 @@ const spaceLevel = (function () {
     // direzione = rilievo qui sopra), con la scala schiacciata e la posizione del mesh
     {
       const P = rock.position, S = rock.scale;
-      physWorld.addBody({ tag: "asteroid", rest: 0.5, mu: 0.6, shapes: [SpacePhys.sdf((x, y, z) => {
+      // (senza oggetto: lo spegne la spazzata, quando l'asteroide va in frantumi)
+      physWorld.addBody({ tag: "asteroid", rest: 0.5, mu: 0.6, on: () => !asteroidGone, shapes: [SpacePhys.sdf((x, y, z) => {
         const qx = (x - P.x) / S.x, qy = (y - P.y) / S.y, qz = (z - P.z) / S.z;
         const L = Math.hypot(qx, qy, qz) || 1e-6, dx = qx / L, dy = qy / L, dz = qz / L;
         const bump = 0.30 * (1 - Math.max(0, dy)) * Math.sin(5.4 * dx * 1.2) * Math.cos(5.4 * dz * 1.05 + 5.4 * dy);
@@ -57740,6 +58181,7 @@ const spaceLevel = (function () {
     }
     // qualche masso satellite che fluttua ai lati/sotto (statico, decorativo:
     // non davanti, per non intralciare la traiettoria verso il canestro)
+    const boulders = [];
     for (let i = 0; i < 5; i++) {
       const rr = 0.3 + Math.random() * 0.6;
       // masso bitorzoluto (stessa taglia media): rilievo radiale a bassa frequenza
@@ -57758,12 +58200,35 @@ const spaceLevel = (function () {
       m.position.set(side * (6 + Math.random() * 3), -2 - Math.random() * 3, -1.4 + (Math.random() * 2 - 1) * 3);
       m.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
       world.add(m);
+      boulders.push(m);
       // masso: stessa superficie bitorzoluta della mesh, nel suo frame (ruotato)
       physWorld.addBody({ obj: m, tag: "boulder", rest: 0.5, mu: 0.6, shapes: [SpacePhys.sdf((x, y, z) => {
         const L = Math.hypot(x, y, z) || 1e-6, dx = x / L, dy = y / L, dz = z / L;
         return L - rr * (1 + 0.16 * Math.sin(dx * 2.1 + ph) * Math.cos(dz * 1.7 - ph) + 0.08 * Math.sin(dy * 3.3 + ph * 2.0));
       }, [0, 0, 0], rr * 1.3)] });
     }
+
+    // --- i corpi che la spazzata della boss manda in frantumi: pezzi pronti
+    //     (nascosti) già adesso, a schermo coperto (18-level-space-shatter.js) ---
+    shatter = SpaceShatter.create(world, physWorld);
+    const LQ = LOW ? 0.55 : 1;                     // meno pezzi sui telefoni
+    const cnt = (k) => Math.max(2, Math.round(k * LQ));
+    const ringOf = (p, r, tint) => ({ mesh: p.ring, rIn: r * 1.35, rOut: r * 2.25, tint, n: cnt(150) });
+    shatter.add({ key: "amber", hide: [amberG], c: TARGETS[0].c, e: new T.Vector3(6, 6, 6),
+                  mat: amberP.mesh.material, dust: 0xe0b070, rocks: cnt(10), rockR: [0.7, 1.9],
+                  bits: cnt(120), bitR: [0.08, 0.35], speed: [2.5, 6], ring: ringOf(amberP, 6, 0xe1cda5) });
+    shatter.add({ key: "hoopPlanet", hide: [hoopPlanet, cracks], c: TARGETS[1].c, e: new T.Vector3(5, 5, 5),
+                  mat: hoopP.mesh.material, dust: 0xa996ff, rocks: cnt(9), rockR: [0.55, 1.6],
+                  bits: cnt(110), bitR: [0.07, 0.3], speed: [2, 5] });
+    shatter.add({ key: "asteroid", hide: [rock], c: ROCK_C, e: ROCK_E,
+                  mat: rock.material, dust: 0x9a9080, rocks: cnt(10), rockR: [0.4, 1.3],
+                  bits: cnt(110), bitR: [0.05, 0.25], speed: [1.5, 4], shield: 3.2, drift: boulders });
+    shatter.add({ key: "ice", hide: [iceG], c: TARGETS[3].c, e: new T.Vector3(4, 4, 4),
+                  mat: iceP.mesh.material, dust: 0x9fd4ff, rocks: cnt(8), rockR: [0.5, 1.4],
+                  bits: cnt(100), bitR: [0.06, 0.28], speed: [2, 5], ring: ringOf(iceP, 4, 0xbed7eb) });
+    shatter.add({ key: "red", hide: [redG], c: TARGETS[4].c, e: new T.Vector3(1.8, 1.8, 1.8),
+                  mat: redP.mesh.material, dust: 0xd07050, rocks: cnt(5), rockR: [0.25, 0.7],
+                  bits: cnt(60), bitR: [0.04, 0.16], speed: [1.5, 4] });
 
     // --- titolo d'ingresso: "SPACE" (rosso lacca standard) + sottotitolo dorato ---
     const GOLD = 0xffc63a, GOLD_EM = 0x3a2600;
@@ -57786,7 +58251,7 @@ const spaceLevel = (function () {
     portal = makeRiftPortal({
       dim: { H: 40, HX: 0, HZ: 0, CH: 0, RIFT: { x: 0, z: 0, y: 0, R: PORTAL_R } }, id: "space-arm",
       colors: PORTAL_COLORS,
-      view: () => bakePortalView()
+      view: redViewTex
     });
     portalG = new T.Group();
     portalG.name = "portale-braccio";
@@ -57801,14 +58266,16 @@ const spaceLevel = (function () {
     // centro del portale. clip: nel vuoto non c'è una parete, quindi ciò che sta
     // dietro al piano del portale viene tagliato → il braccio esce davvero dal
     // buco. rift: false → niente squarcio del 05f (c'è il portale), restano le
-    // luci rosse.
+    // luci rosse. extra: avambraccio in più dietro il portale, che si srotola
+    // fuori nella spazzata per arrivare fino ai pianeti.
     vortexArm = VortexArm.build(world, { E: VX_E, W: VX_W, scale: VX_SCALE, clip: true, normal: VX_N,
-                                         forearm: VX_FOREARM, opaque: true, rift: false });
+                                         forearm: VX_FOREARM, opaque: true, rift: false, extra: ARM_EXTRA });
     vortexArm.setOpen(0);
     vortexArm.setEmerge(0);
-    // corpi del braccio (avambraccio+palmo, 5 dita con artigli: seguono frustate,
-    // ondeggio e flessione). Il portale non è un corpo: ci si entra.
-    for (const pt of vortexArm.colliders().parts) {
+    // corpi del braccio (avambraccio+palmo, 5 dita con artigli: seguono spazzata,
+    // ondeggio e flessione); le stesse sfere dicono quali pianeti la mano tocca
+    armParts = vortexArm.colliders().parts;
+    for (const pt of armParts) {
       physWorld.addBody({ obj: pt.obj, tag: "arm", rest: 0.3, mu: 0.5, shapes: [SpacePhys.spheres(pt.spheres)] });
     }
     // il giocatore (solo per gli alieni: la palla parte da lì)
@@ -57823,7 +58290,48 @@ const spaceLevel = (function () {
                           b.br = c.ab.length() / 2 + c.r;
                         } });
 
-    // gli alieni che usciranno dal portale (pool, nascosti fino al finale)
+    // PORTALI ROSSI sparsi lungo la strada verso il portale celeste: guardano la
+    // strada (un po' indietro, verso chi arriva). Una sola veduta per tutti.
+    for (let i = 0; i < RED_N; i++) {
+      const c = new T.Vector3().fromArray(RED_SPOTS[i]);
+      const nrm = new T.Vector3(0, 5, c.z + 22).sub(c).normalize();
+      const p = makeRiftPortal({
+        dim: { H: 40, HX: 0, HZ: 0, CH: 0, RIFT: { x: 0, z: 0, y: 0, R: RED_R } }, id: "space-red-" + i,
+        colors: PORTAL_COLORS, view: redViewTex
+      });
+      const g = new T.Group();
+      g.name = "portale-rosso-" + i;
+      g.position.copy(c);
+      g.quaternion.setFromUnitVectors(VX_N, nrm);
+      world.add(g);
+      p.build(g, () => true);
+      p.enter();
+      p.setTear(0, 0, 0, 0, 0);
+      p.setReveal(0, 0);
+      reds.push({ p, g, c, n: nrm, u: new T.Vector3(1, 0, 0).applyQuaternion(g.quaternion),
+                  v: new T.Vector3(0, 1, 0).applyQuaternion(g.quaternion), k: 0, snd: false });
+    }
+
+    // PORTALE CELESTE, la meta: lontanissimo davanti al giocatore, guarda verso
+    // di lui; un grande alone azzurro lo fa vedere anche da lontano
+    cyan = makeRiftPortal({
+      dim: { H: 40, HX: 0, HZ: 0, CH: 0, RIFT: { x: 0, z: 0, y: 0, R: CYAN_R } }, id: "space-cyan",
+      colors: CYAN_COLORS, view: () => bakePortalView("#8ff4ff", "#0b3f6e")
+    });
+    const cyanG = new T.Group();
+    cyanG.name = "portale-celeste";
+    cyanG.position.copy(CYAN_C);
+    world.add(cyanG);
+    cyan.build(cyanG, () => true);
+    cyan.enter();
+    cyan.setTear(0, 0, 0, 0, 0);
+    cyan.setReveal(0, 0);
+    cyanHalo = SpaceGfx.glowSprite(0x7fe8ff, CYAN_R * 3.4, 0);
+    cyanHalo.position.copy(CYAN_C).add(new T.Vector3(0, 0, -0.5));
+    cyanHalo.visible = false;
+    world.add(cyanHalo);
+
+    // gli alieni che usciranno dai portali rossi (pool, nascosti fino al finale)
     buildAliens(world);
   }
 
@@ -57921,6 +58429,7 @@ const spaceLevel = (function () {
      TERRENO — asteroide sotto il giocatore, vuoto tutt'intorno
      ========================================================= */
   function groundAt(x, z) {
+    if (asteroidGone) return VOID;     // distrutto dalla spazzata della boss
     // l'asteroide sta fermo: centro = partenza di casa (BALL_HOME), non la palla della postazione
     const dx = x - BALL_HOME.x, dz = z - BALL_HOME.z;
     if (dx * dx + dz * dz <= PAD_R * PAD_R) return { y: 0, water: false };
@@ -57962,23 +58471,28 @@ const spaceLevel = (function () {
       if (ufoBeacon) ufoBeacon.material.opacity = 0.2 + 0.8 * Math.pow(0.5 + 0.5 * Math.sin(t * 3.4), 8);
     }
 
-    // cutscene del 5° canestro (canestro che fluttua via + UFO nel portale del braccio)
+    // cutscene del 5° canestro (canestro che fluttua via, UFO nel portale del
+    // braccio, spazzata che distrugge i pianeti, portale celeste)
     updateSpaceFinale(dt, t);
-    // boss: frustate del braccio (ruota tutto attorno al centro del portale)
-    updateWhip(dt, t);
-    // braccio che respira e dita che si flettono; portale che respira
+    // braccio che respira e dita che si flettono; portali che respirano
     if (vortexArm) vortexArm.update(t);
     if (portal) portal.update(dt, t);
-    // mondo fisico: corpi allineati alle animazioni del frame (UFO, braccio, dita)
+    if (cyan) cyan.update(dt, t);
+    updateReds(dt, t);
+    // la mano della spazzata tocca un pianeta → scoppia
+    sweepContacts();
+    // rocce e detriti dei corpi distrutti: volano via, poi fluttuano
+    if (shatter) shatter.update(dt, eyePos(_eye));
+    // mondo fisico: corpi allineati alle animazioni del frame (UFO, braccio, dita, rocce)
     physWorld.sync();
-    whipContact();
-    // alieni: escono senza fine dal portale e si lanciano sul giocatore
+    // alieni: escono senza fine dai portali rossi e si lanciano sul giocatore
     updateAliens(dt, t);
-    // dentro il portale = vittoria
+    // dentro il portale celeste = vittoria
     checkPortalEntry();
     // fondale e stelle fisse seguono il giocatore in volo: restano infinitamente lontani
     if (skyDome) skyDome.position.copy(camera.position);
     if (starsStatic) starsStatic.position.set(camera.position.x, camera.position.y - 1.7, camera.position.z);
+    if (starsFree) starsFree.position.copy(starsStatic.position);
 
     // titolo d'ingresso: pop-in, hold, sfumata (come "SEA" nel mare)
     // (durante la cutscene finale continua ad animarsi, anche se transitioning è true)
@@ -58125,12 +58639,12 @@ const spaceLevel = (function () {
   }
 
   /* VOLO COI GUANTI A REAZIONE nella boss (09e-jet-fly.js): dalla fine della
-     cutscene del 5° canestro finché non si entra nel portale (o si perde). Il
-     giocatore vola fra l'asteroide e il portale del braccio (flyBox, coordinate
-     della postazione: x, quota sopra l'asteroide, z verso il portale; z1 = un
-     filo prima del piano del portale, dove si entra) e non entra nei corpi
-     solidi del livello (stesso mondo fisico della palla). */
-  const FLY_BOX = { x0: -9, x1: 9, y0: -2.5, y1: 9.0, z0: -2.0, z1: -PORTAL_C.z - 0.3 };
+     cutscene del 5° canestro finché non si entra nel portale celeste (o si
+     perde). Il giocatore vola fra i detriti fino al portale celeste (flyBox,
+     coordinate della postazione: x, quota, z verso il portale; z1 = un filo
+     prima del piano del portale celeste, dove si entra) e non entra nei corpi
+     solidi del livello (stesso mondo fisico della palla: rocce comprese). */
+  const FLY_BOX = { x0: -30, x1: 30, y0: -16, y1: 26, z0: -12, z1: -CYAN_C.z - 0.3 };
   function flying() { return finale.done && boss.state === "fight"; }
   function flyCollide(p, v, r) { physWorld.resolve(p, v, r, SpacePhys.BALL, 0, 0.3); }
   const RAIL = FloorMove.rail(-2.4, 2.4);
@@ -75813,12 +76327,21 @@ const HubIntroTalk = (function () {
        è tornata in mano al giocatore (mai a mezz'aria, 2026-12-02); finite le sezioni il
        tutorial si chiude (icona ed evidenziazione via) e si gioca.
 
+   ORDINE DELLE SEZIONI (2026-12-05): telecamera (sguardo a trascinamento,
+   poi doppio tocco che ricentra) → spostamento sul binario (freccia a terra
+   a sinistra, poi a destra) → tiro → tiro a parabola.
+
    Una sezione = una voce di SECTIONS:
      { id, tips: battute del consiglio (una alla volta, ognuna ≤ 4 s
-       o tocco), spot: evidenzia la palla?,
+       o tocco), spot: evidenzia la palla (true) o la freccia ("arrow")?,
        enter(): prepara la scena (facoltativo),
        allow(p): il tocco in p è l'azione permessa?,
-       done: evento della meccanica vera che la completa }
+       done: evento della meccanica vera che la completa, OPPURE
+       check(): stato che la completa (controllato a ogni frame),
+       noWalk: niente camminata (sezioni della telecamera),
+       walk: -1/+1 = freccia a terra a sinistra/destra e camera girata
+       verso di lei (sezioni dello spostamento) }
+   I tasti dell'HUD restano spenti (tut-lock) in ogni sezione.
 
    API: start(), update(dt) (dall'update dell'hub), allowDown(p) (09-input
    onDown: false = tocco consumato), playerAction() (09-input onDown, prima
@@ -75827,18 +76350,55 @@ const HubIntroTalk = (function () {
    cancel() (uscita dall'hub, anche a metà), active().
    ============================================================ */
 const HubTutorial = (function () {
+  const LOOK_MIN = 0.35;      // rad (~20°): di quanto va girata la visuale per chiudere la sezione dello sguardo
+  const WALK_X = 2.5;         // m: punti del binario a sinistra / a destra delle sezioni dello spostamento
+  const ARROW_AHEAD = 4;      // m: la freccia sta sul parquet davanti al binario, dove la camera la inquadra
+  const ARROW_TAP_PX = 80;    // raggio minimo (px) attorno alla freccia in cui il tocco vale...
+  const ARROW_TAP_K = 0.13;   // ...o questa frazione dell'altezza dello schermo, se più grande
+  let looked = false;         // sezione dello sguardo: il giocatore ha trascinato la visuale
+
   const SECTIONS = [
-    // 1. IL TIRO: palla evidenziata, si può solo afferrarla e tirare.
+    // 1. LA TELECAMERA (2026-12-05): trascinando fuori dalla palla si gira la
+    //    visuale (09b). Passa solo il tocco lontano dalla palla (zona 2), niente
+    //    camminata. Completata quando, a dito alzato, la visuale è girata di almeno
+    //    LOOK_MIN.
+    { id: "look", noWalk: true,
+      tips: ["First, the camera: drag your finger anywhere away from me to look around."],
+      enter() { looked = false; },
+      allow: (p) => ball.state !== "ready" || ballZone(p) === 2,
+      check: () => {
+        if (game.camMove) looked = true;               // conta solo uno sguardo vero del giocatore
+        return looked && !game.camMove &&
+          Math.abs(wrapAng(game.viewYaw || 0)) + Math.abs((game.viewPitch || 0) - (game.camHomePitch || 0)) >= LOOK_MIN;
+      } },
+    //    ...e il doppio tocco che la ricentra (mobileCamRecenter, 09b → notify "recenter").
+    { id: "recenter", noWalk: true,
+      tips: ["Lost your view? Double tap the screen and the camera snaps back to center."],
+      allow: (p) => ball.state !== "ready" || ballZone(p) === 2,
+      done: "recenter" },
+    // 2. LO SPOSTAMENTO SUL BINARIO (2026-12-05): la camera si gira di poco verso una
+    //    FRECCIA a terra (prima a sinistra, poi a destra); passa solo il doppio tocco
+    //    sulla freccia (09c FloorMove), che porta il giocatore esattamente sul punto
+    //    del binario della freccia (walkTarget). Completata ad arrivo avvenuto.
+    { id: "walkLeft", walk: -1, spot: "arrow",
+      tips: ["You can also move sideways: double tap the floor where the arrow is to step left."],
+      allow: (p) => ball.state !== "ready" || nearArrow(p),
+      check: arrived },
+    { id: "walkRight", walk: 1, spot: "arrow",
+      tips: ["Now the same thing on the right!"],
+      allow: (p) => ball.state !== "ready" || nearArrow(p),
+      check: arrived },
+    // 3. IL TIRO: palla evidenziata, si può solo afferrarla e tirare.
     //    Completata SOLO dal canestro (2026-12-02): un tiro sbagliato non chiude
     //    la sezione, si riprova finché la palla non entra. Palla non in mano
     //    (tiro sbagliato) → il tocco passa e la riporta in mano come sempre;
     //    in mano → solo la presa.
     { id: "shoot", spot: true,
-      tips: ["First things first: show me your shot! Grab me, pull back and let go."],
+      tips: ["Now show me your shot! Grab me, pull back and let go."],
       enter() { if (ball.state !== "ready") resetBall(); },     // la palla in mano, pronta
       allow: (p) => ball.state !== "ready" || ballZone(p) === 0,
       done: "basket" },
-    // 2. IL TIRO A PARABOLA (frustata, 09-input): parte dopo il primo canestro, solo
+    // 4. IL TIRO A PARABOLA (frustata, 09-input): parte dopo il primo canestro, solo
     //    quando la palla è tornata in mano (waitBall). Se torna in volo, il tocco
     //    passa e la riporta in mano come sempre (regola dell'1,5 s); in mano →
     //    solo la presa. Completata SOLO da un canestro fatto con un tiro a
@@ -75906,6 +76466,91 @@ const HubTutorial = (function () {
     dnEl.style.opacity = (t >= p2 && t < p4) ? 1 : 0;
   }
 
+  // angolo riportato entro mezzo giro
+  function wrapAng(a) { return Math.atan2(Math.sin(a), Math.cos(a)); }
+
+  /* FRECCIA A TERRA (sezioni dello spostamento, 2026-12-05): freccia gialla piatta
+     sul parquet con un anello che pulsa, girata verso il lato in cui si va, nel
+     punto da toccare. Sta ARROW_AHEAD m davanti al binario alla x del punto di
+     arrivo (il doppio tocco porta al punto del binario più vicino: stessa x).
+     Costruita una volta all'avvio del tutorial (niente compilazioni a metà). */
+  let arrow = null, arrowMat = null, ringMat = null, arrowT = 0;
+  let arrowAt = null;                  // { x, y, z } fisico del punto della freccia
+  let walkTo = null;                   // { x, z } fisico del punto d'arrivo sul binario
+  const _av = new T.Vector3();
+
+  function buildArrow() {
+    if (arrow) return;
+    const s = new T.Shape();           // punta verso +x (destra), 1,1 m
+    s.moveTo(-0.55, -0.15); s.lineTo(0.08, -0.15); s.lineTo(0.08, -0.36); s.lineTo(0.58, 0);
+    s.lineTo(0.08, 0.36); s.lineTo(0.08, 0.15); s.lineTo(-0.55, 0.15); s.closePath();
+    const geo = new T.ShapeGeometry(s);
+    arrowMat = new T.MeshBasicMaterial({ color: 0xffd23a, transparent: true, depthWrite: false, toneMapped: false });
+    ringMat = new T.MeshBasicMaterial({ color: 0xffd23a, transparent: true, depthWrite: false, toneMapped: false });
+    const edgeMat = new T.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.45, depthWrite: false });
+    const flat = (m, y, order) => { m.rotation.x = -Math.PI / 2; m.position.y = y; m.renderOrder = order; return m; };
+    arrow = new T.Group();
+    const edge = flat(new T.Mesh(geo, edgeMat), 0.02, 10);         // bordo scuro: si legge sul parquet chiaro
+    edge.scale.set(1.14, 1.3, 1);
+    const head = flat(new T.Mesh(geo, arrowMat), 0.025, 11);
+    head.name = "head";
+    const ring = flat(new T.Mesh(new T.RingGeometry(0.72, 0.84, 48), ringMat), 0.02, 11);
+    ring.name = "ring";
+    arrow.add(edge, head, ring);
+    arrow.visible = false;
+    scene.add(arrow);
+  }
+
+  // freccia sul lato side (-1 sinistra, +1 destra) + la camera si gira di poco a guardarla
+  function showArrow(side) {
+    buildArrow();
+    const tx = side * WALK_X, tz = playerSpot.z;
+    walkTo = { x: tx, z: tz };
+    const az = tz + ARROW_AHEAD;
+    const g = groundInfo(tx, az);
+    arrowAt = { x: tx, y: g && !g.water ? g.y : playerSpot.y, z: az };
+    arrow.position.set(tx, arrowAt.y, -az);          // fisica → render
+    arrow.rotation.y = side < 0 ? Math.PI : 0;
+    arrow.visible = true;
+    arrowT = 0;
+    const yawTo = Math.atan2(-(tx - playerSpot.x), az - playerSpot.z);
+    game.camBaseYaw = (game.viewYaw || 0) + wrapAng(yawTo - playerSpot.yaw - (game.viewYaw || 0));
+    game.camBasePitch = game.camHomePitch || 0;
+  }
+  function hideArrow() {
+    if (arrow) arrow.visible = false;
+    arrowAt = null; walkTo = null;
+  }
+  // la freccia scivola avanti verso il lato e l'anello pulsa
+  function arrowFrame(dt) {
+    if (!arrow || !arrow.visible) return;
+    arrowT += dt;
+    const k = 0.5 + 0.5 * Math.sin(arrowT * 5);
+    const head = arrow.getObjectByName("head"), ring = arrow.getObjectByName("ring");
+    head.position.x = 0.12 * k;
+    ring.scale.setScalar(1 + 0.12 * k);
+    ringMat.opacity = 0.9 - 0.5 * k;
+    arrowMat.opacity = 0.85 + 0.15 * k;
+  }
+  // punto della freccia sullo schermo (null = fuori quadro, dietro la camera)
+  function arrowScreen() {
+    if (!arrowAt) return null;
+    camera.updateMatrixWorld();
+    _av.set(arrowAt.x, arrowAt.y, -arrowAt.z).project(camera);
+    if (_av.z > 1) return null;
+    return { x: (_av.x * 0.5 + 0.5) * window.innerWidth, y: (-_av.y * 0.5 + 0.5) * window.innerHeight };
+  }
+  const arrowTapR = () => Math.max(ARROW_TAP_PX, window.innerHeight * ARROW_TAP_K);
+  // il tocco cade sulla freccia?
+  function nearArrow(p) {
+    const a = arrowScreen();
+    return !!a && Math.hypot(p.x - a.x, p.y - a.y) <= arrowTapR();
+  }
+  // arrivato sul punto della freccia, a camminata finita
+  function arrived() {
+    return !!walkTo && !FloorMove.walking() && Math.abs(playerSpot.x - walkTo.x) < 0.3;
+  }
+
   const TIP_MAX = 4;                   // s: il consiglio non resta mai più di 4 s (2026-12-02)
   let on = false, cur = -1, tipT = -1; // tipT < 0 = consiglio già tolto
   let tipI = 0;                        // battuta in corso dei tips della sezione
@@ -75940,8 +76585,10 @@ const HubTutorial = (function () {
   function enterSection(i) {
     cur = i;
     const s = SECTIONS[i];
+    hideArrow();
+    if (s.walk) showArrow(s.walk);                   // spostamento: freccia a terra + camera girata
     if (s.enter) s.enter();
-    lockHud(!!s.spot);
+    lockHud(true);                                   // tasti dell'HUD spenti in ogni sezione
     sayTip(0);
   }
 
@@ -75982,6 +76629,7 @@ const HubTutorial = (function () {
   // (regola dell'1,5 s, 09-input) e update() apre la sezione appena è in mano.
   let waitBall = false;
   function complete() {
+    hideArrow();
     if (cur + 1 >= SECTIONS.length) { cancel(); return; }
     if (ball.state === "ready") { enterSection(cur + 1); return; }
     dropTip();
@@ -76005,7 +76653,7 @@ const HubTutorial = (function () {
     notify("basket");
   }
 
-  function start() { cancel(); on = true; enterSection(0); }
+  function start() { cancel(); buildArrow(); on = true; enterSection(0); }
 
   function cancel() {
     if (on) Subtitles.clear("hubTutorial");
@@ -76013,6 +76661,7 @@ const HubTutorial = (function () {
     showSpot(false);
     lockHud(false);
     if (gestEl) gestEl.classList.remove("on");     // via il dito disegnato
+    hideArrow();                                   // via la freccia a terra
     on = false; cur = -1; tipT = -1; pending = false; waitBall = false; lastLob = false;
   }
 
@@ -76020,11 +76669,19 @@ const HubTutorial = (function () {
   let pending = false;
   function devStart() { cancel(); pending = true; }
 
-  // anello attorno alla palla in mano + buco nello scuro, seguono la palla
+  // anello + buco nello scuro: seguono la palla in mano, o la freccia a terra
+  // nelle sezioni dello spostamento (spot "arrow")
   function placeSpot() {
     if (!ringEl) return;
-    const bp = ballScreenPos();
-    const r = Math.max(46, ballScreenRadius(bp) * 2.2);
+    let bp, r;
+    if (SECTIONS[cur].spot === "arrow") {
+      bp = arrowScreen();
+      if (!bp) return;
+      r = arrowTapR();
+    } else {
+      bp = ballScreenPos();
+      r = Math.max(46, ballScreenRadius(bp) * 2.2);
+    }
     spotEl.style.setProperty("--x", bp.x + "px");
     spotEl.style.setProperty("--y", bp.y + "px");
     spotEl.style.setProperty("--r", r + "px");
@@ -76037,6 +76694,9 @@ const HubTutorial = (function () {
       return;
     }
     if (on && waitBall && ball.state === "ready") { waitBall = false; enterSection(cur + 1); }
+    // sezioni completate da uno stato (visuale girata, arrivo sulla freccia)
+    if (on && !waitBall && SECTIONS[cur].check && SECTIONS[cur].check()) complete();
+    arrowFrame(dt);
     if (on && tipT >= 0 && (tipT += dt) >= TIP_MAX) hideTip();
     if (on && tipT >= 0 && SECTIONS[cur].spot) placeSpot();
     gestureFrame();
@@ -76055,7 +76715,19 @@ const HubTutorial = (function () {
      socchiusi né attivazione), potenziamenti volanti (10b), portale $ (13-portal). */
   const quiet = () => on || pending || HubIntroTalk.active();
 
-  return { start, cancel, devStart, update, allowDown, playerAction, notify, shot, basket, active: () => on, quiet };
+  /* Agganci per camera e camminata (2026-12-05):
+     noWalk()     → sezioni della telecamera: niente camminata col doppio tocco (09c),
+                    così il doppio tocco ricentra soltanto;
+     holdCam()    → sezioni dello spostamento: il doppio tocco non ricentra (09b), la
+                    camera resta girata verso la freccia;
+     walkTarget() → sezioni dello spostamento: il punto del binario della freccia,
+                    dove la camminata porta il giocatore (09c goTo). */
+  const noWalk = () => on && cur >= 0 && !!SECTIONS[cur].noWalk;
+  const holdCam = () => on && cur >= 0 && !!SECTIONS[cur].walk;
+  const walkTarget = () => (on && !waitBall && cur >= 0 && SECTIONS[cur].walk ? walkTo : null);
+
+  return { start, cancel, devStart, update, allowDown, playerAction, notify, shot, basket, active: () => on, quiet,
+           noWalk, holdCam, walkTarget };
 })();
 /* ============================================================
    HUB DEI PORTALI — il livello centrale del gioco
