@@ -16,7 +16,7 @@ window.__BV_MOBILE_CAM__=matchMedia("(pointer:coarse)").matches;})();</script>
 <link rel="apple-touch-icon" href="icon/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
 <script>
-window.__BV_ASSETS={};window.__BV_ASSETS_READY=Promise.all([["mani_metahuman.glb","models/mani_metahuman.glb?h=a40e5405f2"],["palestra_cotta.glb","models/palestra_cotta.glb?h=69862d9ff5"],["cotta_garage.glb","models/cotta_garage.glb?h=9ae479f422"],["cotta_secret.glb","models/cotta_secret.glb?h=5893e8814d"],["cotta_shop.glb","models/cotta_shop.glb?h=d0837c141d"],["cotta_techno.glb","models/cotta_techno.glb?h=b2d830aa6a"],["alieno_pelle.glb","models/alieno_pelle.glb?h=37ce412953"],["braccio_pelle.glb","models/braccio_pelle.glb?h=db2840eda5"],["dominique_pelle.glb","models/dominique_pelle.glb?h=fa599f4095"],["ivo_pelle.glb","models/ivo_pelle.glb?h=b145ca036e"]].map(function(m){
+window.__BV_ASSETS={};window.__BV_ASSETS_READY=Promise.all([["mani_metahuman.glb","models/mani_metahuman.glb?h=c1b77793f2"],["palestra_cotta.glb","models/palestra_cotta.glb?h=69862d9ff5"],["cotta_garage.glb","models/cotta_garage.glb?h=9ae479f422"],["cotta_secret.glb","models/cotta_secret.glb?h=5893e8814d"],["cotta_shop.glb","models/cotta_shop.glb?h=d0837c141d"],["cotta_techno.glb","models/cotta_techno.glb?h=b2d830aa6a"],["alieno_pelle.glb","models/alieno_pelle.glb?h=37ce412953"],["braccio_pelle.glb","models/braccio_pelle.glb?h=db2840eda5"],["dominique_pelle.glb","models/dominique_pelle.glb?h=fa599f4095"],["ivo_pelle.glb","models/ivo_pelle.glb?h=b145ca036e"]].map(function(m){
 return fetch(m[1]).then(function(r){if(!r.ok)throw new Error(m[0]+" "+r.status);return r.arrayBuffer();})
 .then(function(b){window.__BV_ASSETS[m[0]]=new Uint8Array(b);});}));
 </script>
@@ -21606,6 +21606,12 @@ function updateBallHands() {
   // mira (yaw del gruppo sopra): la mano destra si arma quindi NELLA direzione
   // del tiro senza bisogno di coniugare qui. La mano sinistra resta ferma.
   _haRot(handRPivot, _haRightRx(_ha.phase, _ha.t, _ha.chargePow, cp), 0, 0);
+
+  // VOLO nella boss dello spazio (09e): al decollo pugni in avanti stile Superman
+  // e pallone nascosto. JetFly è const in 09e (dopo di noi): TDZ al primo giro.
+  let jf = null;
+  try { jf = JetFly; } catch (_) {}
+  if (jf) jf.poseHands();
 }
 
 /* Extra rotazione (rad, asse X: + = indietro/carica, − = avanti/snap) della
@@ -25256,8 +25262,9 @@ const BlackBallSplit = (function () {
      e ghiere in alluminio tornito, manicotto in FIBRA DI CARBONIO, fascette,
      barra di 5 LED della spinta sul lato esterno, giunto sferico e UGELLO a
      campana in titanio con i colori da calore che si arroventa. L'ugello è
-     su SNODO: punta sempre verso il basso (un filo contro la direzione del
-     volo), mai verso la mano, qualunque sia la posa del polso.
+     su SNODO: il getto esce DRITTO, esattamente opposto alla direzione del
+     volo (JetFly.heading: la spinta va dove si va) e segue la virata; il
+   giunto lo piega al massimo di ~70° dall'asse (dal 2026-12-06).
 
    FIAMME (per ugello): lenzuolo billboard cilindrico (gira attorno all'asse
    dell'ugello verso la camera) disegnato nel fragment shader: nucleo
@@ -25266,11 +25273,21 @@ const BlackBallSplit = (function () {
    la scala del propulsore). Più SCINTILLE (Points in coordinate mondo) e una
    LUCE arancione tremolante fra i due ugelli (non su LOW).
 
-   SPINTA: solo dal volante a due dita (JetFly.thrust, 09e). FUOCO SOLO IN
+   SPINTA: solo col dito che guida il volo (JetFly.thrust, 09e). FUOCO SOLO IN
    MOVIMENTO: da fermo fiamme, nucleo, luce e scintille spariscono (sfumano in
    ~0,3 s); LED e arroventamento dell'ugello seguono la spinta.
    DANNI (JetFly.damage, colpi degli alieni): il fuoco perde colpi, sempre più
    spesso man mano che i guanti si rovinano, e i LED alti sfarfallano.
+   DETERIORAMENTO A FASI (hit/shatter/repair, dal 2026-12-06), con la stessa
+   logica della barca del mare sotto le frustate del Kraken (15a: versioni
+   cumulative del danno, ogni colpo aggiunge la sua e schizza i suoi pezzi):
+   - ogni colpo: le MANI LAMPEGGIANO DI ROSSO (pelle e guantino), scintille e
+     schegge dai propulsori;
+   - 1° fuliggine (pelle, alluminio e nastro anneriti); 2° propulsori storti
+     e salta la fibbia della mano sinistra; 3° comincia il FUMO grigio dai
+     propulsori; 4° fumo nero e fitto, salta l'altra fibbia, scintille che
+     crepitano; 5° (shatter) i propulsori SALTANO in pezzi in una nuvola nera.
+   - repair: tutto di nuovo intero (ripartenza della boss, ingresso).
 
    AGGANCI: si costruisce nell'enter dello spazio (Jetpack.attach: texture,
    gusci e luce nascono sotto il vortice del teletrasporto; accendere una
@@ -25293,7 +25310,8 @@ const Jetpack = (function () {
   const POD_UP = 0.019;                    // spostamento verso le dita (calotta sul dorso)
   const PIVOT_Y = -0.044;                  // snodo dell'ugello (sotto la ghiera bassa)
   const NOZ_EXIT_Y = -0.1068;              // bocca dell'ugello (frame del propulsore)
-  const MAX_TILT = 0.17;                   // l'ugello resta entro ~80° dall'asse
+  const NOZ_COS = Math.cos(1.22);          // il giunto sferico piega l'ugello al massimo di ~70° dall'asse
+  const NOZ_FOLLOW = 12;                   // 1/s: prontezza con cui l'ugello segue la direzione di volo
   const FIRE_ON = 0.15;                    // spinta oltre la quale il fuoco è pieno
   const TEX = LOW ? 256 : 512;
   const RAD = LOW ? 20 : 40;               // segmenti attorno ai solidi di rotazione
@@ -25307,6 +25325,15 @@ const Jetpack = (function () {
   let leds = [], tiMat = null;
   let light = null, sparks = null;
   const st = { thrust: 0, heat: 0, t: 0, cough: 1, coughT: 0 };
+  /* ---- deterioramento (colpi degli alieni) ---- */
+  const DENT = [0, 0, 0.10, 0.16, 0.24];   // rad: quanto è storto il propulsore, per fase
+  const SOOT = { glove: 0x8a8079, alu: 0x6a6c70, body: 0x1c1d20, strap: 0x6a1414 };   // colori a fuliggine piena (fase 4)
+  const FLASH_T = 0.6, FLASH_BLINK = 0.2;  // s di lampeggio rosso / periodo di un lampo
+  const SMOKE_N = LOW ? 50 : 120;          // sbuffi di fumo al massimo
+  const SHARD_N = LOW ? 24 : 48;           // schegge al massimo
+  const wear = { lv: 0, broken: false, flash: 0, crackT: 0 };
+  let baseCol = null, smoke = null, shards = null;
+  let handBase = null;                     // colori della pelle delle mani (per il lampo rosso)
 
   /* =========================================================
      TEXTURE COTTE (stesso schema del kit 05h2: height/albedo/rough,
@@ -25973,7 +26000,10 @@ const Jetpack = (function () {
       const nz = makePod(right ? 1 : 0);
       group.add(nz.pod);
       sides.push({ right, group, glove, strap, buckle, bracket, nz, host: null, geo: null,
-        podBase: new T.Vector3(), q: new T.Quaternion(), qInit: false, live: false });
+        podBase: new T.Vector3(), q: new T.Quaternion(), qInit: false, live: false,
+        // danni: posa del propulsore senza ammaccatura, ammaccatura (asse fisso per lato), fibbia saltata
+        podQ: new T.Quaternion(), dent: new T.Quaternion(),
+        dentAx: new T.Vector3(right ? 0.8 : -0.7, 0.25, right ? 0.5 : -0.6).normalize(), lostBuckle: false });
     }
     // gusci delle mani a coppa subito (le pose di fionda/minigun quando servono)
     shellsFor(_handGeoR);
@@ -25986,6 +26016,10 @@ const Jetpack = (function () {
     }
     /* ---- SCINTILLE ---- */
     sparks = makeSparks(LOW ? 18 : 48);
+    /* ---- DANNI: colori integri, fumo, schegge ---- */
+    baseCol = { glove: M.glove.color.clone(), alu: M.alu.color.clone(), body: M.body.color.clone(), strap: M.strap.color.clone() };
+    smoke = makeSmoke(SMOKE_N);
+    shards = makeShards(SHARD_N);
   }
 
   /* guanto sulla geometria della mano ospite: gusci, fibbia, staffa, propulsore */
@@ -26013,6 +26047,7 @@ const Jetpack = (function () {
       const p = res.mount.p, n = res.mount.n;
       // propulsore: +Z verso la mano, +Y verso le dita
       s.nz.pod.quaternion.setFromRotationMatrix(basis(n, false));
+      s.podQ.copy(s.nz.pod.quaternion);     // senza ammaccatura (update ci aggiunge s.dent)
       _by.set(0, 1, 0).addScaledVector(n, -n.y).normalize();
       s.podBase.copy(p).addScaledVector(n, D_STRAP + POD_LIFT).addScaledVector(_by, POD_UP);
       s.nz.pod.position.copy(s.podBase);
@@ -26162,6 +26197,157 @@ const Jetpack = (function () {
   }
 
   /* =========================================================
+     FUMO dei guanti rovinati — sbuffi morbidi (Points in coordinate mondo,
+     restano dove nascono: in volo fanno la scia). Grigio dal 3° colpo,
+     nero e fitto dal 4°, nuvola nera quando saltano.
+     ========================================================= */
+  const SMOKE_VERT = /* glsl */`
+    attribute float aLife;     // 1 → 0
+    attribute float aSize;     // m (cresce con l'età, calcolato in JS)
+    attribute float aShade;    // grigio del fumo
+    attribute float aSeed;
+    uniform float uScale;
+    varying float vLife, vShade, vSeed;
+    void main(){
+      vLife = aLife; vShade = aShade; vSeed = aSeed;
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      gl_PointSize = aLife > 0.0 ? max(1.0, uScale * aSize / max(0.05, -mv.z)) : 0.0;
+      gl_Position = projectionMatrix * mv;
+    }
+  `;
+  const SMOKE_FRAG = /* glsl */`
+    varying float vLife, vShade, vSeed;
+    void main(){
+      if (vLife <= 0.0) discard;
+      vec2 p = gl_PointCoord - 0.5;
+      float r = length(p) * 2.0, a = atan(p.y, p.x);
+      // bordo a sbuffi irregolari (diversi per ogni sbuffo)
+      float lump = 0.82 + 0.10 * sin(a * 3.0 + vSeed) + 0.08 * sin(a * 5.0 - vSeed * 1.7);
+      float d = 1.0 - smoothstep(0.25 * lump, lump, r);
+      float al = d * d * smoothstep(0.0, 0.15, 1.0 - vLife) * min(1.0, vLife * 1.6) * 0.62;
+      vec3 col = vec3(vShade) * (0.85 + 0.3 * (0.5 - p.y));   // un filo più chiaro in alto
+      gl_FragColor = vec4(col * al, al);
+    }
+  `;
+  function makeSmoke(n) {
+    const geo = new T.BufferGeometry();
+    const f = (k) => new Float32Array(n * k);
+    const pos = f(3), life = f(1), size = f(1), shade = f(1), seed = f(1);
+    geo.setAttribute("position", new T.BufferAttribute(pos, 3));
+    geo.setAttribute("aLife", new T.BufferAttribute(life, 1));
+    geo.setAttribute("aSize", new T.BufferAttribute(size, 1));
+    geo.setAttribute("aShade", new T.BufferAttribute(shade, 1));
+    geo.setAttribute("aSeed", new T.BufferAttribute(seed, 1));
+    const mat = new T.ShaderMaterial(Object.assign({
+      uniforms: { uScale: { value: 1 } }, vertexShader: SMOKE_VERT, fragmentShader: SMOKE_FRAG
+    }, premult));
+    const pts = new T.Points(geo, mat);
+    pts.frustumCulled = false;
+    pts.visible = false;
+    pts.renderOrder = 4;
+    const P = [];
+    for (let i = 0; i < n; i++) P.push({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, age: 1, max: 1, s0: 0, s1: 0 });
+    return { pts, geo, pos, life, size, shade, seed, P, spawn: 0, acc: [0, 0] };
+  }
+  // uno sbuffo nel punto p (mondo), con la sua spinta, grandezza e grigio
+  function puff(p, vx, vy, vz, s0, s1, shade, max) {
+    const S = smoke, P = S.P, n = P.length;
+    let j = -1;
+    for (let s = 0; s < n; s++) { const c = (S.spawn + s) % n; if (P[c].age >= P[c].max) { j = c; break; } }
+    if (j < 0) j = S.spawn;                 // pieno: si ricicla il più vecchio
+    S.spawn = (j + 1) % n;
+    const q = P[j];
+    q.x = p.x; q.y = p.y; q.z = p.z; q.vx = vx; q.vy = vy; q.vz = vz;
+    q.age = 0; q.max = max; q.s0 = s0; q.s1 = s1;
+    S.shade[j] = shade;
+    S.seed[j] = Math.random() * 6.28;
+  }
+  function updateSmoke(dt) {
+    const S = smoke, P = S.P;
+    for (let i = 0; i < P.length; i++) {
+      const p = P[i];
+      if (p.age >= p.max) { S.life[i] = 0; continue; }
+      p.age += dt;
+      const dmp = Math.exp(-1.6 * dt);
+      p.vx *= dmp; p.vy *= dmp; p.vz *= dmp;
+      p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+      const k = Math.min(1, p.age / p.max);
+      S.pos[i * 3] = p.x; S.pos[i * 3 + 1] = p.y; S.pos[i * 3 + 2] = p.z;
+      S.life[i] = Math.max(0, 1 - k);
+      S.size[i] = p.s0 + (p.s1 - p.s0) * Math.sqrt(k);
+    }
+    for (const a of ["position", "aLife", "aSize", "aShade", "aSeed"]) S.geo.attributes[a].needsUpdate = true;
+  }
+
+  /* =========================================================
+     SCHEGGE — pezzi di metallo, carbonio e nastro che saltano dai guanti
+     (InstancedMesh in coordinate mondo, a gravità zero, ruotano e spariscono)
+     ========================================================= */
+  const SHARD_COL = { alu: new T.Color(0xb8bcc2), dark: new T.Color(0x2c3036), carbon: new T.Color(0x161719), strap: new T.Color(0xb3161b) };
+  function makeShards(n) {
+    const geo = new T.TetrahedronGeometry(1, 0);
+    geo.scale(1, 0.55, 0.8);                 // scaglie schiacciate, non piramidi
+    const mat = new T.MeshStandardMaterial({ color: 0xffffff, metalness: 0.75, roughness: 0.4, envMap: env, envMapIntensity: 1.0 });
+    const mesh = new T.InstancedMesh(geo, mat, n);
+    mesh.frustumCulled = false;
+    mesh.castShadow = false;
+    mesh.visible = false;
+    const zero = new T.Matrix4().makeScale(0, 0, 0);
+    for (let i = 0; i < n; i++) { mesh.setMatrixAt(i, zero); mesh.setColorAt(i, SHARD_COL.dark); }
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.instanceColor.needsUpdate = true;
+    const P = [];
+    for (let i = 0; i < n; i++) P.push({ p: new T.Vector3(), v: new T.Vector3(), ax: new T.Vector3(1, 0, 0), q: new T.Quaternion(), w: 0, size: 0, age: 1, max: 1 });
+    return { mesh, P, spawn: 0, zero };
+  }
+  // n schegge dal punto p (mondo): spinta sp in direzioni a caso + la velocità del volo
+  function shardBurst(p, n, sp, kinds) {
+    const S = shards, P = S.P, vel = JetFly.velocity();
+    for (let k = 0; k < n; k++) {
+      const j = S.spawn; S.spawn = (j + 1) % P.length;
+      const q = P[j];
+      q.p.copy(p);
+      q.v.set(Math.random() - 0.5, Math.random() - 0.3, Math.random() - 0.5).normalize()
+        .multiplyScalar(sp * (0.4 + 0.8 * Math.random())).addScaledVector(vel, 0.6);
+      q.ax.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
+      q.q.setFromAxisAngle(q.ax, Math.random() * 6.28);
+      q.w = 8 + Math.random() * 22;
+      q.size = 0.003 + Math.random() * 0.007;
+      q.age = 0; q.max = 0.9 + Math.random() * 0.9;
+      S.mesh.setColorAt(j, SHARD_COL[kinds[(Math.random() * kinds.length) | 0]]);
+    }
+    S.mesh.instanceColor.needsUpdate = true;
+  }
+  const _shQ = new T.Quaternion(), _shS = new T.Vector3(), _shM = new T.Matrix4();
+  function updateShards(dt) {
+    const S = shards, P = S.P;
+    for (let i = 0; i < P.length; i++) {
+      const q = P[i];
+      if (q.age >= q.max) { if (q.age < 9) { q.age = 9; q.max = 1; S.mesh.setMatrixAt(i, S.zero); } continue; }
+      q.age += dt;
+      q.v.multiplyScalar(Math.exp(-0.6 * dt));
+      q.p.addScaledVector(q.v, dt);
+      q.q.premultiply(_shQ.setFromAxisAngle(q.ax, q.w * dt));
+      const k = q.age / q.max, sc = q.size * (k < 0.75 ? 1 : Math.max(0, 1 - (k - 0.75) / 0.25));
+      S.mesh.setMatrixAt(i, _shM.compose(q.p, q.q, _shS.setScalar(sc)));
+    }
+    S.mesh.instanceMatrix.needsUpdate = true;
+  }
+  // scintille che schizzano tutte insieme (colpo, crepitio, scoppio)
+  function sparkBurst(p, n, sp) {
+    const S = sparks, P = S.P, vel = JetFly.velocity();
+    for (let k = 0; k < n; k++) {
+      const j = S.spawn; S.spawn = (j + 1) % P.length;
+      const q = P[j];
+      _d.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(sp * (0.4 + Math.random()));
+      q.x = p.x; q.y = p.y; q.z = p.z;
+      q.vx = _d.x + vel.x; q.vy = _d.y + vel.y; q.vz = _d.z + vel.z;
+      q.age = 0; q.max = 0.12 + Math.random() * 0.3;
+      S.size[j] = 0.004 + Math.random() * 0.006;
+    }
+  }
+
+  /* =========================================================
      AGGANCIO (enter/exit dello spazio)
      ========================================================= */
   // la mesh della mano davvero in vista per quel lato (a coppa, fionda, minigun)
@@ -26192,6 +26378,8 @@ const Jetpack = (function () {
     }
     if (light) scene.add(light);
     scene.add(sparks.pts);
+    scene.add(smoke.pts);
+    scene.add(shards.mesh);
   }
   function detach() {
     if (!attached) return;
@@ -26204,17 +26392,154 @@ const Jetpack = (function () {
     if (sparks.pts.parent) sparks.pts.parent.remove(sparks.pts);
     for (const p of sparks.P) p.age = p.max;
     sparks.life.fill(0);
+    if (smoke.pts.parent) smoke.pts.parent.remove(smoke.pts);
+    if (shards.mesh.parent) shards.mesh.parent.remove(shards.mesh);
+    repair();                                  // guanti interi e mani del loro colore
+  }
+
+  /* =========================================================
+     DETERIORAMENTO (dal livello: colpi degli alieni)
+     ========================================================= */
+  // fase di danno n (cumulativa, come le versioni della barca): colori a
+  // fuliggine, propulsori storti, fibbie saltate. Il fumo lo decide update.
+  function applyWear(n) {
+    wear.lv = n;
+    if (!built) return;
+    const k = Math.min(1, n / 4);
+    M.glove.color.copy(baseCol.glove).lerp(_col.setHex(SOOT.glove), k);
+    M.alu.color.copy(baseCol.alu).lerp(_col.setHex(SOOT.alu), k);
+    M.body.color.copy(baseCol.body).lerp(_col.setHex(SOOT.body), k);
+    M.strap.color.copy(baseCol.strap).lerp(_col.setHex(SOOT.strap), k);
+    for (const s of sides) {
+      s.dent.setFromAxisAngle(s.dentAx, DENT[Math.min(4, n)]);
+      // la fibbia della sinistra salta al 2°, quella della destra al 4°
+      s.lostBuckle = n >= (s.right ? 4 : 2);
+    }
+  }
+  // un punto del guanto in coordinate mondo: il propulsore, o il polso se è saltato
+  function gloveWorld(s, out) {
+    return (s.nz.pod.visible ? s.nz.pod : s.group).getWorldPosition(out);
+  }
+  // colpo n (1…5): lampo rosso delle mani, scintille e schegge, fase di danno
+  function hit(n) {
+    wear.flash = FLASH_T;
+    if (!built || !attached) { wear.lv = n; return; }
+    const prev = wear.lv;
+    applyWear(Math.min(4, n));
+    for (const s of sides) {
+      if (!s.group.visible) continue;
+      gloveWorld(s, _w);
+      sparkBurst(_w, 10 + n * 4, 1.6 + n * 0.3);
+      shardBurst(_w, 2 + n, 0.9, ["dark", "alu", "carbon"]);
+      // la fibbia che salta adesso vola via
+      if (s.lostBuckle && !(prev >= (s.right ? 4 : 2)) && s.buckle.visible) {
+        s.buckle.getWorldPosition(_v);
+        shardBurst(_v, 4, 1.2, ["alu", "alu", "strap"]);
+      }
+      // al 3° il fumo comincia con uno sbuffo
+      if (n >= 3) for (let k = 0; k < 4; k++) puff(_w, (Math.random() - 0.5) * 0.3, (Math.random() - 0.3) * 0.3, (Math.random() - 0.5) * 0.3, 0.02, 0.10, 0.4, 1.4);
+    }
+  }
+  // 5° colpo: i propulsori saltano in pezzi, nuvola nera; restano i guantini bruciati
+  function shatter() {
+    wear.flash = FLASH_T;
+    wear.broken = true;
+    if (!built || !attached) return;
+    applyWear(4);
+    for (const s of sides) {
+      if (!s.group.visible) continue;
+      gloveWorld(s, _w);
+      sparkBurst(_w, 26, 3.2);
+      shardBurst(_w, 12, 2.2, ["dark", "alu", "carbon", "alu", "strap"]);
+      for (let k = 0; k < 14; k++) {
+        puff(_w, (Math.random() - 0.5) * 1.2, (Math.random() - 0.4) * 1.0, (Math.random() - 0.5) * 1.2,
+             0.04, 0.22 + Math.random() * 0.12, 0.08 + Math.random() * 0.08, 1.6 + Math.random() * 0.8);
+      }
+    }
+  }
+  // tutto di nuovo intero (ingresso nel livello, ripartenza della boss)
+  function repair() {
+    wear.broken = false; wear.flash = 0; wear.crackT = 0;
+    applyWear(0);
+    // fibbie e propulsori di nuovo al loro posto: il prossimo update li rimonta (fit)
+    for (const s of sides) { s.lostBuckle = false; s.geo = null; }
+    setHandFlash(0);
+    if (!built) return;
+    for (const p of smoke.P) p.age = p.max;
+    smoke.life.fill(0);
+    smoke.acc[0] = smoke.acc[1] = 0;
+    shards.P.forEach((q, i) => { q.age = 9; shards.mesh.setMatrixAt(i, shards.zero); });
+    shards.mesh.instanceMatrix.needsUpdate = true;
+  }
+  // lampo rosso di pelle e guantino (k 0..1); a 0 i colori tornano quelli veri
+  function setHandFlash(k) {
+    if (typeof handMat === "undefined" || !handMat) return;
+    if (!handBase) {
+      if (k <= 0) return;
+      handBase = { color: handMat.color.clone(), emissive: handMat.emissive.clone(), ei: handMat.emissiveIntensity };
+    }
+    if (k <= 0) {
+      handMat.color.copy(handBase.color);
+      handMat.emissive.copy(handBase.emissive);
+      handMat.emissiveIntensity = handBase.ei;
+      if (M) { M.glove.emissive.setRGB(0, 0, 0); M.glove.emissiveIntensity = 1; }
+      handBase = null;
+      return;
+    }
+    handMat.color.copy(handBase.color).lerp(_col.setRGB(1.0, 0.32, 0.28), 0.75 * k);
+    handMat.emissive.setRGB(0.9, 0.04, 0.02);
+    handMat.emissiveIntensity = 0.55 * k;
+    if (M) { M.glove.emissive.setRGB(0.9, 0.04, 0.02); M.glove.emissiveIntensity = 0.35 * k; }
+  }
+  function updateFlash(dt) {
+    if (wear.flash <= 0) return;
+    wear.flash = Math.max(0, wear.flash - dt);
+    const tt = FLASH_T - wear.flash, env = wear.flash / FLASH_T;
+    setHandFlash(wear.flash > 0 ? env * (0.5 + 0.5 * Math.cos(2 * Math.PI * tt / FLASH_BLINK)) : 0);
+  }
+  // fumo continuo dai guanti rovinati (dal 3° colpo) e crepitio di scintille (dal 4°)
+  function emitDamage(dt) {
+    const lv = wear.lv, br = wear.broken;
+    if (lv < 3 && !br) return;
+    const rate = br ? 26 : lv >= 4 ? 24 : 9;            // sbuffi al secondo per guanto
+    const shade = br ? 0.07 : lv >= 4 ? 0.16 : 0.42;     // nero ↔ grigio
+    const big = br ? 1.5 : lv >= 4 ? 1.3 : 1.0;
+    const head = JetFly.heading(), th = JetFly.thrust();
+    sides.forEach((s, i) => {
+      if (!s.group.visible) return;
+      smoke.acc[i] += rate * dt;
+      if (smoke.acc[i] < 1) return;
+      gloveWorld(s, _w);
+      while (smoke.acc[i] >= 1) {
+        smoke.acc[i] -= 1;
+        // esce dal propulsore e resta indietro rispetto a dove si vola
+        puff(_w, (Math.random() - 0.5) * 0.12 - head.x * 0.35 * th, (Math.random() - 0.2) * 0.12 - head.y * 0.35 * th,
+             (Math.random() - 0.5) * 0.12 - head.z * 0.35 * th,
+             0.014 * big, (0.06 + Math.random() * 0.04) * big, shade * (0.85 + Math.random() * 0.3), 1.0 + Math.random() * 0.8);
+      }
+    });
+    // crepitio: ogni tanto una manciata di scintille da un propulsore rotto
+    if (lv >= 4 && !br) {
+      wear.crackT -= dt;
+      if (wear.crackT <= 0) {
+        wear.crackT = 0.3 + Math.random() * 0.6;
+        const s = sides[(Math.random() * 2) | 0];
+        if (s.group.visible && s.nz.pod.visible) { gloveWorld(s, _w); sparkBurst(_w, 5, 1.0); AudioFX.playArcSnap(0.15); }
+      }
+    }
   }
 
   /* =========================================================
      PER FRAME (12-loop, dopo updateBallHands)
      ========================================================= */
   const _w = new T.Vector3(), _d = new T.Vector3(), _q = new T.Quaternion(), _qt = new T.Quaternion(),
-        _s = new T.Vector3(), _buf = new T.Vector2(), _down = new T.Vector3(0, -1, 0);
+        _s = new T.Vector3(), _buf = new T.Vector2(), _down = new T.Vector3(0, -1, 0),
+        _m4 = new T.Matrix4(), _v = new T.Vector3(), _col = new T.Color();
   function update(dt) {
     if (!attached) return;
+    updateFlash(dt);                         // lampo rosso delle mani (anche a guanti spenti)
     const fly = jetFlying();
-    let live = 0;
+    let live = 0, shown = 0;
     for (const s of sides) {
       s.live = false;
       const host = fly ? hostFor(s.right) : null;
@@ -26222,13 +26547,28 @@ const Jetpack = (function () {
       if (s.host !== host) { host.add(s.group); s.host = host; s.geo = null; }
       if (s.geo !== host.geometry && !fit(s, host)) { s.group.visible = false; continue; }
       s.group.visible = true;
+      shown++;
+      // pezzi persi coi colpi: fibbie saltate; rotti, via propulsore e staffa
+      if (s.lostBuckle || wear.broken) s.buckle.visible = false;
+      if (wear.broken) s.nz.pod.visible = s.bracket.visible = false;
       s.live = s.nz.pod.visible;
       if (s.live) live++;
     }
-    sparks.pts.visible = live > 0;
+    // scintille, fumo e schegge vivono in volo anche coi propulsori saltati
+    // (sempre in scena durante il volo: shader pronti prima del primo colpo)
+    sparks.pts.visible = smoke.pts.visible = shards.mesh.visible = shown > 0;
+    if (shown) {
+      const sc = pxScale();
+      sparks.pts.material.uniforms.uScale.value = sc;
+      smoke.pts.material.uniforms.uScale.value = sc;
+      emitDamage(dt);
+      updateSmoke(dt);
+      updateShards(dt);
+    }
     if (!live) {
       if (light) light.intensity = 0;
       st.heat = Math.max(0, st.heat - dt * 0.5);
+      if (shown) updateSparks(dt, 0);
       return;
     }
     st.t += dt;
@@ -26251,7 +26591,7 @@ const Jetpack = (function () {
     const fire = Math.min(1, th / FIRE_ON) * st.cough;
     st.heat += (th - st.heat) * (1 - Math.exp(-0.7 * dt));
     const flick = 0.88 + 0.08 * Math.sin(t * 61.0) + 0.06 * Math.sin(t * 23.7 + 1.3);
-    const vel = JetFly.velocity();
+    const head = JetFly.heading();
 
     _w.set(0, 0, 0);
     let nl = 0;
@@ -26262,19 +26602,21 @@ const Jetpack = (function () {
       // vibrazione a spinta alta
       const jit = 0.0004 * th;
       nz.pod.position.set(s.podBase.x + (Math.random() - 0.5) * jit, s.podBase.y + (Math.random() - 0.5) * jit, s.podBase.z);
-      // snodo: getto verso il basso, un filo contro il moto; mai verso la mano
-      nz.pod.getWorldQuaternion(_q).invert();
-      _d.copy(_down).addScaledVector(vel, -0.08).normalize().applyQuaternion(_q);
-      if (_d.z > 0) _d.z = 0;
-      if (_d.y > -MAX_TILT) {
-        const h = Math.hypot(_d.x, _d.z), sh = Math.sqrt(1 - MAX_TILT * MAX_TILT);
-        if (h < 1e-6) _d.set(0, -MAX_TILT, -sh);
-        else _d.set(_d.x / h * sh, -MAX_TILT, _d.z / h * sh);
+      nz.pod.quaternion.copy(s.podQ).multiply(s.dent);      // storto dai colpi (fase 2+)
+      // snodo: getto DRITTO, esattamente opposto alla direzione in cui si vola
+      // (lo scarico spinge dove si va); il giunto resta entro NOZ_CONE dall'asse.
+      // Frame del propulsore dalla matrice mondo intera: giusto anche con la mano specchiata
+      nz.pod.updateWorldMatrix(true, false);
+      _m4.copy(nz.pod.matrixWorld).invert();
+      _d.copy(head).negate().transformDirection(_m4);
+      if (-_d.y < NOZ_COS) {
+        const h = Math.hypot(_d.x, _d.z), sh = Math.sqrt(1 - NOZ_COS * NOZ_COS);
+        if (h < 1e-6) _d.set(0, -1, 0);
+        else _d.set(_d.x / h * sh, -NOZ_COS, _d.z / h * sh);
       }
-      _d.normalize();
       _qt.setFromUnitVectors(_down, _d);
       if (!s.qInit) { s.q.copy(_qt); s.qInit = true; }
-      else s.q.slerp(_qt, 1 - Math.exp(-9 * dt));
+      else s.q.slerp(_qt, 1 - Math.exp(-NOZ_FOLLOW * dt));
       nz.piv.quaternion.copy(s.q);
       // fiamma: misure in metri del mondo, scalate come il propulsore
       nz.exit.getWorldScale(_s);
@@ -26305,14 +26647,17 @@ const Jetpack = (function () {
     updateSparks(dt, th);
   }
 
+  // da metri a pixel per i Points (scintille, fumo)
+  function pxScale() {
+    renderer.getDrawingBufferSize(_buf);
+    return camera.projectionMatrix.elements[5] * _buf.y * 0.5;
+  }
   function updateSparks(dt, th) {
     const S = sparks, P = S.P, n = P.length;
-    renderer.getDrawingBufferSize(_buf);
-    S.pts.material.uniforms.uScale.value = camera.projectionMatrix.elements[5] * _buf.y * 0.5;
     const vel = JetFly.velocity();
     const on = sides.filter((s) => s.live);
     // nuove scintille dalle bocche (frequenza con la spinta)
-    S.next -= th > 0 ? dt * (5 + 55 * th * th) : 0;   // fermo: nessuna scintilla nuova
+    S.next -= th > 0 && on.length ? dt * (5 + 55 * th * th) : 0;   // fermo: nessuna scintilla nuova
     while (S.next < 0) {
       S.next += 1;
       const nz = on[(Math.random() * on.length) | 0].nz;
@@ -26333,7 +26678,8 @@ const Jetpack = (function () {
       const p = P[i];
       if (p.age >= p.max) { S.life[i] = 0; continue; }
       p.age += dt;
-      p.vx *= 1 - 1.2 * dt; p.vy = p.vy * (1 - 1.2 * dt) - 1.56 * dt; p.vz *= 1 - 1.2 * dt;
+      // niente gravità: la scia resta dritta lungo il getto
+      p.vx *= 1 - 1.2 * dt; p.vy *= 1 - 1.2 * dt; p.vz *= 1 - 1.2 * dt;
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
       S.pos[i * 3] = p.x; S.pos[i * 3 + 1] = p.y; S.pos[i * 3 + 2] = p.z;
       S.life[i] = Math.max(0, 1 - p.age / p.max);
@@ -26343,7 +26689,11 @@ const Jetpack = (function () {
     S.geo.attributes.aSize.needsUpdate = true;
   }
 
-  return { attach, detach, update };
+  // guscio del guanto per una posa nuova (pugni del volo, 09e): calcolato prima
+  // che serva, così al decollo non c'è lo scatto del primo calcolo
+  function prepare(g) { if (built) shellsFor(g); }
+
+  return { attach, detach, update, prepare, hit, shatter, repair };
 })();
 /* ============================================================
    INPUT — fionda sulla palla (schermo -> velocità 3D)
@@ -28238,37 +28588,49 @@ function slingPitchPoint(p, cx, cy, cz) {
 }
 /* ============================================================
    VOLO COI GUANTI A REAZIONE — boss fight dello SPAZIO (dal 2026-12-04;
-   comandi a VOLANTE con due dita dal 2026-12-04 sera, richiesta utente)
+   comandi A UN DITO e visuale sulle mani dal 2026-12-06, richiesta utente)
    ------------------------------------------------------------
    Vale nei livelli che dichiarano flying() (oggi solo lo spazio, dalla fine
-   della cutscene del 5° canestro fino all'ingresso nel portale del braccio).
+   della cutscene del 5° canestro fino all'ingresso nel portale celeste).
    Il modello (guanti a reazione, un propulsore per mano, con le fiamme) è in
-   08l-jetpack.js: qui solo movimento e comandi (thrust/velocity/damage gli
-   dicono quanto spingere, dove si va e quanto sono rovinati i guanti).
+   08l-jetpack.js: qui solo movimento, comandi e visuale (thrust/velocity/
+   damage gli dicono quanto spingere, dove si va e quanto sono rovinati).
 
-   - SOLO IN AVANTI, in 3D libero: si vola sempre verso dove si guarda; non si
-     può andare indietro né di lato.
-   - DUE DITA sullo schermo = si vola avanti. Le due dita sono un VOLANTE:
-       ruotarle (come un volante) gira la visuale a destra/sinistra, e finché
-       restano ruotate continua a girare;
-       spostarle INSIEME in su/in giù alza/abbassa la visuale.
-     Con un dito solo, o nessuno, la spinta si spegne e si plana fino a fermarsi.
-   - PC (mouse): tasto sinistro tenuto = le due dita; trascinando a destra/
-     sinistra si gira, in su/in giù si alza/abbassa lo sguardo.
-   - NIENTE TIRI in questa fase: in volo ogni tocco è del volante (grabDown li
+   La boss è una PROGRESSIONE LINEARE FRONTALE verso il portale celeste,
+   schivando gli ostacoli: né la visuale né il movimento girano a 360°.
+   - VISUALE (FlyCam, qui sotto): finita la cutscene si stringe sulle mani,
+     quasi in prima persona ma un filo da dietro e dall'alto, così si vedono
+     il dorso delle mani e i guantini (CAM_*), con lo zoom stretto del 15%
+     (CAM_ZOOM, 2026-12-06). Torna normale a volo finito.
+   - DECOLLO (2026-12-06): al primo tocco del volo il pallone SPARISCE e le
+     mani si mettono come Superman: pugni chiusi in avanti, vicini, palmo in
+     giù (posa "volo_pugno" del glb MetaHuman, FIST_*). Fino al decollo le
+     mani reggono il pallone come sempre (Ivo può ancora parlare).
+   - UN DITO sullo schermo (dove vuoi, fuori dai tasti) = i guantini si
+     accendono e si avanza. Spostando LO STESSO DITO dal punto in cui l'hai
+     appoggiato si sposta la direzione (destra/sinistra, su/giù) e la visuale
+     gira appena (VIEW_K). La direzione resta dentro un cono in avanti
+     (H_MAX di lato, P_MAX in alto/basso): mai indietro, mai di traverso.
+     Staccato il dito la spinta si spegne, si plana fino a fermarsi e la
+     direzione torna dritta verso il portale.
+   - PC (mouse): tasto sinistro tenuto = il dito; trascinando si sterza.
+   - NIENTE TIRI in questa fase: in volo ogni tocco è del volo (grabDown li
      prende tutti, anche quelli sulla palla).
    - DANNI (setHits): ogni colpo degli alieni rovina i guanti e toglie velocità.
-   - CONTRACCOLPO (knock): la frustata del braccio rilancia indietro il
-     giocatore; per un attimo i comandi non rispondono.
+   - COLPO (hurt, 2026-12-06): la visuale TREMA — scossa rapida più rollio
+     smorzato, come la barca colpita dal Kraken — più forte a ogni colpo.
+   - CONTRACCOLPO (knock): spinta all'indietro; per un attimo i comandi non
+     rispondono.
    - Il giocatore resta nella zona del livello (flyBox) e non entra nei corpi
-     solidi (flyCollide: asteroide, pianeti, braccio, massi...).
-   - CONSIGLIO DI IVO (JetTip, qui sotto): al via della boss; da riscrivere
-     coi comandi nuovi (lo decide l'utente).
+     solidi (flyCollide: rocce, detriti, braccio, massi...).
+   - CONSIGLIO DI IVO (JetTip, qui sotto): al via della boss; da rifare coi
+     comandi nuovi (lo decide l'utente).
 
    Agganci: 09-input (grabDown/Move/Up/Held del livello), 09b (niente
    ricentraggio in volo), 09d (palla e mani seguono lo sguardo verticale),
-   12-loop (update dopo la camminata), 18-level-space (flying, flyBox,
-   flyCollide, setHits, knock).
+   12-loop (update dopo la camminata; camApply dopo la camera del frame,
+   camUnapply a inizio frame), 18-level-space (flying, flyBox, flyCollide,
+   setHits, hurt, knock).
    ============================================================ */
 /* Si vola adesso? Dichiarata (non dentro il modulo): la chiedono anche
    visuale e mani (09b, 09d) già durante l'avvio, prima che JetFly esista. */
@@ -28278,34 +28640,56 @@ function jetFlying() {
 }
 
 const JetFly = (function () {
+  /* ---- movimento ---- */
   const SPEED = 4.0;           // m/s coi guanti integri
   const HIT_LOSS = 0.15;       // velocità persa a ogni colpo ricevuto
   const SPEED_MIN = 0.3;       // mai sotto il 30%
   const ACCEL = 2.4;           // 1/s: prontezza della spinta (inerzia)
   const GLIDE = 0.9;           // 1/s: senza spinta si rallenta piano fino a fermarsi
-  const YAW_RATE = 1.5;        // rad/s a volante girato del tutto
-  const WHEEL_FULL = 1.2;      // rad di rotazione delle dita per girare al massimo
-  const WHEEL_DEAD = 0.08;     // rad: zona morta del volante
-  const PITCH_RATE = 1.0;      // rad/s a dita spostate del tutto
-  const PITCH_FULL = 0.22;     // frazione dell'altezza dello schermo per il passo pieno
-  const PITCH_DEAD = 0.03;
-  const MOUSE_FULL = 0.25;     // PC: frazione della larghezza per girare al massimo
   const KICK_DAMP = 1.4;       // 1/s: il contraccolpo si spegne
-  const BODY_R = 0.45;         // m: sfera di collisione attorno agli occhi
+  const BODY_R = 0.75;         // m: sfera di collisione attorno agli occhi (copre anche la camera avanzata)
   const EYE = 1.70;            // occhi sopra la postazione (12-loop)
+  /* ---- il dito che guida ---- */
+  const STICK_K = 0.18;        // corsa piena = questa frazione del lato corto dello schermo
+  const STICK_DEAD = 0.10;     // zona morta (frazione della corsa)
+  const H_MAX = 0.60;          // rad (~34°): direzione massima a destra/sinistra
+  const P_MAX = 0.45;          // rad (~26°): direzione massima in alto/in basso
+  const TURN = 3.0;            // 1/s: prontezza con cui la direzione segue il dito
+  const VIEW_K = 0.40;         // la visuale gira solo di questa frazione della direzione
+  const VIEW_FOLLOW = 4.0;     // 1/s: la visuale insegue il suo angolo
+  /* ---- visuale sulle mani (FlyCam) ---- */
+  const CAM_FWD = 0.55;        // m: la camera si avvicina alle mani (lungo lo sguardo)
+  const CAM_UP = 0.10;         // m: e sale un filo, per vederle un po' dall'alto
+  const CAM_TILT = 0.50;       // rad (~29°): guarda più in basso, pugni nella metà bassa dello schermo
+  const CAM_ZOOM = 1.15;       // ingrandimento in più (campo visivo più stretto: tan(fov/2) / 1,15)
+  const CAM_IN = 1.2, CAM_OUT = 0.8;   // s per stringersi / tornare
+  /* ---- tremito della visuale al colpo (hurt) ---- */
+  const QUAKE_T = 0.9;         // s di tremito
+  const QUAKE_JIT = 0.030;     // rad: scossa rapida (a colpo pieno)
+  const QUAKE_ROLL = 0.10;     // rad: rollio smorzato (a colpo pieno)
+  const QUAKE_HZ = 2.6;        // oscillazioni del rollio al secondo
+  /* ---- mani al decollo: pugni in avanti stile Superman ----
+     Frame del gruppo mani (08c: centrato sul pallone a riposo; x destra, y su,
+     −z avanti). Valori della mano DESTRA; la sinistra è la specchiata (x → −x),
+     come le pose a coppa di _poseSide. */
+  const FIST_WRIST = [0.062, -0.01, 0.07];   // m: polso (origine della mesh della mano)
+  const FIST_FWD = [-0.08, -0.04, -1];       // nocche in avanti, un filo verso il centro e in giù
+  const FIST_PALM = [0, -1, 0];              // palmo in giù: dorso e guantino verso la camera
+  const HANDS_IN = 0.35;                     // s: dal pallone in mano ai pugni in avanti
 
   /* ---------- stato ---------- */
-  const fingers = new Map();   // dita sullo schermo: id → { x, y }
-  let wheel = null;            // volante: { a: id, b: id, ang0, my0 }
-  let mouse = null;            // PC: { x0, y0, x, y }
+  let pilot = null;            // il dito (o il mouse) che guida: { id, x0, y0, x, y }
+  let headH = 0, headP = 0;    // direzione di volo (rad): + = sinistra / + = su
   const vel = new T.Vector3();                 // velocità di crociera (coord. scena)
   const kick = new T.Vector3();                // contraccolpo (coord. scena)
-  const _out = new T.Vector3(), _tot = new T.Vector3();
-  const _p = new T.Vector3(), _f = new T.Vector3(), _d = new T.Vector3();
+  const _out = new T.Vector3(), _tot = new T.Vector3(), _hd = new T.Vector3();
+  const _p = new T.Vector3(), _d = new T.Vector3(), _o = new T.Vector3();
   let stun = 0;                // s di comandi sordi dopo un contraccolpo
   let hits = 0;                // colpi ricevuti (li conta il livello)
   let wasOn = false;
   let push = 0;                // spinta (0..1), per il modello (08l)
+  let launched = false;        // primo tocco del volo fatto: palla via, pugni in avanti
+  let handK = 0;               // 0 = mani a coppa col pallone … 1 = pugni in avanti
 
   function mod() {
     const m = level.current;
@@ -28317,96 +28701,109 @@ const JetFly = (function () {
            game.cannonMode || DialogCam.busy();
   }
 
-  /* ---------- dita e mouse (letti qui: servono due dita insieme) ---------- */
+  /* ---------- il dito (letto qui: serve il punto d'appoggio) ---------- */
   const onHud = (t) => t instanceof Element && !!t.closest("button, a, input, select, [id$='-badge']");
-  function readTouches(e) {
+  window.addEventListener("touchstart", (e) => {
     isGhostMouse(e);                         // 09-input: segna l'ora del tocco (mouse fantasma)
-    const seen = new Set();
-    for (const t of e.touches) {
+    if (pilot || !on()) return;
+    for (const t of e.changedTouches) {
       if (onHud(t.target)) continue;
-      seen.add(t.identifier);
-      fingers.set(t.identifier, { x: t.clientX, y: t.clientY });
+      pilot = { id: t.identifier, x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY };
+      return;
     }
-    for (const id of [...fingers.keys()]) if (!seen.has(id)) fingers.delete(id);
-    // volante: le prime due dita; se una si stacca si riprende da capo
-    if (wheel && !(fingers.has(wheel.a) && fingers.has(wheel.b))) wheel = null;
-    if (!wheel && fingers.size >= 2 && on()) {
-      const [a, b] = fingers.keys();
-      const A = fingers.get(a), B = fingers.get(b);
-      wheel = { a, b, ang0: Math.atan2(B.y - A.y, B.x - A.x), my0: (A.y + B.y) / 2 };
-    }
-  }
-  window.addEventListener("touchstart", readTouches, { passive: true });
-  window.addEventListener("touchmove", readTouches, { passive: true });
-  window.addEventListener("touchend", readTouches, { passive: true });
-  window.addEventListener("touchcancel", readTouches, { passive: true });
+  }, { passive: true });
+  window.addEventListener("touchmove", (e) => {
+    isGhostMouse(e);
+    if (!pilot) return;
+    for (const t of e.touches) if (t.identifier === pilot.id) { pilot.x = t.clientX; pilot.y = t.clientY; }
+  }, { passive: true });
+  const lift = (e) => {
+    isGhostMouse(e);
+    if (!pilot) return;
+    for (const t of e.changedTouches) if (t.identifier === pilot.id) pilot = null;
+  };
+  window.addEventListener("touchend", lift, { passive: true });
+  window.addEventListener("touchcancel", lift, { passive: true });
   window.addEventListener("mousedown", (e) => {
-    if (e.button !== 0 || isGhostMouse(e) || onHud(e.target) || !on()) return;
-    mouse = { x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY };
+    if (e.button !== 0 || isGhostMouse(e) || onHud(e.target) || pilot || !on()) return;
+    pilot = { id: "mouse", x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY };
   });
   window.addEventListener("mousemove", (e) => {
-    if (!mouse || isGhostMouse(e)) return;
-    mouse.x = e.clientX; mouse.y = e.clientY;
+    if (!pilot || pilot.id !== "mouse" || isGhostMouse(e)) return;
+    pilot.x = e.clientX; pilot.y = e.clientY;
   });
-  window.addEventListener("mouseup", (e) => { if (e.button === 0) mouse = null; });
-  window.addEventListener("blur", () => { fingers.clear(); wheel = null; mouse = null; });
+  window.addEventListener("mouseup", (e) => { if (e.button === 0 && pilot && pilot.id === "mouse") pilot = null; });
+  window.addEventListener("blur", () => { pilot = null; });
 
-  /* ---------- gesti dal 09-input: in volo ogni tocco è del volante ---------- */
+  /* ---------- gesti dal 09-input: in volo ogni tocco è del volo ---------- */
   function down() { return on() && !blocked(); }
-  function held() { return on() && (fingers.size > 0 || !!mouse); }
+  function held() { return on() && !!pilot; }
   function move() {}
   function up() {}
 
-  // volante: turn = rotazione delle dita (rad, + = senso orario a schermo),
-  // lift = spostamento verticale del punto medio (frazione dello schermo, + = giù)
-  const _st = { on: false, turn: 0, lift: 0 };
-  function steer() {
-    _st.on = false; _st.turn = 0; _st.lift = 0;
-    if (wheel) {
-      const A = fingers.get(wheel.a), B = fingers.get(wheel.b);
-      const da = Math.atan2(B.y - A.y, B.x - A.x) - wheel.ang0;
-      _st.on = true;
-      _st.turn = Math.atan2(Math.sin(da), Math.cos(da));
-      _st.lift = ((A.y + B.y) / 2 - wheel.my0) / window.innerHeight;
-    } else if (mouse) {
-      _st.on = true;
-      _st.turn = (mouse.x - mouse.x0) / (window.innerWidth * MOUSE_FULL) * WHEEL_FULL;
-      _st.lift = (mouse.y - mouse.y0) / window.innerHeight;
+  // quanto è spostato il dito dal punto d'appoggio: nx/ny in -1..1 (+ = destra / giù)
+  const _st = { nx: 0, ny: 0 };
+  function stick() {
+    const R = Math.max(30, STICK_K * Math.min(window.innerWidth, window.innerHeight));
+    let nx = (pilot.x - pilot.x0) / R, ny = (pilot.y - pilot.y0) / R;
+    const m = Math.hypot(nx, ny);
+    if (m <= STICK_DEAD) { nx = ny = 0; }
+    else {
+      const k = Math.min(1, (m - STICK_DEAD) / (1 - STICK_DEAD)) / m;
+      nx *= k; ny *= k;
     }
+    _st.nx = nx; _st.ny = ny;
     return _st;
   }
-  const ramp = (v, dead, full) => {
-    const a = Math.abs(v);
-    return a <= dead ? 0 : Math.sign(v) * Math.min(1, (a - dead) / (full - dead));
-  };
 
   /* ---------- per frame (12-loop, dopo la camminata) ---------- */
   function update(dt) {
     const fly = on();
     if (fly !== wasOn) {
       wasOn = fly;
-      if (!fly) { vel.set(0, 0, 0); kick.set(0, 0, 0); push = 0; stun = 0; mouse = null; }
-      wheel = null;
+      vel.set(0, 0, 0); kick.set(0, 0, 0); push = 0; stun = 0;
+      headH = headP = 0; pilot = null;
+      launched = false; handK = 0; quakeT = 0;
+    }
+    // pugni del volo: mani e guanti si preparano durante la cutscene della boss
+    // (input fermo), non mentre si tira
+    if (mod() && (fly || level.transitioning)) {
+      LazyGeo.warm("jetfly");
+      if (!glovesReady && flyGeoR.attributes.position && flyGeoL.attributes.position) {
+        glovesReady = true;
+        Jetpack.prepare(flyGeoR); Jetpack.prepare(flyGeoL);
+      }
     }
     JetTip.update(dt, fly);
     if (!fly) return;
-    const s = blocked() ? null : steer();
     if (stun > 0) stun = Math.max(0, stun - dt);
-    const live = !!(s && s.on) && stun <= 0;
+    const live = !!pilot && !blocked() && stun <= 0;
 
-    // volante: gira e alza/abbassa la visuale (resta dove la lasci)
-    if (live) {
-      game.viewYaw = (game.viewYaw || 0) - ramp(s.turn, WHEEL_DEAD, WHEEL_FULL) * YAW_RATE * dt;
-      game.viewPitch = viewPitchClamp((game.viewPitch || 0) - ramp(s.lift, PITCH_DEAD, PITCH_FULL) * PITCH_RATE * dt);
-      game.camBaseYaw = game.viewYaw;
-      game.camBasePitch = game.viewPitch;
-      JetTip.used();
-    }
+    // direzione: dove porta il dito, dentro il cono in avanti
+    const s = live ? stick() : null;
+    const th = s ? -s.nx * H_MAX : 0;        // dito a destra → si va a destra (yaw −)
+    const tp = s ? -s.ny * P_MAX : 0;        // dito in su → si sale
+    const kt = 1 - Math.exp(-TURN * dt);
+    headH += (th - headH) * kt;
+    headP += (tp - headP) * kt;
 
-    // spinta: solo in avanti, dove guarda la camera; senza dita si plana e si ferma
+    // visuale: gira appena, dietro alla direzione (mai oltre il cono)
+    const kv = 1 - Math.exp(-VIEW_FOLLOW * dt);
+    game.viewYaw = (game.viewYaw || 0) + (headH * VIEW_K - (game.viewYaw || 0)) * kv;
+    game.viewPitch = viewPitchClamp((game.viewPitch || 0) + (headP * VIEW_K - (game.viewPitch || 0)) * kv);
+    game.camBaseYaw = game.viewYaw;
+    game.camBasePitch = game.viewPitch;
+    if (live) JetTip.used();
+
+    // decollo: al primo tocco il pallone sparisce e le mani vanno a pugno in avanti
+    if (live) launched = true;
+    handK = launched ? Math.min(1, handK + dt / HANDS_IN) : 0;
+
+    // spinta: i guantini si accendono col dito; senza si plana e ci si ferma
     push = live ? 1 : 0;
-    camera.getWorldDirection(_f);
-    _d.copy(_f).multiplyScalar(live ? SPEED * speedK() : 0);
+    const cp = Math.cos(headP);
+    _d.set(-Math.sin(headH) * cp, Math.sin(headP), -Math.cos(headH) * cp)
+      .multiplyScalar(live ? SPEED * speedK() : 0);
     vel.lerp(_d, 1 - Math.exp(-(live ? ACCEL : GLIDE) * dt));
     kick.multiplyScalar(Math.exp(-KICK_DAMP * dt));
     if (vel.lengthSq() < 1e-6 && kick.lengthSq() < 1e-6) { vel.set(0, 0, 0); kick.set(0, 0, 0); return; }
@@ -28443,9 +28840,99 @@ const JetFly = (function () {
     camTargetCur.x += x - ox; camTargetCur.y += y - oy; camTargetCur.z -= z - oz;
   }
 
+  /* ---------- VISUALE SULLE MANI (FlyCam) ----------
+     Come il primo piano dei dialoghi (05p2): il loop posa la camera di gioco,
+     camApply la sposta verso le mani (assi della camera: avanti CAM_FWD, su
+     CAM_UP, poi la china di CAM_TILT); camUnapply a inizio frame la rimette
+     com'era, perché palla e mani a riposo si posano sulla camera di gioco. */
+  let camK = 0;
+  let quakeT = 0, quakeK = 0, quakeSeed = 0;   // tremito del colpo (hurt)
+  const saved = { set: false, pos: new T.Vector3(), quat: new T.Quaternion(), fov: 0 };
+  function camUnapply() {
+    if (!saved.set) return;
+    saved.set = false;
+    camera.position.copy(saved.pos);
+    camera.quaternion.copy(saved.quat);
+    camera.fov = saved.fov;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+  }
+  function camApply(dt) {
+    if (!mod()) { camK = 0; return; }        // fuori dallo spazio: subito normale
+    camK = on() ? Math.min(1, camK + dt / CAM_IN) : Math.max(0, camK - dt / CAM_OUT);
+    if (camK <= 0) return;
+    saved.set = true;
+    saved.pos.copy(camera.position);
+    saved.quat.copy(camera.quaternion);
+    saved.fov = camera.fov;
+    const u = camK * camK * (3 - 2 * camK);
+    _o.set(0, CAM_UP * u, -CAM_FWD * u).applyQuaternion(camera.quaternion);
+    camera.position.add(_o);
+    camera.rotateX(-CAM_TILT * u);
+    // tremito del colpo: scossa rapida (rumore di seni) + rollio che si smorza
+    if (quakeT > 0) {
+      quakeT = Math.max(0, quakeT - dt);
+      const env = quakeT / QUAKE_T, e2 = env * env, ph = (QUAKE_T - quakeT), s = quakeSeed;
+      const j = QUAKE_JIT * quakeK * e2;
+      camera.rotateX(j * (Math.sin(ph * 71 + s) * 0.6 + Math.sin(ph * 113 + 2 * s) * 0.4));
+      camera.rotateY(j * (Math.sin(ph * 83 + 3 * s) * 0.6 + Math.sin(ph * 127 + s) * 0.4));
+      camera.rotateZ(QUAKE_ROLL * quakeK * env * Math.sin(ph * QUAKE_HZ * Math.PI * 2 + s * 0.1) +
+                     j * Math.sin(ph * 97 + 5 * s));
+    }
+    const D2R = Math.PI / 180;
+    camera.fov = 2 * Math.atan(Math.tan(saved.fov * D2R / 2) / (1 + (CAM_ZOOM - 1) * u)) / D2R;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+  }
+
+  /* ---------- MANI AL DECOLLO (chiamata da updateBallHands, 08c) ----------
+     Dopo la posa a coppa del frame: se si è decollati, pallone nascosto (anche
+     il compagno, che si mostra solo col pallone visibile, 08k), mesh delle mani
+     sulla posa "volo_pugno" e pivot portati verso i pugni in avanti in HANDS_IN s.
+     I guantini (08l) si rifanno da soli sulla geometria nuova (stesse UV). */
+  const flyGeoR = LazyGeo.deferred("jetfly", () => UnrealHands.poseGeometry("volo_pugno", false));
+  const flyGeoL = LazyGeo.deferred("jetfly", () => UnrealHands.poseGeometry("volo_pugno", true));
+  let geoOn = false, hidBall = false, glovesReady = false;
+  const _fq = new T.Quaternion(), _fp = new T.Vector3(), _fm = new T.Matrix4(),
+        _fn = new T.Vector3(), _fu = new T.Vector3(), _fs = new T.Vector3();
+  function fistPose(sign) {
+    _fn.set(FIST_PALM[0] * sign, FIST_PALM[1], FIST_PALM[2]).normalize();
+    _fu.set(FIST_FWD[0] * sign, FIST_FWD[1], FIST_FWD[2]);
+    _fu.addScaledVector(_fn, -_fu.dot(_fn)).normalize();     // nocche ⟂ palmo
+    _fs.copy(_fu).cross(_fn);                                 // stessa base di _poseSide (08c)
+    _fq.setFromRotationMatrix(_fm.makeBasis(_fs, _fu, _fn));
+    _fp.set(FIST_WRIST[0] * sign, FIST_WRIST[1], FIST_WRIST[2]);
+  }
+  function setFlyLook(v) {
+    if (v !== geoOn) {
+      geoOn = v;
+      if (v) LazyGeo.flush("jetfly");
+      handRMesh.geometry = v ? flyGeoR : _handGeoR;
+      handLMesh.geometry = v ? flyGeoL : _handGeoL;
+    }
+    if (v && !hidBall && ballMesh.visible) { ballMesh.visible = false; blobShadow.visible = false; hidBall = true; }
+    else if (!v && hidBall) { ballMesh.visible = true; blobShadow.visible = true; hidBall = false; }
+  }
+  function poseHands() {
+    const k = on() ? handK : 0;
+    setFlyLook(k > 0);
+    if (k <= 0) return;
+    const u = k * k * (3 - 2 * k);
+    fistPose(1);
+    handRPivot.position.lerp(_fp, u); handRPivot.quaternion.slerp(_fq, u);
+    fistPose(-1);
+    handLPivot.position.lerp(_fp, u); handLPivot.quaternion.slerp(_fq, u);
+  }
+
   /* ---------- danni e contraccolpi (dal livello) ---------- */
   function speedK() { return Math.max(SPEED_MIN, 1 - HIT_LOSS * hits); }
   function setHits(n) { hits = Math.max(0, n | 0); }
+  // colpo ricevuto: la visuale trema. k 0..1 = quanto è grave (cresce a ogni colpo)
+  function hurt(k) {
+    quakeT = QUAKE_T;
+    quakeK = 0.55 + 0.45 * Math.max(0, Math.min(1, k));
+    quakeSeed = Math.random() * 100;
+  }
   // contraccolpo: velocità (coord. scena) e secondi di comandi sordi
   function knock(v, secs) {
     kick.copy(v);
@@ -28453,8 +28940,10 @@ const JetFly = (function () {
     stun = Math.max(stun, secs || 0);
   }
 
-  return { on, down, move, up, held, update, setHits, knock,
+  return { on, down, move, up, held, update, setHits, hurt, knock, camApply, camUnapply, poseHands,
            thrust: () => push, velocity: () => _out.copy(vel).add(kick),
+           // direzione in cui spingono i guantini (versore, coord. scena): dove si va
+           heading: () => { const cp = Math.cos(headP); return _hd.set(-Math.sin(headH) * cp, Math.sin(headP), -Math.cos(headH) * cp); },
            damage: () => Math.min(1, hits / 4) };
 })();
 
@@ -36106,6 +36595,7 @@ function loop(now) {
   lastTime = now;
   if (dt > 0.05) dt = 0.05;
   DialogCam.unapply();                 // primo piano dei dialoghi (05p2): via la posa del frame prima
+  JetFly.camUnapply();                 // volo nella boss dello spazio (09e): via la visuale sulle mani
   const t = now / 1000;
 
   const steps = Math.max(1, Math.ceil(dt / SUBSTEP));
@@ -36290,6 +36780,7 @@ function loop(now) {
   }
   }
 
+  JetFly.camApply(dt);       // volo nella boss dello spazio: la visuale si stringe sulle mani (09e)
   DialogCam.apply(dt);       // dialogo diretto: la visuale si avvicina a chi parla (05p2)
   _camSpot.x = playerSpot.x; _camSpot.z = playerSpot.z;   // perno della palla a riposo (sopra), anche con cameraOverride
   SlingAim.update();   // mirino a croce della mazzafionda (09d), dopo la camera del frame
@@ -56154,7 +56645,7 @@ const SpaceGfx = (function () {
    FISICA DEL LIVELLO SPAZIO — mondo di collisione dei corpi solidi
    ------------------------------------------------------------
    Ogni oggetto del livello (asteroide, massi, pianeti con anelli, sole,
-   UFO col cartellone, vortice, braccio con dita e artigli, giocatore) è un
+   UFO col cartellone, vortice, braccio con dita e artigli, rocce) è un
    CORPO fatto di forme semplici che ricalcano la geometria vera:
      sphere · capsule · box · cyl (disco/anello pieno, asse y o z) ·
      ell (ellissoide) · spheres (catena di sfere, per braccio e dita) ·
@@ -56833,12 +57324,18 @@ const spaceLevel = (function () {
   //     rientra nel portale e il portale si chiude; MOLTO lontano se ne apre uno
   //     CELESTE: raggiungerlo in volo coi guanti a reazione (09e) = livello
   //     completato. Intanto in giro si aprono altri PORTALI ROSSI da cui escono
-  //     senza fine gli alieni, che si lanciano veloci addosso al giocatore e
-  //     spariscono sullo sfondo: ogni alieno che colpisce rovina i guanti (meno
-  //     velocità); al 5° colpo si perde e si riparte dall'inizio del livello,
-  //     coi tiri che si avevano. Niente tiri in volo. ---
-  const LOSE_HITS = 5;
-  const boss = { state: "off", hits: 0 };        // off → fight → won / lost
+  //     senza fine gli alieni, che mirano al giocatore e se lo mancano gli
+  //     passano accanto e spariscono alle sue spalle. Ogni alieno che colpisce:
+  //     la visuale trema, le mani lampeggiano di rosso e i guantini si rovinano
+  //     un po' di più (meno velocità; fumo dal 3° colpo), come la barca del mare
+  //     sotto le frustate del Kraken. Al 5° colpo i guantini si rompono e la
+  //     boss riparte dall'inizio del volo, con 10 tiri in meno (dal 2026-12-06).
+  //     Niente tiri in volo. ---
+  const GLOVE_BREAK = 5;                         // colpi che rompono i guantini
+  const BREAK_SHOTS = 10;                        // tiri persi quando si rompono
+  const BREAK_WAIT = 1.6;                        // s fra la rottura e la ripartenza
+  // off → fight → won / broken (guanti rotti, fra poco si riparte) → fight
+  const boss = { state: "off", hits: 0, breakT: 0, start: new T.Vector3() };
 
   // tempi della cutscene (s dal 5° canestro), dopo l'uscita del braccio (9.4 → 15.4)
   const T_WIND = 15.4;      // carica: il braccio si alza in alto a sinistra e chiude il pugno
@@ -56903,11 +57400,17 @@ const spaceLevel = (function () {
   const EMERGE_R = [0.4, RED_R - 1.1];           // m dal centro: dentro lo specchio
   const ALIEN_SPEED = [6.5, 9.0];                // m/s di picchiata sul giocatore
   const ALIEN_ACC = 10;                          // m/s²: quanto in fretta prende velocità
-  const ALIEN_TURN = 1.6;                        // rad/s: quanto sterza per inseguirti (si può schivare)
+  // MIRA (2026-12-06): punta dove sarai (anticipa il tuo volo) e sterza forte
+  // finché è lontano; negli ultimi ALIEN_COMMIT m tira dritto sul punto scelto:
+  // è lì che lo si può schivare
+  const ALIEN_TURN = 3.4;                        // rad/s: quanto sterza per inseguirti
+  const ALIEN_COMMIT = 4.0;                      // m: da qui in poi non corregge più
+  const ALIEN_LEAD_MAX = 3.0;                    // s: anticipo massimo sul tuo volo
+  const AIM_DROP = 0.35;                         // m sotto gli occhi: mira al busto
   const ALIEN_LIFE = 16;                         // s: oltre, sparisce comunque
   const NO_CLIP = 1e6;                           // piano di taglio "spento" (tutto davanti)
-  const LEAVE_AFTER = 7;                         // m oltre il giocatore: poi sparisce sullo sfondo
-  const LEAVE_T = 0.6;                           // s per sparire (si rimpicciolisce)
+  const LEAVE_AFTER = 2.5;                       // m alle spalle del giocatore: poi sparisce
+  const LEAVE_T = 0.4;                           // s per sparire (si rimpicciolisce)
   const PLAYER_HIT_R = 0.45;                     // m: raggio del giocatore (dagli occhi ai piedi) per i colpi
   // corpo fisico dell'alieno: sfera un filo più larga del corpo (occhi e labbra sporgono)
   const ALIEN_BODY = 1.02;
@@ -56920,7 +57423,7 @@ const spaceLevel = (function () {
 
   // --- FISICA VERA del livello (18-level-space-phys.js): ogni oggetto solido
   //     (asteroide, massi, pianeti e anelli, sole, UFO col cartellone, vortice,
-  //     braccio con dita e artigli, giocatore) è un corpo con forme che ricalcano
+  //     braccio con dita e artigli, rocce) è un corpo con forme che ricalcano
   //     la geometria. Ci collidono la palla (collideBall) e gli alieni
   //     (collideAlienWorld): niente più compenetrazioni. ---
   let physWorld = null;
@@ -57375,8 +57878,9 @@ const spaceLevel = (function () {
   // riporta la scena allo stato normale (usata da enter/exit)
   function resetSpaceFinale() {
     finale.active = false; finale.t = 0; finale.done = false;
-    boss.state = "off"; boss.hits = 0;
+    boss.state = "off"; boss.hits = 0; boss.breakT = 0;
     JetFly.setHits(0);
+    Jetpack.repair();                    // guantini di nuovo interi
     sweep.phase = "off"; sweep.closed = false; sweep.has = false; sweep.vel.set(0, 0, 0);
     if (vortexArm) { vortexArm.restore(); vortexArm.setOpen(0); vortexArm.setEmerge(0); }
     if (portal) { portal.setTear(0, 0, 0, 0, 0); portal.setReveal(0, 0); }
@@ -57555,6 +58059,7 @@ const spaceLevel = (function () {
       boss.state = "fight";
       boss.hits = 0;
       JetFly.setHits(0);
+      boss.start.set(playerSpot.x, playerSpot.y, playerSpot.z);   // da qui si riparte se i guanti si rompono
       redT = 0;
       swarm.active = true;
       swarm.timer = 2.5;                 // il primo alieno quando i portali rossi sono aperti
@@ -57633,7 +58138,7 @@ const spaceLevel = (function () {
     Haptics.pulse(big ? 260 : 140);
   }
 
-  /* ---------- fine della boss: nel portale celeste si vince, al 5° colpo si perde ---------- */
+  /* ---------- fine della boss: nel portale celeste si vince; al 5° colpo i guanti si rompono ---------- */
   // Il giocatore entra nello specchio del portale celeste (sul suo piano, dentro
   // il cerchio): vittoria vera dello spazio (markLevelCompleted: il livello non
   // riappare nel portale) e ritorno all'hub.
@@ -57648,14 +58153,47 @@ const spaceLevel = (function () {
     AudioFX.playSwish();
     runTransition(exitLevel, "VITTORIA!");
   }
-  // 5° colpo degli alieni: si perde e si riparte dall'inizio del livello. I tiri
-  // disponibili non si toccano (restano quelli che erano).
-  function loseBoss() {
+  // 5° colpo degli alieni: i guantini si ROMPONO (come la barca che si spacca
+  // al 5° colpo del Kraken). Comandi morti, scritta, e dopo BREAK_WAIT s la boss
+  // riparte dall'inizio del volo con BREAK_SHOTS tiri in meno (breakGloves →
+  // updateBreak → restartBoss).
+  function breakGloves() {
     if (boss.state !== "fight") return;
-    boss.state = "lost";
+    boss.state = "broken";
+    boss.breakT = BREAK_WAIT;
     swarm.active = false;
-    AudioFX.playAww();
-    runTransition(() => switchLevel(mod), "");
+    Jetpack.shatter();                         // propulsori che saltano, fumo nero
+    JetFly.knock(_eye.set(0, 0.4, 1.2), 99);   // spinta all'indietro, comandi morti
+    game.shake = Math.max(game.shake, 1.4);
+    showMessage("GLOVES BROKEN!", "#ff5b5b");
+    game.subMessage = "-" + BREAK_SHOTS + " SHOTS";
+    game.subTimer = 2.2;
+    AudioFX.playThunder();
+    AudioFX.playBuzzer();
+    Haptics.pulse(320);
+  }
+  function updateBreak(dt) {
+    if (boss.state !== "broken" || level.transitioning) return;
+    boss.breakT -= dt;
+    if (boss.breakT <= 0) runTransition(restartBoss, "");
+  }
+  // a schermo coperto: via 10 tiri (mai sotto zero), guanti nuovi, di nuovo al
+  // punto in cui era cominciato il volo, alieni da capo. Pianeti distrutti,
+  // detriti e portali restano come sono.
+  function restartBoss() {
+    if (boss.state !== "broken") return;
+    if (!shotsAreInfinite()) game.shotsAvailable = Math.max(0, game.shotsAvailable - BREAK_SHOTS);
+    boss.state = "fight"; boss.hits = 0; boss.breakT = 0;
+    JetFly.setHits(0);
+    Jetpack.repair();
+    resetAliens();
+    swarm.active = true;
+    swarm.timer = 2.5;
+    const dx = boss.start.x - playerSpot.x, dy = boss.start.y - playerSpot.y, dz = boss.start.z - playerSpot.z;
+    setPlayerSpot(boss.start.x, boss.start.y, boss.start.z, playerSpot.yaw);
+    camTargetCur.x += dx; camTargetCur.y += dy; camTargetCur.z -= dz;
+    game.viewYaw = game.camBaseYaw = 0;
+    game.viewPitch = game.camBasePitch = 0;
   }
 
   // i portali rossi si aprono uno dopo l'altro appena si comincia a volare
@@ -57680,9 +58218,11 @@ const spaceLevel = (function () {
      Stati: idle (nel pool, invisibile) → emerge (sbuca da un portale rosso
      vicino lungo la sua normale, strizzandosi mentre passa il piano di
      taglio, che ogni alieno ha suo) → fly
-     (picchiata: accelera verso il giocatore sterzando poco, così si può
-     schivare; passato il giocatore tira dritto) → leave (lontano, sullo
-     sfondo: si rimpicciolisce e sparisce, torna nel pool).
+     (picchiata: MIRA al busto del giocatore anticipando dove sarà, sterzando
+     forte; negli ultimi ALIEN_COMMIT m tira dritto, ed è lì che lo si
+     schiva) → leave (appena è alle spalle del giocatore: si rimpicciolisce
+     e sparisce, torna nel pool). Il giocatore non è un corpo solido: niente
+     rimbalzi contro di lui.
      Chi tocca il giocatore gli rovina i guanti (playerHit) e prosegue.
      Non si possono uccidere: in questa fase non si tira.
      ========================================================= */
@@ -57807,15 +58347,20 @@ const spaceLevel = (function () {
     return _aTmp.lengthSq() < r * r;
   }
 
-  // colpo di un alieno: guanti rovinati (meno velocità); al 5° si perde
+  // colpo di un alieno (come una frustata del Kraken sulla barca): la visuale
+  // trema (più forte a ogni colpo), le mani lampeggiano di rosso, i guantini
+  // passano alla fase di danno successiva (08l: ammaccature, fumo dal 3°…) e
+  // perdono velocità; al 5° si rompono
   function playerHit() {
-    boss.hits++;
+    boss.hits = Math.min(GLOVE_BREAK, boss.hits + 1);
     JetFly.setHits(boss.hits);
-    game.shake = Math.max(game.shake, 0.8);
+    JetFly.hurt(boss.hits / GLOVE_BREAK);
+    Jetpack.hit(boss.hits);
+    game.shake = Math.max(game.shake, 0.9 + boss.hits * 0.1);
     AudioFX.playSplat();
-    AudioFX.playBounce(0.8);
-    Haptics.pulse(160);
-    if (boss.hits >= LOSE_HITS) loseBoss();
+    AudioFX.playBounce(0.9);
+    Haptics.pulse(160 + boss.hits * 30);
+    if (boss.hits >= GLOVE_BREAK) breakGloves();
   }
 
   function updateAliens(dt, t) {
@@ -57862,12 +58407,18 @@ const spaceLevel = (function () {
       if (a.state === "fly") {
         let sp = a.vel.length();
         if (a.homing) {
-          // passato il giocatore (o ormai addosso): smette di inseguire e tira dritto
-          if (dist < 1.6 || _aTo.dot(a.vel) < 0) a.homing = false;
+          // vicino (o già passato): smette di correggere e tira dritto sul punto scelto
+          if (dist < ALIEN_COMMIT || _aTo.dot(a.vel) < 0) a.homing = false;
           else if (sp > 1e-4) {
-            // sterza verso di te, ma poco per volta: si può schivare
+            // MIRA: punta dove sarai quando arriva (il busto, anticipando il
+            // tuo volo) e sterza verso quel punto
+            const lead = Math.min(ALIEN_LEAD_MAX, dist / Math.max(sp, a.speed * 0.5));
+            _aTmp.copy(_eye).addScaledVector(JetFly.velocity(), lead);
+            _aTmp.y -= AIM_DROP;
+            _aTmp.sub(a.pos);
+            const dAim = _aTmp.length();
             _aDir.copy(a.vel).divideScalar(sp);
-            _aTmp.copy(_aTo).divideScalar(dist);
+            _aTmp.divideScalar(dAim);
             const ang = _aDir.angleTo(_aTmp);
             if (ang > 1e-4) {
               _aAx.crossVectors(_aDir, _aTmp);
@@ -57879,8 +58430,8 @@ const spaceLevel = (function () {
         // prende velocità fino alla sua picchiata
         const ns = Math.min(a.speed, sp + ALIEN_ACC * dt);
         if (sp > 1e-4) a.vel.multiplyScalar(ns / sp);
-        // scansa gli ostacoli (braccio, pianeta, asteroide…), non il giocatore
-        if (physWorld.probe(a.pos, alienR(a) + AVOID_M, _hit, SpacePhys.ACTORS) && _hit.body.tag !== "player") {
+        // scansa gli ostacoli (rocce, detriti, braccio…)
+        if (physWorld.probe(a.pos, alienR(a) + AVOID_M, _hit, SpacePhys.ACTORS)) {
           a.vel.addScaledVector(_hit.n, 6 * dt * a.speed * Math.min(1, _hit.depth / AVOID_M));
         }
         // colpo al giocatore (uno per alieno)
@@ -58278,17 +58829,9 @@ const spaceLevel = (function () {
     for (const pt of armParts) {
       physWorld.addBody({ obj: pt.obj, tag: "arm", rest: 0.3, mu: 0.5, shapes: [SpacePhys.spheres(pt.spheres)] });
     }
-    // il giocatore (solo per gli alieni: la palla parte da lì)
-    physWorld.addBody({ tag: "player", mask: SpacePhys.ACTORS, rest: 0.2, mu: 0.5,
-                        shapes: [SpacePhys.capsule([0, 0.6, 0], [0, 1.8, 0], 0.7)],
-                        pre: (b) => {             // segue la camera (dai piedi agli occhi, anche in volo: 09e)
-                          const c = b.shapes[0];
-                          c.a.set(camera.position.x, camera.position.y - 1.1, camera.position.z);
-                          c.b.copy(camera.position);
-                          c.ab.subVectors(c.b, c.a);
-                          b.bc.copy(c.a).add(c.b).multiplyScalar(0.5);
-                          b.br = c.ab.length() / 2 + c.r;
-                        } });
+    // il giocatore NON è un corpo solido per gli alieni (dal 2026-12-06): prima
+    // ci rimbalzavano contro senza colpirlo; ora il contatto lo decide solo
+    // hitsPlayer, e chi lo manca gli passa accanto e sparisce alle spalle
 
     // PORTALI ROSSI sparsi lungo la strada verso il portale celeste: guardano la
     // strada (un po' indietro, verso chi arriva). Una sola veduta per tutti.
@@ -58399,6 +58942,8 @@ const spaceLevel = (function () {
     // Esposta per il pulsante dev 🛸 (vedi 09-input.js), come startKrakenFight nel mare.
     resetSpaceFinale();
     window.startSpaceFinale = startSpaceFinale;
+    // DEV (console, come setBoatDamage nel mare): un colpo d'alieno ai guanti, in volo
+    window.spaceGloveHit = () => { if (boss.state === "fight") playerHit(); };
     physWorld.sync();                  // corpi pronti già per il primo tiro
 
     // guanti a reazione del volo (08l): costruiti/agganciati ora, sotto il vortice del
@@ -58487,8 +59032,9 @@ const spaceLevel = (function () {
     physWorld.sync();
     // alieni: escono senza fine dai portali rossi e si lanciano sul giocatore
     updateAliens(dt, t);
-    // dentro il portale celeste = vittoria
+    // dentro il portale celeste = vittoria; guanti rotti = fra poco si riparte
     checkPortalEntry();
+    updateBreak(dt);
     // fondale e stelle fisse seguono il giocatore in volo: restano infinitamente lontani
     if (skyDome) skyDome.position.copy(camera.position);
     if (starsStatic) starsStatic.position.set(camera.position.x, camera.position.y - 1.7, camera.position.z);
@@ -58645,7 +59191,8 @@ const spaceLevel = (function () {
      prima del piano del portale celeste, dove si entra) e non entra nei corpi
      solidi del livello (stesso mondo fisico della palla: rocce comprese). */
   const FLY_BOX = { x0: -30, x1: 30, y0: -16, y1: 26, z0: -12, z1: -CYAN_C.z - 0.3 };
-  function flying() { return finale.done && boss.state === "fight"; }
+  // (anche coi guanti appena rotti: si resta in aria, fermi, fino alla ripartenza)
+  function flying() { return finale.done && (boss.state === "fight" || boss.state === "broken"); }
   function flyCollide(p, v, r) { physWorld.resolve(p, v, r, SpacePhys.BALL, 0, 0.3); }
   const RAIL = FloorMove.rail(-2.4, 2.4);
 
@@ -76333,14 +76880,16 @@ const HubIntroTalk = (function () {
 
    Una sezione = una voce di SECTIONS:
      { id, tips: battute del consiglio (una alla volta, ognuna ≤ 4 s
-       o tocco), spot: evidenzia la palla (true) o la freccia ("arrow")?,
+       o tocco), spot: evidenzia la palla?,
        enter(): prepara la scena (facoltativo),
        allow(p): il tocco in p è l'azione permessa?,
        done: evento della meccanica vera che la completa, OPPURE
        check(): stato che la completa (controllato a ogni frame),
        noWalk: niente camminata (sezioni della telecamera),
-       walk: -1/+1 = freccia a terra a sinistra/destra e camera girata
-       verso di lei (sezioni dello spostamento) }
+       resetCam: a sezione completata la visuale torna al centro e la
+       sezione dopo parte solo a visuale dritta (fine della telecamera),
+       walk: -1/+1 = a battuta finita freccia a terra a sinistra/destra e
+       camera girata di poco verso di lei (sezioni dello spostamento) }
    I tasti dell'HUD restano spenti (tut-lock) in ogni sezione.
 
    API: start(), update(dt) (dall'update dell'hub), allowDown(p) (09-input
@@ -76351,8 +76900,11 @@ const HubIntroTalk = (function () {
    ============================================================ */
 const HubTutorial = (function () {
   const LOOK_MIN = 0.35;      // rad (~20°): di quanto va girata la visuale per chiudere la sezione dello sguardo
-  const WALK_X = 2.5;         // m: punti del binario a sinistra / a destra delle sezioni dello spostamento
-  const ARROW_AHEAD = 4;      // m: la freccia sta sul parquet davanti al binario, dove la camera la inquadra
+  const WALK_X = 3.5;         // m: punti del binario a sinistra / a destra delle sezioni dello spostamento
+  const ARROW_AHEAD = 4;      // m: la freccia sta sul parquet davanti al binario, ben di lato
+  const ARROW_NDC = 0.6;      // dove cade la freccia sullo schermo dopo il giro della camera: 0 = centro
+                              // (dietro la palla), 1 = bordo; 0,6 = verso il lato, lontano dalla palla (2026-12-06)
+  const ARROW_NDC_Y = 0.4;    // ...e quanto sotto il centro (0 = centro, 1 = bordo basso, dove c'è il dialogo)
   const ARROW_TAP_PX = 80;    // raggio minimo (px) attorno alla freccia in cui il tocco vale...
   const ARROW_TAP_K = 0.13;   // ...o questa frazione dell'altezza dello schermo, se più grande
   let looked = false;         // sezione dello sguardo: il giocatore ha trascinato la visuale
@@ -76375,18 +76927,23 @@ const HubTutorial = (function () {
     { id: "recenter", noWalk: true,
       tips: ["Lost your view? Double tap the screen and the camera snaps back to center."],
       allow: (p) => ball.state !== "ready" || ballZone(p) === 2,
+      resetCam: true,                      // fine sezione: visuale al centro, poi lo spostamento
       done: "recenter" },
-    // 2. LO SPOSTAMENTO SUL BINARIO (2026-12-05): la camera si gira di poco verso una
-    //    FRECCIA a terra (prima a sinistra, poi a destra); passa solo il doppio tocco
-    //    sulla freccia (09c FloorMove), che porta il giocatore esattamente sul punto
-    //    del binario della freccia (walkTarget). Completata ad arrivo avvenuto.
-    { id: "walkLeft", walk: -1, spot: "arrow",
+    // 2. LO SPOSTAMENTO SUL BINARIO (2026-12-05): la palla parla a visuale DRITTA;
+    //    finita la battuta (4 s o tocco) la camera si gira di poco verso una FRECCIA a
+    //    terra, che resta verso il lato dello schermo e non dietro la palla (2026-12-06);
+    //    prima a sinistra, poi a destra. Passa solo il doppio tocco sulla freccia
+    //    (09c FloorMove), che porta il giocatore esattamente sul punto del binario
+    //    della freccia (walkTarget). Completata ad arrivo avvenuto.
+    { id: "walkLeft", walk: -1,
       tips: ["You can also move sideways: double tap the floor where the arrow is to step left."],
       allow: (p) => ball.state !== "ready" || nearArrow(p),
+      resetCam: true,                      // arrivati: visuale al centro prima della sezione dopo
       check: arrived },
-    { id: "walkRight", walk: 1, spot: "arrow",
+    { id: "walkRight", walk: 1,
       tips: ["Now the same thing on the right!"],
       allow: (p) => ball.state !== "ready" || nearArrow(p),
+      resetCam: true,                      // arrivati: visuale al centro prima della sezione dopo
       check: arrived },
     // 3. IL TIRO: palla evidenziata, si può solo afferrarla e tirare.
     //    Completata SOLO dal canestro (2026-12-02): un tiro sbagliato non chiude
@@ -76501,7 +77058,10 @@ const HubTutorial = (function () {
     scene.add(arrow);
   }
 
-  // freccia sul lato side (-1 sinistra, +1 destra) + la camera si gira di poco a guardarla
+  // freccia sul lato side (-1 sinistra, +1 destra) + la camera si gira di poco verso di
+  // lei, quanto basta perché cada a ARROW_NDC dal centro: verso il lato dello schermo,
+  // lontano dalla palla (che sta in basso al centro e prima la copriva). Parte solo a
+  // battuta finita (update), con la visuale dritta mentre la palla parla.
   function showArrow(side) {
     buildArrow();
     const tx = side * WALK_X, tz = playerSpot.z;
@@ -76513,9 +77073,25 @@ const HubTutorial = (function () {
     arrow.rotation.y = side < 0 ? Math.PI : 0;
     arrow.visible = true;
     arrowT = 0;
-    const yawTo = Math.atan2(-(tx - playerSpot.x), az - playerSpot.z);
-    game.camBaseYaw = (game.viewYaw || 0) + wrapAng(yawTo - playerSpot.yaw - (game.viewYaw || 0));
-    game.camBasePitch = game.camHomePitch || 0;
+    // la visuale gira attorno alla camera: angolo della freccia visto da lì, rispetto
+    // al corpo (yaw > 0 = verso sinistra, come 09c)
+    const cx = camera.position.x, cz = -camera.position.z;       // render → fisica
+    const rel = wrapAng(Math.atan2(-(tx - cx), az - cz) - playerSpot.yaw);
+    const tanH = Math.tan(T.MathUtils.degToRad(camera.fov) / 2) * camera.aspect;
+    const off = Math.atan(ARROW_NDC * tanH);         // scarto voluto dal centro dello schermo
+    // si gira solo verso la freccia e solo quanto serve (già abbastanza di lato = fermo)
+    const turn = side < 0 ? Math.max(0, rel - off) : Math.min(0, rel + off);
+    game.camBaseYaw = (game.viewYaw || 0) + wrapAng(turn - (game.viewYaw || 0));
+    // in verticale: inclinazione c della camera che mette la freccia a ARROW_NDC_Y sotto
+    // il centro (D = profondità in avanti, h = quanto sta sotto la camera), poi
+    // tradotta in viewPitch (+ = in su, si somma all'inclinazione della posa, 12-loop)
+    const tanV = Math.tan(T.MathUtils.degToRad(camera.fov) / 2), Y = ARROW_NDC_Y * tanV;
+    const D = Math.hypot(tx - cx, az - cz) * Math.cos(rel - turn);
+    const h = camera.position.y - arrowAt.y;
+    const c = Math.atan((Y * D - h) / (D + Y * h));
+    camera.getWorldDirection(_av);
+    const cNow = Math.asin(Math.max(-1, Math.min(1, _av.y)));
+    game.camBasePitch = c - (cNow - (game.viewPitch || 0));
   }
   function hideArrow() {
     if (arrow) arrow.visible = false;
@@ -76585,8 +77161,7 @@ const HubTutorial = (function () {
   function enterSection(i) {
     cur = i;
     const s = SECTIONS[i];
-    hideArrow();
-    if (s.walk) showArrow(s.walk);                   // spostamento: freccia a terra + camera girata
+    hideArrow();                                     // spostamento: la freccia arriva a battuta finita (update)
     if (s.enter) s.enter();
     lockHud(true);                                   // tasti dell'HUD spenti in ogni sezione
     sayTip(0);
@@ -76627,10 +77202,34 @@ const HubTutorial = (function () {
   // tornata in mano al giocatore (ball.state "ready"), mai con la palla a
   // mezz'aria: intanto waitBall lascia passare il tocco che la riprende
   // (regola dell'1,5 s, 09-input) e update() apre la sezione appena è in mano.
-  let waitBall = false;
+  // REGOLA (2026-12-06): a fine sezione della telecamera (resetCam) la visuale
+  // torna PRIMA al centro e solo a visuale dritta parte la sezione dopo:
+  // intanto waitCam tiene fermi i tocchi (niente nuovo sguardo) e update()
+  // aspetta che la visuale sia arrivata (camCentered).
+  let waitBall = false, waitCam = false;
+  const waiting = () => waitBall || waitCam;
+  function camCentered() {
+    return !game.camMove && !drag.active &&
+      Math.abs(game.viewYaw || 0) < 0.005 &&
+      Math.abs((game.viewPitch || 0) - (game.camHomePitch || 0)) < 0.005;
+  }
   function complete() {
     hideArrow();
     if (cur + 1 >= SECTIONS.length) { cancel(); return; }
+    if (SECTIONS[cur].resetCam) {
+      dropTip();
+      if (game.camMove) mobileLookStop();            // un dito ancora sullo sguardo: si chiude qui
+      const yaw = game.viewYaw || 0;                 // via breve, entro mezzo giro (come 09b)
+      game.viewYaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
+      game.camBaseYaw = 0;
+      game.camBasePitch = game.camHomePitch || 0;    // il ritorno morbido lo fa il loop (12-loop)
+      waitCam = true;
+      return;
+    }
+    nextSection();
+  }
+  // la sezione dopo, appena la palla è in mano
+  function nextSection() {
     if (ball.state === "ready") { enterSection(cur + 1); return; }
     dropTip();
     waitBall = true;
@@ -76638,7 +77237,7 @@ const HubTutorial = (function () {
 
   // la meccanica vera segnala un'azione compiuta dal giocatore
   function notify(ev) {
-    if (on && !waitBall && SECTIONS[cur].done === ev) complete();
+    if (on && !waiting() && SECTIONS[cur].done === ev) complete();
   }
 
   // TIRO (09-input onUp): si annota solo se era a parabola; la sezione la
@@ -76662,26 +77261,18 @@ const HubTutorial = (function () {
     lockHud(false);
     if (gestEl) gestEl.classList.remove("on");     // via il dito disegnato
     hideArrow();                                   // via la freccia a terra
-    on = false; cur = -1; tipT = -1; pending = false; waitBall = false; lastLob = false;
+    on = false; cur = -1; tipT = -1; pending = false; waitBall = false; waitCam = false; lastLob = false;
   }
 
   // DEV 📖 (09-input): tutorial da capo appena si è nell'hub, a viaggio finito
   let pending = false;
   function devStart() { cancel(); pending = true; }
 
-  // anello + buco nello scuro: seguono la palla in mano, o la freccia a terra
-  // nelle sezioni dello spostamento (spot "arrow")
+  // anello attorno alla palla in mano + buco nello scuro, seguono la palla
   function placeSpot() {
     if (!ringEl) return;
-    let bp, r;
-    if (SECTIONS[cur].spot === "arrow") {
-      bp = arrowScreen();
-      if (!bp) return;
-      r = arrowTapR();
-    } else {
-      bp = ballScreenPos();
-      r = Math.max(46, ballScreenRadius(bp) * 2.2);
-    }
+    const bp = ballScreenPos();
+    const r = Math.max(46, ballScreenRadius(bp) * 2.2);
     spotEl.style.setProperty("--x", bp.x + "px");
     spotEl.style.setProperty("--y", bp.y + "px");
     spotEl.style.setProperty("--r", r + "px");
@@ -76693,9 +77284,12 @@ const HubTutorial = (function () {
       start();
       return;
     }
+    if (on && waitCam && camCentered()) { waitCam = false; nextSection(); }
     if (on && waitBall && ball.state === "ready") { waitBall = false; enterSection(cur + 1); }
     // sezioni completate da uno stato (visuale girata, arrivo sulla freccia)
-    if (on && !waitBall && SECTIONS[cur].check && SECTIONS[cur].check()) complete();
+    if (on && !waiting() && SECTIONS[cur].check && SECTIONS[cur].check()) complete();
+    // spostamento: battuta finita (4 s o tocco) → la camera si gira e compare la freccia
+    if (on && !waiting() && SECTIONS[cur].walk && !arrowAt && tipT < 0) showArrow(SECTIONS[cur].walk);
     arrowFrame(dt);
     if (on && tipT >= 0 && (tipT += dt) >= TIP_MAX) hideTip();
     if (on && tipT >= 0 && SECTIONS[cur].spot) placeSpot();
@@ -76704,6 +77298,7 @@ const HubTutorial = (function () {
 
   // il tocco in p è l'azione della sezione in corso?
   function allowDown(p) {
+    if (on && waitCam) return false;               // visuale che torna al centro: tocchi fermi
     if (!on || waitBall) return true;              // in attesa: il tocco riprende la palla
     const s = SECTIONS[cur];
     return s.allow ? s.allow(p) : true;
@@ -76724,7 +77319,7 @@ const HubTutorial = (function () {
                     dove la camminata porta il giocatore (09c goTo). */
   const noWalk = () => on && cur >= 0 && !!SECTIONS[cur].noWalk;
   const holdCam = () => on && cur >= 0 && !!SECTIONS[cur].walk;
-  const walkTarget = () => (on && !waitBall && cur >= 0 && SECTIONS[cur].walk ? walkTo : null);
+  const walkTarget = () => (on && !waiting() && cur >= 0 && SECTIONS[cur].walk ? walkTo : null);
 
   return { start, cancel, devStart, update, allowDown, playerAction, notify, shot, basket, active: () => on, quiet,
            noWalk, holdCam, walkTarget };
