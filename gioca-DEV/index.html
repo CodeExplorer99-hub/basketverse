@@ -25340,7 +25340,7 @@ const Jetpack = (function () {
   const sides = [];                        // un guanto per lato
   let leds = [], tiMat = null;
   let light = null, sparks = null;
-  const st = { thrust: 0, heat: 0, t: 0, cough: 1, coughT: 0 };
+  const st = { thrust: 0, heat: 0, t: 0, cough: 1, coughT: 0, boost: 0 };   // boost: spinta continua (JetFly.boost, 09e), smussata
   /* ---- deterioramento (colpi degli alieni) ---- */
   const DENT = [0, 0, 0.10, 0.16, 0.24];   // rad: quanto è storto il propulsore, per fase
   const SOOT = { glove: 0x8a8079, alu: 0x6a6c70, body: 0x1c1d20, strap: 0x6a1414 };   // colori a fuliggine piena (fase 4)
@@ -26599,6 +26599,11 @@ const Jetpack = (function () {
     st.thrust += (want - st.thrust) * (1 - Math.exp(-(want > st.thrust ? 7 : 8) * dt));
     if (want === 0 && st.thrust < 0.004) st.thrust = 0;
     const th = st.thrust;
+    // spinta continua (2026-12-07): tenendo premuto la fiamma si allunga, si
+    // allarga e brilla di più; spenta torna subito piccola
+    const bw = JetFly.boost();
+    st.boost += (bw - st.boost) * (1 - Math.exp(-(bw > st.boost ? 6 : 12) * dt));
+    const bo = st.boost;
     // guanti ROVINATI dai colpi degli alieni (JetFly.damage 0..1): il fuoco perde
     // colpi, sempre più spesso e più a lungo man mano che si rovinano
     const dmg = JetFly.damage();
@@ -26643,12 +26648,13 @@ const Jetpack = (function () {
       const k = _s.x;
       const u = nz.flame.material.uniforms;
       u.uTime.value = t + i * 3.7;
-      u.uLen.value = (0.11 + 0.30 * th) * (0.94 + 0.06 * flick) * k * 1.25;
-      u.uW.value = 0.13 * k;           // ≥ raggio massimo del pennacchio + turbolenza + alone
+      const bw2 = 1 + 0.25 * bo;       // pennacchio più largo con la spinta continua
+      u.uLen.value = (0.11 + 0.30 * th) * (0.94 + 0.06 * flick) * k * 1.25 * (1 + 1.0 * bo);
+      u.uW.value = 0.13 * k * bw2;     // ≥ raggio massimo del pennacchio + turbolenza + alone
       u.uUp.value = 0.008 * k;
-      u.uRad.value = 0.0255 * k;
-      u.uThrust.value = th;
-      u.uPow.value = (0.55 + 0.75 * th) * flick * fire;
+      u.uRad.value = 0.0255 * k * bw2;
+      u.uThrust.value = Math.min(1, th * (1 + bo));
+      u.uPow.value = (0.55 + 0.75 * th) * flick * fire * (1 + 0.6 * bo);
       nz.flame.visible = fire > 0;
       nz.coreMat.color.setRGB(1.6 * flick * (0.5 + th) * fire, 1.15 * flick * (0.5 + th) * fire, 0.75 * (0.5 + th) * fire);
       nz.exit.getWorldPosition(_d);
@@ -26662,9 +26668,9 @@ const Jetpack = (function () {
     if (light) {
       light.position.copy(_w).multiplyScalar(1 / nl);
       light.position.y -= 0.03;
-      light.intensity = (0.08 + 0.24 * th) * flick * fire;
+      light.intensity = (0.08 + 0.24 * th) * flick * fire * (1 + 0.8 * bo);
     }
-    updateSparks(dt, th);
+    updateSparks(dt, th * (1 + 0.5 * bo));
   }
 
   // da metri a pixel per i Points (scintille, fumo)
@@ -28635,6 +28641,10 @@ function slingPitchPoint(p, cx, cy, cz) {
      (H_MAX di lato, P_MAX in alto/basso): mai indietro, mai di traverso.
      Staccato il dito la spinta si spegne, si plana fino a fermarsi e la
      direzione torna dritta verso il portale.
+   - SPINTA CONTINUA (2026-12-07, richiesta utente): più si tiene premuto e
+     più aumentano velocità e fiamma (fino a BOOST_MAX in BOOST_T s); appena
+     la spinta si spegne (dito staccato, contraccolpo) si ricomincia da capo.
+     La fiamma legge boost() (08l).
    - PC (mouse): tasto sinistro tenuto = il dito; trascinando si sterza.
    - NIENTE TIRI in questa fase: in volo ogni tocco è del volo (grabDown li
      prende tutti, anche quelli sulla palla).
@@ -28666,6 +28676,8 @@ const JetFly = (function () {
   const SPEED = 4.0;           // m/s coi guanti integri
   const HIT_LOSS = 0.15;       // velocità persa a ogni colpo ricevuto
   const SPEED_MIN = 0.3;       // mai sotto il 30%
+  const BOOST_MAX = 2.0;       // spinta continua: velocità massima = 2× quella di partenza
+  const BOOST_T = 4.0;         // s di spinta senza staccare per arrivarci
   const ACCEL = 2.4;           // 1/s: prontezza della spinta (inerzia)
   const GLIDE = 0.9;           // 1/s: senza spinta si rallenta piano fino a fermarsi
   const KICK_DAMP = 1.4;       // 1/s: il contraccolpo si spegne
@@ -28677,7 +28689,7 @@ const JetFly = (function () {
   const H_MAX = 0.60;          // rad (~34°): direzione massima a destra/sinistra
   const P_MAX = 0.45;          // rad (~26°): direzione massima in alto/in basso
   const TURN = 5.07 * 1.5;     // 1/s: prontezza con cui la direzione segue il dito (2026-12-06: 3.0 → 3.9 → 5.07, +30% due volte; 2026-12-07: +50% → 7.6)
-  const VIEW_K = 0.40;         // la visuale gira solo di questa frazione della direzione
+  const VIEW_K = 0.40 * 1.5;   // la visuale gira solo di questa frazione della direzione (2026-12-07: bordi troppo vicini, +50% → 0.60: max ~21° di lato, ~15° su/giù)
   const VIEW_FOLLOW = 4.0 * 1.5;   // 1/s: la visuale insegue il suo angolo (2026-12-07: +50% → 6)
   /* ---- visuale sulle mani (FlyCam) ---- */
   const CAM_FWD = 0.55;        // m: la camera si avvicina alle mani (lungo lo sguardo)
@@ -28710,6 +28722,8 @@ const JetFly = (function () {
   let hits = 0;                // colpi ricevuti (li conta il livello)
   let wasOn = false;
   let push = 0;                // spinta (0..1), per il modello (08l)
+  let boostT = 0;              // s di spinta continua (si azzera appena si spegne)
+  let boostK = 0;              // 0..1: quanto è cresciuta (velocità e fiamma)
   let launched = false;        // primo tocco del volo fatto: palla via, pugni in avanti
   let handK = 0;               // 0 = mani a coppa col pallone … 1 = pugni in avanti
 
@@ -28783,7 +28797,7 @@ const JetFly = (function () {
     const fly = on();
     if (fly !== wasOn) {
       wasOn = fly;
-      vel.set(0, 0, 0); kick.set(0, 0, 0); push = 0; stun = 0;
+      vel.set(0, 0, 0); kick.set(0, 0, 0); push = 0; stun = 0; boostT = boostK = 0;
       headH = headP = 0; pilot = null;
       launched = false; handK = 0; quakeT = 0;
     }
@@ -28823,9 +28837,12 @@ const JetFly = (function () {
 
     // spinta: i guantini si accendono col dito; senza si plana e ci si ferma
     push = live ? 1 : 0;
+    // spinta continua: cresce finché si tiene premuto, spenta si riparte da zero
+    boostT = live ? Math.min(BOOST_T, boostT + dt) : 0;
+    boostK = boostT / BOOST_T;
     const cp = Math.cos(headP);
     _d.set(-Math.sin(headH) * cp, Math.sin(headP), -Math.cos(headH) * cp)
-      .multiplyScalar(live ? SPEED * speedK() : 0);
+      .multiplyScalar(live ? SPEED * speedK() * (1 + (BOOST_MAX - 1) * boostK) : 0);
     vel.lerp(_d, 1 - Math.exp(-(live ? ACCEL : GLIDE) * dt));
     kick.multiplyScalar(Math.exp(-KICK_DAMP * dt));
     if (vel.lengthSq() < 1e-6 && kick.lengthSq() < 1e-6) { vel.set(0, 0, 0); kick.set(0, 0, 0); return; }
@@ -28973,7 +28990,7 @@ const JetFly = (function () {
   }
 
   return { on, down, move, up, held, update, setHits, hurt, knock, camApply, camUnapply, poseHands,
-           thrust: () => push, velocity: () => _out.copy(vel).add(kick),
+           thrust: () => push, boost: () => boostK, velocity: () => _out.copy(vel).add(kick),
            drawnView: () => _pvDrawn,
            // direzione in cui spingono i guantini (versore, coord. scena): dove si va
            heading: () => { const cp = Math.cos(headP); return _hd.set(-Math.sin(headH) * cp, Math.sin(headP), -Math.cos(headH) * cp); },
@@ -57000,7 +57017,8 @@ const SpacePhys = (function () {
            ring: { mesh, rIn, rOut, tint, n } (anello che si sbriciola),
            shield: raggio attorno agli occhi verso cui i pezzi NON volano,
            drift: [Object3D] (oggetti interi spinti via: i massi),
-           far: [Vector3] posti lungo il percorso, farR: [min,max] }
+           far: [Vector3] posti lungo il percorso, farR: [min,max],
+           wild: [Vector3] posti nel tratto finale (rocce più mobili) }
    ============================================================ */
 const SpaceShatter = (function () {
   const HOT = new T.Color(0xff5a18);   // roccia appena rotta, incandescente
@@ -57016,6 +57034,12 @@ const SpaceShatter = (function () {
   const FAR_T = [1.6, 7];              // s: durata del loro volo (min, max)
   const FAR_LEASH = 5;                 // m attorno al loro posto
   const BIT_FADE = [5, 11];            // s dallo scoppio: i detriti minuti rimpiccioliscono fino a sparire
+  // rocce del TRATTO FINALE (spec.wild, 2026-12-07): si muovono di più e in
+  // varie direzioni, cambiando strada spesso, in una zona più larga
+  const WILD_DRIFT = [1.8, 3.6];       // m/s
+  const WILD_WANDER = 1.1;             // rad/s
+  const WILD_TURN = [1.5, 4];          // s fra un cambio di piano di rotta e l'altro
+  const WILD_LEASH = 14;               // m attorno al loro posto
 
   const rnd = (a, b) => a + Math.random() * (b - a);
   const rndR = (r) => rnd(r[0], r[1]);
@@ -57078,10 +57102,13 @@ const SpaceShatter = (function () {
         it.rocks.push(pc);
       }
       // rocce lontane: stesse rocce, scagliate al loro posto lungo il percorso
-      for (const spot of spec.far || []) {
+      const far = spec.far || [], wild = spec.wild || [];
+      for (let i = 0; i < far.length + wild.length; i++) {
+        const spot = i < far.length ? far[i] : wild[i - far.length];
         const pc = piece();
         pc.r = rndR(spec.farR || spec.rockR);
         pc.spot = spot.clone();
+        pc.wild = i >= far.length;
         pc.a = new T.Vector3();
         pc.m = new T.Mesh(rockGeo(pc.r, LOW ? 1 : 2), mat);
         pc.m.visible = false;
@@ -57166,10 +57193,11 @@ const SpaceShatter = (function () {
           pc.a.copy(pc.p);
           pc.flyT = 0;
           pc.fly = Math.min(FAR_T[1], Math.max(FAR_T[0], pc.a.distanceTo(pc.spot) / FAR_SPEED));
-          pc.home = pc.spot; pc.leash = FAR_LEASH;
-          randDir(pc.d).multiplyScalar(rndR(DRIFT));
+          pc.home = pc.spot; pc.leash = pc.wild ? WILD_LEASH : FAR_LEASH;
+          randDir(pc.d).multiplyScalar(rndR(pc.wild ? WILD_DRIFT : DRIFT));
           pc.v.set(0, 0, 0);
           pc.ws = rnd(1, 2.5) / Math.sqrt(pc.r);
+          if (pc.wild) pc.wd = rnd(0.3, 0.9);           // e girano su sé stesse più svelte
         }
         pc.m.position.copy(pc.p);
         pc.m.visible = true;
@@ -57224,14 +57252,19 @@ const SpaceShatter = (function () {
         return;
       }
       pc.wt -= dt;
-      if (!(pc.wt > 0)) { pc.wt = rnd(3, 8); randDir(pc.wa || (pc.wa = new T.Vector3())); pc.wr = rnd(-1, 1) * WANDER; }
+      if (!(pc.wt > 0)) {
+        pc.wt = pc.wild ? rndR(WILD_TURN) : rnd(3, 8);
+        randDir(pc.wa || (pc.wa = new T.Vector3()));
+        pc.wr = rnd(-1, 1) * (pc.wild ? WILD_WANDER : WANDER);
+        if (pc.wild && Math.random() < 0.3) pc.wr = (pc.wr < 0 ? -1 : 1) * WILD_WANDER * 2.2;   // ogni tanto una svolta netta
+      }
       pc.d.applyAxisAngle(pc.wa, pc.wr * dt);
       _d.subVectors(pc.home || it.spec.c, pc.p);
       if (_d.lengthSq() > (pc.home ? pc.leash : it.R + LEASH) ** 2) {
         // troppo lontano: la deriva gira (piano) verso il centro della zona
         const dl = pc.d.length();
         _d.normalize().multiplyScalar(dl);
-        pc.d.lerp(_d, 1 - Math.exp(-0.8 * dt)).setLength(dl);
+        pc.d.lerp(_d, 1 - Math.exp(-(pc.wild ? 1.6 : 0.8) * dt)).setLength(dl);
       }
       pc.cool = Math.max(0, pc.cool - dt);
       pc.v.sub(pc.d).multiplyScalar(decay).add(pc.d);
@@ -57533,7 +57566,8 @@ const spaceLevel = (function () {
   // aggiunti (PATH_OLD_Z → portale) sono il tratto nuovo, per ora vuoto.
   const PATH_OLD_Z = -160;
   const CYAN_C = new T.Vector3(0, 8, PATH_OLD_Z * 1.6);
-  const CYAN_R = 8.0;
+  // 2026-12-07 (richiesta utente): portale celeste +150% (8 → 20 m), stessa posizione
+  const CYAN_R = 8.0 * 2.5;
   const CYAN_COLORS = { a: 0x1aa8d8, b: 0x7ff0ff };
   let cyan = null, cyanHalo = null, cyanOpen = false;
   let farSaved = null;                           // far della camera prima di vedere il portale celeste
@@ -57545,11 +57579,42 @@ const spaceLevel = (function () {
   const RED_OPEN = 1.4, RED_GAP = 0.7;           // s per aprirsi, sfasamento fra un portale e l'altro
   const SPAWN_DIST = 70;                         // m: escono solo dai portali abbastanza vicini
   const SPAWN_MIN = 18;                          // m: e non troppo vicini (serve il tempo per schivarli)
-  const reds = [];                               // { p, g, c, n, u, v, k, snd }
+  const reds = [];                               // { p, g, c, n, u, v, k, snd, fin }
   let redT = 0;
 
+  // TRATTO FINALE (2026-12-07, richiesta utente: lo spazio lasciato libero fra
+  // PATH_OLD_Z e il portale celeste):
+  // - la visuale si illumina di celeste dalla luce del portale, sempre di più
+  //   man mano che ci si entra (da CYAN_LIT_Z0 a CYAN_LIT_Z1 è al massimo)
+  // - asteroidi che si muovono di più, in varie direzioni (spec.wild nello shatter)
+  // - altri portali rossi attorno al celeste (RED_FINAL), che arrivano appena si
+  //   entra nel tratto: da lì escono alieni come dagli altri
+  const CYAN_LIT_Z0 = PATH_OLD_Z, CYAN_LIT_Z1 = PATH_OLD_Z - 45;
+  const CYAN_LIGHT = 2.4, CYAN_FILL = 1.1;       // intensità al massimo: luce dal portale, bagno celeste
+  const SUN_DIM = 0.55;                          // il sole caldo si abbassa (−55%): domina il celeste
+  // (2026-12-07, richiesta utente: +3 portali sul perimetro del celeste, ultimi tre)
+  const RED_FINAL = [[-30, 14, -238], [30, 4, -242], [-26, -8, -246], [27, 22, -236], [-14, 30, -244], [14, -14, -240],
+                     [13, 32, -243], [-6, -19, -239], [23, -7, -245]];
+  const RED_FINAL_N = LOW ? 6 : 9;
+  // si aprono a INTERVALLI IRREGOLARI fra loro (s fra uno e il successivo, a
+  // caso a ogni entrata nel tratto) e appena uno appare ne escono subito
+  // FIN_BURST alieni, uno dietro l'altro (FIN_BURST_GAP s)
+  const FIN_GAP = [0.2, 2.8];
+  const FIN_BURST = 2, FIN_BURST_GAP = 0.35;
+  const FIN_BURST_AT = 0.45;                     // apertura del portale (0..1) a cui escono
+  let finT = -1;                                 // s da quando si è entrati nel tratto finale (−1 = non ancora)
+  let cyanLight = null, cyanFill = null;
+
   // --- ALIENI della boss (modello condiviso 05j-alien.js, lo stesso del garage) ---
-  const ALIEN_POOL = LOW ? 8 : 12;               // alieni in scena al massimo (escono senza fine)
+  // NUMERO E AGGRESSIVITÀ (2026-12-07, richiesta utente): +30% nel primo tratto,
+  // +60% nel tratto finale (dove sta il giocatore). Numero = alieni in scena al
+  // massimo e frequenza delle uscite; aggressività (di chi esce dai portali di
+  // quel tratto) = picchiata, accelerazione e sterzata. Il punto in cui smette
+  // di correggere resta a ALIEN_COMMIT s dall'impatto: il tempo per schivare c'è.
+  const ALIEN_K_PATH = 1.3, ALIEN_K_FINAL = 1.6;
+  const ALIEN_BASE = LOW ? 8 : 12;               // alieni in scena al massimo (escono senza fine), prima del ritocco
+  const alienCap = (k) => Math.round(ALIEN_BASE * k);
+  const ALIEN_POOL = alienCap(ALIEN_K_FINAL);    // il pool basta per il tratto più fitto
   const ALIEN_R = 0.7;                           // raggio del modello (garage 0.55)
   const ALIEN_EVERY = [1.1, 2.2];                // s fra un'uscita e la successiva
   const ALIEN_EMERGE = [0.7, 1.0];               // s per uscire dal portale
@@ -58085,8 +58150,9 @@ const spaceLevel = (function () {
     asteroidGone = false;
     swapStars(false);
     // portali: rossi e celeste chiusi, far della camera com'era
-    for (const r of reds) { r.k = 0; r.snd = false; r.p.setReveal(0, 0); }
+    for (const r of reds) { r.k = 0; r.snd = false; r.burst = 0; r.p.setReveal(0, 0); }
     redT = 0;
+    finT = -1;
     cyanOpen = false;
     if (cyan) cyan.setReveal(0, 0);
     if (cyanHalo) { cyanHalo.visible = false; cyanHalo.material.opacity = 0; }
@@ -58394,20 +58460,75 @@ const spaceLevel = (function () {
     game.viewPitch = game.camBasePitch = 0;
   }
 
-  // i portali rossi si aprono uno dopo l'altro appena si comincia a volare
+  // i portali rossi si aprono uno dopo l'altro appena si comincia a volare;
+  // quelli attorno al celeste (fin) arrivano quando si entra nel tratto finale
   function updateReds(dt, t) {
     if (boss.state === "fight") {
       redT += dt;
-      reds.forEach((r, i) => {
-        const k = Math.max(0, Math.min(1, (redT - i * RED_GAP) / RED_OPEN));
-        if (k <= 0 || r.k >= 1) return;
+      if (finT >= 0) finT += dt;
+      else if (eyePos(_eye).z < PATH_OLD_Z) {
+        // entrati nel tratto finale: i suoi portali arrivano a intervalli
+        // irregolari, in ordine a caso
+        finT = 0;
+        const fins = reds.filter((r) => r.fin && r.k < 1);
+        for (let a = fins.length - 1; a > 0; a--) { const b = (Math.random() * (a + 1)) | 0; [fins[a], fins[b]] = [fins[b], fins[a]]; }
+        let at = 0;
+        for (const r of fins) { r.at = at; at += rndIn(FIN_GAP); }
+      }
+      let i = 0;
+      for (const r of reds) {
+        const at = r.fin ? (finT < 0 ? -1 : finT - r.at) : redT - (i++) * RED_GAP;
+        const k = Math.max(0, Math.min(1, at / RED_OPEN));
+        if (k <= 0 || r.k >= 1) continue;
         if (!r.snd) { r.snd = true; AudioFX.playBlackHoleOpen(); }
+        // appena apparso, ne escono subito i suoi alieni
+        if (r.fin && r.k < FIN_BURST_AT && k >= FIN_BURST_AT) { r.burst = FIN_BURST; r.burstT = 0; }
         r.k = k;
         const e = k * k * (3 - 2 * k);
         r.p.setReveal(e, e);
-      });
+      }
+      // uscite immediate dai portali finali appena apparsi (se l'alieno non
+      // può ancora uscire — pool pieno, punto fuori dallo schermo — riprova)
+      for (const r of reds) {
+        if (!(r.burst > 0)) continue;
+        if (r.c.z > eyePos(_eye).z - RED_R) { r.burst = 0; continue; }   // già superato: niente uscite alle spalle
+        r.burstT -= dt;
+        if (r.burstT > 0) continue;
+        if (spawnAlien(r)) { r.burst--; r.burstT = FIN_BURST_GAP; }
+      }
+    } else {
+      for (const r of reds) r.burst = 0;
     }
     for (const r of reds) r.p.update(dt, t);
+  }
+
+  // TRATTO FINALE: la visuale si illumina di celeste dal portale. Da CYAN_LIT_Z0
+  // a CYAN_LIT_Z1 sale una luce celeste che arriva dal portale (sul lato delle
+  // cose rivolto a lui) e un bagno celeste su tutto; il sole caldo cala, il
+  // fondale si tinge e l'alone del portale si fa più forte
+  const _cDir = new T.Vector3(), _domeW = new T.Color(1, 1, 1), _domeC = new T.Color(0.55, 0.9, 1.0);
+  let sunBase = -1;
+  function updateCyanGlow() {
+    let k = 0;
+    if (cyanOpen && finale.done) {
+      eyePos(_eye);
+      const x = Math.max(0, Math.min(1, (CYAN_LIT_Z0 - _eye.z) / (CYAN_LIT_Z0 - CYAN_LIT_Z1)));
+      k = x * x * (3 - 2 * x);
+    }
+    if (cyanLight) {
+      cyanLight.intensity = CYAN_LIGHT * k;
+      _cDir.subVectors(CYAN_C, _eye).normalize();
+      cyanLight.target.position.copy(_eye);
+      cyanLight.position.copy(_eye).addScaledVector(_cDir, 20);
+    }
+    if (cyanFill) cyanFill.intensity = CYAN_FILL * k;
+    const sun = lights[0];
+    if (sun) {
+      if (sunBase < 0) sunBase = sun.intensity;
+      sun.intensity = sunBase * (1 - SUN_DIM * k);
+    }
+    if (skyDome) skyDome.material.color.copy(_domeW).lerp(_domeC, k);
+    if (cyanHalo && cyanOpen && finale.done) cyanHalo.material.opacity = 0.5 + 0.35 * k;
   }
 
 /* ▼ continua in 18-level-space_3.js */
@@ -58486,7 +58607,7 @@ const spaceLevel = (function () {
       aliens.push({
         g, clip, state: "idle", t: 0, dur: 0, size: 1, speed: 0, homing: true, struck: false,
         start: new T.Vector3(), pos: new T.Vector3(), vel: new T.Vector3(), n: new T.Vector3(0, 0, 1),
-        seed: [0, 0, 0, 0], roll: 0, mo: 0, mg: 0, sq: 0
+        seed: [0, 0, 0, 0], roll: 0, mo: 0, mg: 0, sq: 0, ag: 1
       });
     }
   }
@@ -58545,6 +58666,7 @@ const spaceLevel = (function () {
     eyePos(_eye);
     let pick = null, n = 0;
     for (const r of reds) {
+      if (r.burst > 0) continue;                  // ha già i suoi alieni in uscita (updateReds)
       const d = r.c.distanceTo(_eye);
       if (r.k < 1 || d > SPAWN_DIST || d < SPAWN_MIN) continue;
       if (r.c.z > _eye.z - RED_R) continue;       // scena: z più grande = dietro; solo portali tutti davanti (scontro frontale)
@@ -58555,11 +58677,17 @@ const spaceLevel = (function () {
     return pick;
   }
 
-  // un alieno libero del pool sbuca da un punto a caso dello specchio di un portale rosso
-  function spawnAlien() {
+  // fattore +30% / +60% (numero e aggressività): il tratto in cui si vola
+  const alienK = () => (eyePos(_eye).z < PATH_OLD_Z ? ALIEN_K_FINAL : ALIEN_K_PATH);
+  const alienBusy = () => aliens.reduce((n, q) => n + (q.state === "idle" ? 0 : 1), 0);
+
+  // un alieno libero del pool sbuca da un punto a caso dello specchio di un
+  // portale rosso (force: quel portale, appena apparso; true se è uscito)
+  function spawnAlien(force) {
+    if (alienBusy() >= alienCap(alienK())) return false;
     const a = aliens.find((q) => q.state === "idle");
-    const r = a && pickRed();
-    if (!r) return;
+    const r = a && (force || pickRed());
+    if (!r) return false;
     a.size = 0.85 + Math.random() * 0.3;
     // punto d'uscita a caso nello specchio, ma tutto sullo schermo (si vede uscire)
     let ok = false;
@@ -58568,15 +58696,17 @@ const spaceLevel = (function () {
       a.start.copy(r.c).addScaledVector(r.u, Math.cos(ang) * rr).addScaledVector(r.v, Math.sin(ang) * rr);
       ok = inView(a.start, ALIEN_R * a.size);
     }
-    if (!ok) return;
+    if (!ok) return false;
     a.n.copy(r.n);
     a.clip.setFromNormalAndCoplanarPoint(r.n, r.c);   // la parte ancora "dentro" non si vede
     a.state = "emerge"; a.t = 0; a.dur = rndIn(ALIEN_EMERGE);
     for (let k = 0; k < 4; k++) a.seed[k] = Math.random() * 100;
     a.vel.set(0, 0, 0); a.roll = 0;
     a.homing = true; a.struck = false;
-    a.speed = rndIn(ALIEN_SPEED);
+    a.ag = r.fin ? ALIEN_K_FINAL : ALIEN_K_PATH;    // aggressività del tratto del suo portale
+    a.speed = rndIn(ALIEN_SPEED) * a.ag;
     a.g.visible = false;
+    return true;
   }
 
   // l'alieno tocca il giocatore? HITBOX VERA (2026-12-06, richiesta utente: prima
@@ -58675,7 +58805,7 @@ const spaceLevel = (function () {
     // uscite senza fine, una ogni ALIEN_EVERY s (finché ce n'è uno libero nel pool)
     if (swarm.active) {
       swarm.timer -= dt;
-      if (swarm.timer <= 0) { spawnAlien(); swarm.timer = rndIn(ALIEN_EVERY); }
+      if (swarm.timer <= 0) { spawnAlien(); swarm.timer = rndIn(ALIEN_EVERY) / alienK(); }
     }
     const ss = (x) => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); };
 
@@ -58743,13 +58873,13 @@ const spaceLevel = (function () {
             const ang = _aDir.angleTo(_aTmp);
             if (ang > 1e-4) {
               _aAx.crossVectors(_aDir, _aTmp);
-              if (_aAx.lengthSq() > 1e-10) _aDir.applyAxisAngle(_aAx.normalize(), Math.min(ang, ALIEN_TURN * dt));
+              if (_aAx.lengthSq() > 1e-10) _aDir.applyAxisAngle(_aAx.normalize(), Math.min(ang, ALIEN_TURN * a.ag * dt));
             }
             a.vel.copy(_aDir).multiplyScalar(sp);
           }
         }
         // prende velocità fino alla sua picchiata
-        const ns = Math.min(a.speed, sp + ALIEN_ACC * dt);
+        const ns = Math.min(a.speed, sp + ALIEN_ACC * a.ag * dt);
         if (sp > 1e-4) a.vel.multiplyScalar(ns / sp);
         // scansa gli ostacoli (rocce, detriti, braccio…)
         if (physWorld.probe(a.pos, alienR(a) + AVOID_M, _hit, SpacePhys.ACTORS)) {
@@ -59113,25 +59243,50 @@ const spaceLevel = (function () {
     })();
     let farAt = 0;
     const farOf = (key) => farSpots.slice(farAt, (farAt += FAR_N[key]));
+    // TRATTO FINALE (2026-12-07): altre rocce scagliate fin là, che poi si
+    // muovono di più e in varie direzioni (shatter: spec.wild); fino a poco
+    // prima del portale celeste, mai davanti ai portali rossi del tratto
+    const WILD_N = { amber: cnt(6), hoopPlanet: cnt(5), asteroid: cnt(4), ice: cnt(5), red: cnt(4) };
+    const wildSpots = (() => {
+      const n = Object.values(WILD_N).reduce((a, b) => a + b, 0);
+      const A = new T.Vector3(CYAN_C.x, CYAN_C.y, PATH_OLD_Z + 5), B = new T.Vector3(CYAN_C.x, CYAN_C.y, CYAN_C.z + 22);
+      const red = RED_FINAL.map((r) => new T.Vector3().fromArray(r));
+      const out = [];
+      for (let i = 0; i < n; i++) {
+        const p = new T.Vector3();
+        for (let tries = 0; tries < 10; tries++) {
+          const k = (i + Math.random()) / n;
+          const rr = Math.random() < 0.34 ? Math.random() * 4 : 4 + Math.random() * 12;
+          const an = Math.random() * Math.PI * 2;
+          p.lerpVectors(A, B, k).add(_aTmp.set(Math.cos(an) * rr, Math.sin(an) * rr * 0.8, 0));
+          if (red.every((c) => c.distanceTo(p) > RED_R + 6)) break;
+        }
+        out.push(p);
+      }
+      for (let i = out.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [out[i], out[j]] = [out[j], out[i]]; }
+      return out;
+    })();
+    let wildAt = 0;
+    const wildOf = (key) => wildSpots.slice(wildAt, (wildAt += WILD_N[key]));
     shatter.add({ key: "amber", hide: [amberG], c: TARGETS[0].c, e: new T.Vector3(6, 6, 6),
                   mat: amberP.mesh.material, dust: 0xe0b070, rocks: cnt(10), rockR: [1.1, 2.4],
-                  far: farOf("amber"), farR: [1.3, 2.8],
+                  far: farOf("amber"), wild: wildOf("amber"), farR: [1.3, 2.8],
                   bits: cnt(120), bitR: [0.08, 0.35], speed: [2.5, 6], ring: ringOf(amberP, 6, 0xe1cda5) });
     shatter.add({ key: "hoopPlanet", hide: [hoopPlanet, cracks], c: TARGETS[1].c, e: new T.Vector3(5, 5, 5),
                   mat: hoopP.mesh.material, dust: 0xa996ff, rocks: cnt(9), rockR: [1.0, 2.1],
-                  far: farOf("hoopPlanet"), farR: [1.2, 2.5],
+                  far: farOf("hoopPlanet"), wild: wildOf("hoopPlanet"), farR: [1.2, 2.5],
                   bits: cnt(110), bitR: [0.07, 0.3], speed: [2, 5] });
     shatter.add({ key: "asteroid", hide: [rock], c: ROCK_C, e: ROCK_E,
                   mat: rock.material, dust: 0x9a9080, rocks: cnt(10), rockR: [0.8, 1.6],
-                  far: farOf("asteroid"), farR: [1.0, 2.2],
+                  far: farOf("asteroid"), wild: wildOf("asteroid"), farR: [1.0, 2.2],
                   bits: cnt(110), bitR: [0.05, 0.25], speed: [1.5, 4], shield: 3.2, drift: boulders });
     shatter.add({ key: "ice", hide: [iceG], c: TARGETS[3].c, e: new T.Vector3(4, 4, 4),
                   mat: iceP.mesh.material, dust: 0x9fd4ff, rocks: cnt(8), rockR: [0.9, 1.9],
-                  far: farOf("ice"), farR: [1.2, 2.5],
+                  far: farOf("ice"), wild: wildOf("ice"), farR: [1.2, 2.5],
                   bits: cnt(100), bitR: [0.06, 0.28], speed: [2, 5], ring: ringOf(iceP, 4, 0xbed7eb) });
     shatter.add({ key: "red", hide: [redG], c: TARGETS[4].c, e: new T.Vector3(1.8, 1.8, 1.8),
                   mat: redP.mesh.material, dust: 0xd07050, rocks: cnt(5), rockR: [0.5, 1.0],
-                  far: farOf("red"), farR: [0.9, 1.8],
+                  far: farOf("red"), wild: wildOf("red"), farR: [0.9, 1.8],
                   bits: cnt(60), bitR: [0.04, 0.16], speed: [1.5, 4] });
 
     // --- titolo d'ingresso: "SPACE" (rosso lacca standard) + sottotitolo dorato ---
@@ -59188,9 +59343,12 @@ const spaceLevel = (function () {
 
     // PORTALI ROSSI sparsi lungo la strada verso il portale celeste: guardano la
     // strada (un po' indietro, verso chi arriva). Una sola veduta per tutti.
-    for (let i = 0; i < RED_N; i++) {
-      const c = new T.Vector3().fromArray(RED_SPOTS[i]);
-      const nrm = new T.Vector3(0, 5, c.z + 22).sub(c).normalize();
+    // (+ quelli del tratto finale, attorno al celeste: guardano chi arriva, più di fronte)
+    const redAt = RED_SPOTS.slice(0, RED_N).concat(RED_FINAL.slice(0, RED_FINAL_N));
+    for (let i = 0; i < redAt.length; i++) {
+      const fin = i >= RED_N;
+      const c = new T.Vector3().fromArray(redAt[i]);
+      const nrm = (fin ? new T.Vector3(0, 8, c.z + 40) : new T.Vector3(0, 5, c.z + 22)).sub(c).normalize();
       const p = makeRiftPortal({
         dim: { H: 40, HX: 0, HZ: 0, CH: 0, RIFT: { x: 0, z: 0, y: 0, R: RED_R } }, id: "space-red-" + i,
         colors: PORTAL_COLORS, view: redViewTex
@@ -59205,7 +59363,8 @@ const spaceLevel = (function () {
       p.setTear(0, 0, 0, 0, 0);
       p.setReveal(0, 0);
       reds.push({ p, g, c, n: nrm, u: new T.Vector3(1, 0, 0).applyQuaternion(g.quaternion),
-                  v: new T.Vector3(0, 1, 0).applyQuaternion(g.quaternion), k: 0, snd: false });
+                  v: new T.Vector3(0, 1, 0).applyQuaternion(g.quaternion), k: 0, snd: false, fin,
+                  at: 0, burst: 0, burstT: 0 });
     }
 
     // PORTALE CELESTE, la meta: lontanissimo davanti al giocatore, guarda verso
@@ -59226,6 +59385,13 @@ const spaceLevel = (function () {
     cyanHalo.position.copy(CYAN_C).add(new T.Vector3(0, 0, -0.5));
     cyanHalo.visible = false;
     world.add(cyanHalo);
+    // LUCE CELESTE del portale nel tratto finale: sempre in scena (spente a
+    // intensità 0, così accenderle non ricompila gli shader): una luce dal
+    // portale verso il giocatore + un bagno celeste su tutto (updateCyanGlow)
+    cyanLight = new T.DirectionalLight(0x8ff4ff, 0);
+    world.add(cyanLight); world.add(cyanLight.target);
+    cyanFill = new T.HemisphereLight(0x9ff4ff, 0x0b3f6e, 0);
+    world.add(cyanFill);
 
     // gli alieni che usciranno dai portali rossi (pool, nascosti fino al finale)
     buildAliens(world);
@@ -59379,6 +59545,7 @@ const spaceLevel = (function () {
     if (portal) portal.update(dt, t);
     if (cyan) cyan.update(dt, t);
     updateReds(dt, t);
+    updateCyanGlow();
     // la mano della spazzata tocca un pianeta → scoppia
     sweepContacts();
     // rocce e detriti dei corpi distrutti: volano via, poi fluttuano nella zona;
