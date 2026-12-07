@@ -28642,7 +28642,7 @@ const JetFly = (function () {
   const SPEED = 4.0;           // m/s coi guanti integri
   const HIT_LOSS = 0.15;       // velocità persa a ogni colpo ricevuto
   const SPEED_MIN = 0.3;       // mai sotto il 30%
-  const BOOST_MAX = 2.0;       // spinta continua: velocità massima = 2× quella di partenza
+  const BOOST_MAX = 1.5;       // spinta continua: velocità massima = 1,5× quella di partenza (2026-12-07: aumento dimezzato, 2× → 1,5×)
   const BOOST_T = 4.0;         // s di spinta senza staccare per arrivarci
   const ACCEL = 2.4;           // 1/s: prontezza della spinta (inerzia)
   const GLIDE = 0.9;           // 1/s: senza spinta si rallenta piano fino a fermarsi
@@ -57540,8 +57540,11 @@ const spaceLevel = (function () {
 
   // PORTALI ROSSI sparsi lungo la strada: da qui escono gli alieni
   const RED_R = 3.0;
-  const RED_SPOTS = [[-14, 6, -40], [16, 2, -62], [-12, 14, -88], [13, 10, -112], [-6, -6, -134]];
-  const RED_N = LOW ? 4 : 5;
+  // (2026-12-07, richiesta utente: +3 portali nel tratto iniziale, nei vuoti
+  // più larghi: in alto a −51, in basso a −100, l'ultimo a −150)
+  const RED_SPOTS = [[-14, 6, -40], [4, 16, -51], [16, 2, -62], [-12, 14, -88], [-2, -9, -100], [13, 10, -112],
+                     [-6, -6, -134], [15, 18, -150]];
+  const RED_N = LOW ? 7 : 8;
   const RED_OPEN = 1.4, RED_GAP = 0.7;           // s per aprirsi, sfasamento fra un portale e l'altro
   const SPAWN_DIST = 70;                         // m: escono solo dai portali abbastanza vicini
   const SPAWN_MIN = 18;                          // m: e non troppo vicini (serve il tempo per schivarli)
@@ -57558,17 +57561,25 @@ const spaceLevel = (function () {
   const CYAN_LIT_Z0 = PATH_OLD_Z, CYAN_LIT_Z1 = PATH_OLD_Z - 45;
   const CYAN_LIGHT = 2.4, CYAN_FILL = 1.1;       // intensità al massimo: luce dal portale, bagno celeste
   const SUN_DIM = 0.55;                          // il sole caldo si abbassa (−55%): domina il celeste
-  // (2026-12-07, richiesta utente: +3 portali sul perimetro del celeste, ultimi tre)
-  const RED_FINAL = [[-30, 14, -238], [30, 4, -242], [-26, -8, -246], [27, 22, -236], [-14, 30, -244], [14, -14, -240],
-                     [13, 32, -243], [-6, -19, -239], [23, -7, -245]];
-  const RED_FINAL_N = LOW ? 6 : 9;
+  // (2026-12-07, richiesta utente: +4 portali, 9 → 13, distribuiti a passo
+  // uguale tutto attorno al perimetro del celeste; raggio e profondità
+  // alternati di poco perché l'anello non sembri disegnato col compasso)
+  const RED_FINAL_N = LOW ? 10 : 13;
+  const RED_FINAL = Array.from({ length: RED_FINAL_N }, (_, i) => {
+    const a = Math.PI / 2 + 0.2 + (i / RED_FINAL_N) * Math.PI * 2;
+    const r = CYAN_R + (i % 2 ? 10.5 : 7.5);                       // 27.5 / 30.5 m dal centro
+    const z = [-238, -243, -236, -245, -240][i % 5];
+    return [CYAN_C.x + Math.cos(a) * r, CYAN_C.y + Math.sin(a) * r, z];
+  });
   // si aprono a INTERVALLI IRREGOLARI fra loro (s fra uno e il successivo, a
   // caso a ogni entrata nel tratto) e appena uno appare ne escono subito
   // FIN_BURST alieni, uno dietro l'altro (FIN_BURST_GAP s)
   const FIN_GAP = [0.2, 2.8];
   const FIN_BURST = 2, FIN_BURST_GAP = 0.35;
   const FIN_BURST_AT = 0.45;                     // apertura del portale (0..1) a cui escono
-  let finT = -1;                                 // s da quando si è entrati nel tratto finale (−1 = non ancora)
+  // (2026-12-07, richiesta utente: cominciano 10 s PRIMA di entrare nel tratto)
+  const FIN_EARLY = 10;
+  let finT = -1;                                 // s da quando sono partiti i portali finali (−1 = non ancora)
   let cyanLight = null, cyanFill = null;
 
   // --- ALIENI della boss (modello condiviso 05j-alien.js, lo stesso del garage) ---
@@ -58426,20 +58437,34 @@ const spaceLevel = (function () {
     game.viewPitch = game.camBasePitch = 0;
   }
 
+  // tratto finale in arrivo: già dentro, o ci si arriva entro FIN_EARLY s
+  // alla velocità di volo attuale (scena: avanti = z che cala)
+  function finSoon() {
+    const z = eyePos(_eye).z;
+    if (z < PATH_OLD_Z) return true;
+    const vz = JetFly.velocity().z;
+    return vz < -0.5 && (z - PATH_OLD_Z) / -vz <= FIN_EARLY;
+  }
+
   // i portali rossi si aprono uno dopo l'altro appena si comincia a volare;
   // quelli attorno al celeste (fin) arrivano quando si entra nel tratto finale
   function updateReds(dt, t) {
     if (boss.state === "fight") {
       redT += dt;
       if (finT >= 0) finT += dt;
-      else if (eyePos(_eye).z < PATH_OLD_Z) {
-        // entrati nel tratto finale: i suoi portali arrivano a intervalli
-        // irregolari, in ordine a caso
+      else if (finSoon()) {
+        // FIN_EARLY s prima di entrare nel tratto finale: i suoi portali
+        // arrivano a intervalli irregolari, saltando attorno all'anello (passo
+        // ~0.38 del giro, partenza a caso) così ogni lato del celeste si
+        // riempie subito, senza buchi da una parte (2026-12-07, richiesta utente)
         finT = 0;
         const fins = reds.filter((r) => r.fin && r.k < 1);
-        for (let a = fins.length - 1; a > 0; a--) { const b = (Math.random() * (a + 1)) | 0; [fins[a], fins[b]] = [fins[b], fins[a]]; }
+        const n = fins.length, gcd = (a, b) => (b ? gcd(b, a % b) : a);
+        let step = Math.max(1, Math.round(n * 0.382));
+        while (n > 1 && gcd(step, n) !== 1) step++;
+        const s0 = (Math.random() * n) | 0;
         let at = 0;
-        for (const r of fins) { r.at = at; at += rndIn(FIN_GAP); }
+        for (let j = 0; j < n; j++) { fins[(s0 + j * step) % n].at = at; at += rndIn(FIN_GAP); }
       }
       let i = 0;
       for (const r of reds) {
@@ -58668,6 +58693,7 @@ const spaceLevel = (function () {
     a.state = "emerge"; a.t = 0; a.dur = rndIn(ALIEN_EMERGE);
     for (let k = 0; k < 4; k++) a.seed[k] = Math.random() * 100;
     a.vel.set(0, 0, 0); a.roll = 0;
+    a.mo = a.mg = a.sq = 0;                          // faccia da capo (prima restava quella del volo prima: fauci spalancate all'uscita)
     a.homing = true; a.struck = false;
     a.ag = r.fin ? ALIEN_K_FINAL : ALIEN_K_PATH;    // aggressività del tratto del suo portale
     a.speed = rndIn(ALIEN_SPEED) * a.ag;
@@ -58768,10 +58794,15 @@ const spaceLevel = (function () {
 
   function updateAliens(dt, t) {
     takeView();                                  // l'inquadratura del frame scorso (uscite e "in visuale")
-    // uscite senza fine, una ogni ALIEN_EVERY s (finché ce n'è uno libero nel pool)
+    // uscite senza fine, una ogni ALIEN_EVERY s (finché ce n'è uno libero nel pool).
+    // FIX 2026-12-07 (uscite irregolari): il conto riparte solo se l'alieno è
+    // USCITO DAVVERO. Prima un tentativo andato a vuoto (pool pieno, nessun
+    // portale a tiro o in visuale, punto d'uscita fuori dallo schermo) bruciava
+    // comunque un intervallo intero: buchi di secondi a caso fra un'uscita e
+    // l'altra. Ora, scaduto il tempo, riprova a ogni frame finché ne esce uno.
     if (swarm.active) {
-      swarm.timer -= dt;
-      if (swarm.timer <= 0) { spawnAlien(); swarm.timer = rndIn(ALIEN_EVERY) / alienK(); }
+      swarm.timer = Math.max(0, swarm.timer - dt);
+      if (swarm.timer <= 0 && spawnAlien()) swarm.timer = rndIn(ALIEN_EVERY) / alienK();
     }
     const ss = (x) => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); };
 
