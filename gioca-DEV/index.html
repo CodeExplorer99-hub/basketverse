@@ -786,6 +786,8 @@ return fetch(m[1]).then(function(r){if(!r.ok)throw new Error(m[0]+" "+r.status);
     box-shadow: 0 0 16px rgba(255,182,46,.75), 0 0 4px rgba(255,214,120,.9) inset;
   }
 
+/* ▼ continua in game_2.css */
+/* ▲ seguito di game.css (parte 2/3): stesso scope, non è un file a sé */
   /* ---------- Cutscene del portale (viaggio dimensionale) ---------- */
   /* ============================================================
      SCHEDA DEL GIOCATORE — bottone-crest + overlay statistiche
@@ -1467,6 +1469,8 @@ return fetch(m[1]).then(function(r){if(!r.ok)throw new Error(m[0]+" "+r.status);
     cursor: pointer; z-index: 2;
   }
 
+/* ▼ continua in game_3.css */
+/* ▲ seguito di game.css (parte 3/3): stesso scope, non è un file a sé */
   /* ============================================================
      SFIDA 1 vs 1 — 19-level-arena.js
      ============================================================ */
@@ -3971,6 +3975,8 @@ const AudioFX = {
     }
   },
 
+/* ▼ continua in 03-audio_2.js */
+/* ▲ seguito di 03-audio.js (parte 2/2): stesso scope, non è un file a sé */
   /* RISATA MALEFICA degli alieni — sintesi a formanti di una voce vera:
        · sorgente glottale: dente di sega grave (~92 Hz) con inclinazione
          spettrale, JITTER (micro-oscillazioni casuali dell'intonazione) e
@@ -9553,6 +9559,8 @@ const CrowdFans = (function () {
     return field;
   }
 
+/* ▼ continua in 05g-crowd-fans_2.js */
+/* ▲ seguito di 05g-crowd-fans.js (parte 2/3): stesso scope, non è un file a sé */
   /* =========================================================
      BUSTO E VESTITI
      ========================================================= */
@@ -9828,6 +9836,8 @@ const CrowdFans = (function () {
     }
   }
 
+/* ▼ continua in 05g-crowd-fans_3.js */
+/* ▲ seguito di 05g-crowd-fans.js (parte 3/3): stesso scope, non è un file a sé */
   /* =========================================================
      GAMBE DA SEDUTO, SCARPE, SEGGIOLINO, SECCHIELLO
      ---------------------------------------------------------
@@ -12651,6 +12661,8 @@ const AlienModel = (function () {
     return geo;
   }
 
+/* ▼ continua in 05j-alien_2.js */
+/* ▲ seguito di 05j-alien.js (parte 2/2): stesso scope, non è un file a sé */
   let _a2Skin = null, _a2EyeTex = null;
   /* build(R, opts)
        opts.clip  piano di taglio su tutti i materiali
@@ -16371,6 +16383,8 @@ const DragonModel = (function () {
     return head;
   }
 
+/* ▼ continua in 05q-dragon_2.js */
+/* ▲ seguito di 05q-dragon.js (parte 2/2): stesso scope, non è un file a sé */
   /* =========================================================
      ZAMPE
      ---------------------------------------------------------
@@ -18871,6 +18885,8 @@ const RaverModel = (function () {
     }
   }
 
+/* ▼ continua in 05v-raver_2.js */
+/* ▲ seguito di 05v-raver.js (parte 2/2): stesso scope, non è un file a sé */
   /* =========================================================
      TESTA
      ========================================================= */
@@ -25670,6 +25686,8 @@ const Jetpack = (function () {
     out[0] = 0; out[1] = 1; out[2] = 0;      // fuori dalla mano: mai nel guanto
   }
 
+/* ▼ continua in 08l-jetpack_2.js */
+/* ▲ seguito di 08l-jetpack.js (parte 2/3): stesso scope, non è un file a sé */
   /* =========================================================
      GUSCI DEL GUANTO per una geometria di mano (in cache)
      Record di vertice: [px,py,pz, nx,ny,nz, u,v, rx,ry,rz] (r = punto a riposo)
@@ -26196,6 +26214,8 @@ const Jetpack = (function () {
     return { pts, geo, pos, life, size, P, next: 0, spawn: 0 };
   }
 
+/* ▼ continua in 08l-jetpack_3.js */
+/* ▲ seguito di 08l-jetpack.js (parte 3/3): stesso scope, non è un file a sé */
   /* =========================================================
      FUMO dei guanti rovinati — sbuffi morbidi (Points in coordinate mondo,
      restano dove nascono: in volo fanno la scia). Grigio dal 3° colpo,
@@ -27351,6 +27371,8 @@ function ballScreenPos() {
   };
 }
 
+/* ▼ continua in 09-input_2.js */
+/* ▲ seguito di 09-input.js (parte 2/2): stesso scope, non è un file a sé */
 /* raggio della palla in pixel sullo schermo: serve per capire su
    QUALE punto della palla ha afferrato il cursore (0 = centro, 1 = bordo) */
 function ballScreenRadius(bp) {
@@ -28650,13 +28672,13 @@ const JetFly = (function () {
   const BODY_R = 0.75;         // m: sfera di collisione attorno agli occhi (copre anche la camera avanzata)
   const EYE = 1.70;            // occhi sopra la postazione (12-loop)
   /* ---- il dito che guida ---- */
-  const STICK_K = 0.18;        // corsa piena = questa frazione del lato corto dello schermo
+  const STICK_K = 0.18 / 1.5;  // corsa piena = questa frazione del lato corto dello schermo (2026-12-07: sensibilità +50%, 0.18 → 0.12)
   const STICK_DEAD = 0.10;     // zona morta (frazione della corsa)
   const H_MAX = 0.60;          // rad (~34°): direzione massima a destra/sinistra
   const P_MAX = 0.45;          // rad (~26°): direzione massima in alto/in basso
-  const TURN = 3.0;            // 1/s: prontezza con cui la direzione segue il dito
+  const TURN = 5.07 * 1.5;     // 1/s: prontezza con cui la direzione segue il dito (2026-12-06: 3.0 → 3.9 → 5.07, +30% due volte; 2026-12-07: +50% → 7.6)
   const VIEW_K = 0.40;         // la visuale gira solo di questa frazione della direzione
-  const VIEW_FOLLOW = 4.0;     // 1/s: la visuale insegue il suo angolo
+  const VIEW_FOLLOW = 4.0 * 1.5;   // 1/s: la visuale insegue il suo angolo (2026-12-07: +50% → 6)
   /* ---- visuale sulle mani (FlyCam) ---- */
   const CAM_FWD = 0.55;        // m: la camera si avvicina alle mani (lungo lo sguardo)
   const CAM_UP = 0.10;         // m: e sale un filo, per vederle un po' dall'alto
@@ -28857,7 +28879,17 @@ const JetFly = (function () {
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
   }
+  // inquadratura DISEGNATA nell'ultimo frame (proiezione × vista, dopo la
+  // visuale sulle mani): il livello ci guarda dentro per sapere cosa vede il
+  // giocatore (alieni della boss: escono e colpiscono solo se in visuale),
+  // perché durante il suo update la camera è ancora quella "di gioco" (camUnapply)
+  const _pvDrawn = new T.Matrix4();
   function camApply(dt) {
+    applyCam(dt);
+    camera.updateMatrixWorld();
+    _pvDrawn.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  }
+  function applyCam(dt) {
     if (!mod()) { camK = 0; return; }        // fuori dallo spazio: subito normale
     camK = on() ? Math.min(1, camK + dt / CAM_IN) : Math.max(0, camK - dt / CAM_OUT);
     if (camK <= 0) return;
@@ -28942,6 +28974,7 @@ const JetFly = (function () {
 
   return { on, down, move, up, held, update, setHits, hurt, knock, camApply, camUnapply, poseHands,
            thrust: () => push, velocity: () => _out.copy(vel).add(kick),
+           drawnView: () => _pvDrawn,
            // direzione in cui spingono i guantini (versore, coord. scena): dove si va
            heading: () => { const cp = Math.cos(headP); return _hd.set(-Math.sin(headH) * cp, Math.sin(headP), -Math.cos(headH) * cp); },
            damage: () => Math.min(1, hits / 4) };
@@ -30559,6 +30592,8 @@ function updatePowerups(dt, t) {
   }
 }
 
+/* ▼ continua in 10b-powerups_2.js */
+/* ▲ seguito di 10b-powerups.js (parte 2/2): stesso scope, non è un file a sé */
 /* ============================================================
    SUNNY SHOT — ali di fenice + pallina in fiamme vere
    ============================================================
@@ -32105,6 +32140,8 @@ const BlackHole = (function () {
   const pending = [];                      // nemici consegnati, da smontare (uno per frame)
   const doneQ = [];                        // smontati, in attesa che spariscano i loro ultimi pezzi
 
+/* ▼ continua in 10d-black-hole_2.js */
+/* ▲ seguito di 10d-black-hole.js (parte 2/2): stesso scope, non è un file a sé */
   /* ---------------- pezzi dei nemici ---------------- */
   const _m = new T.Matrix4(), _mi = new T.Matrix4(), _v = new T.Vector3(), _v2 = new T.Vector3(),
         _q = new T.Quaternion(), _s = new T.Vector3(), _box = new T.Box3(), _box2 = new T.Box3(), _up = new T.Vector3(0, 1, 0);
@@ -39904,6 +39941,8 @@ const boatLevel = (function () {
     ];
   }
 
+/* ▼ continua in 15a-boat-build_2.js */
+/* ▲ seguito di 15a-boat-build.js (parte 2/2): stesso scope, non è un file a sé */
   /* ---------- pittura del ponte ---------- */
   function paintBoatDeck(level) {
     const D = boatDamage, P = D.paint, g = P.canvas.getContext("2d"), m = P.mask.getContext("2d");
@@ -43796,6 +43835,8 @@ const boatLevel = (function () {
   }
   const _rigPiv = new T.Vector3();
 
+/* ▼ continua in 15d-boat-cannon_2.js */
+/* ▲ seguito di 15d-boat-cannon.js (parte 2/2): stesso scope, non è un file a sé */
   /* =========================================================
      MODALITÀ CANNONE — controllo del giocatore
      ========================================================= */
@@ -45898,6 +45939,8 @@ const boatLevel = (function () {
     if (krakenHit(KRAKEN_BALL_DMG) > 0) BallDamage.flinch(fx, giantOcto);
   }
 
+/* ▼ continua in 15e-boat-kraken_2.js */
+/* ▲ seguito di 15e-boat-kraken.js (parte 2/2): stesso scope, non è un file a sé */
   /* =========================================================
      MORTE DEL KRAKEN — gonfiamento + esplosione + pezzi 3D
      ---------------------------------------------------------
@@ -47280,6 +47323,8 @@ const boatLevel = (function () {
     return E.pen;
   }
 
+/* ▼ continua in 15e2-boat-anchor_2.js */
+/* ▲ seguito di 15e2-boat-anchor.js (parte 2/3): stesso scope, non è un file a sé */
   /* =========================================================
      HITBOX VERE — granchio e canestro (2026-11-19, richiesta utente)
      ---------------------------------------------------------
@@ -48008,6 +48053,8 @@ const boatLevel = (function () {
     drawAnchorChain();
   }
 
+/* ▼ continua in 15e2-boat-anchor_3.js */
+/* ▲ seguito di 15e2-boat-anchor.js (parte 3/3): stesso scope, non è un file a sé */
   /* ---------- incastro nel granchio / nel palo del tabellone ----------
      Solo mentre la catena la RIPORTA verso la barca (verricello in mare o
      catena tesa che la trascina): se la punta di una marra arriva a meno di
@@ -49742,6 +49789,8 @@ const shopLevel = (function () {
     buildExitSign(parent);
   }
 
+/* ▼ continua in 16-level-shop_2.js */
+/* ▲ seguito di 16-level-shop.js (parte 2/3): stesso scope, non è un file a sé */
   /* ---- corridoio nero dietro la porta d'emergenza ----
      Un tunnel buio (5 m di profondità) che si estende nella direzione -x
      partendo dalla parete sinistra. Visibile non appena le ante si aprono.
@@ -50220,6 +50269,8 @@ const shopLevel = (function () {
     return gav;
   }
 
+/* ▼ continua in 16-level-shop_3.js */
+/* ▲ seguito di 16-level-shop.js (parte 3/3): stesso scope, non è un file a sé */
   /* =========================================================
      REAZIONE "TROPPO POVERO": insulto + buccia di banana
      ---------------------------------------------------------
@@ -53097,6 +53148,8 @@ function buildShopkeeper(opts) {
     }
   }
 
+/* ▼ continua in 16-shop-lair_2.js */
+/* ▲ seguito di 16-shop-lair.js (parte 2/2): stesso scope, non è un file a sé */
   /* Insegna del covo: una tavola di legno spezzata ai due lati, inchiodata
      storta sui mattoni, con "BLACK MARKET" scritto a mano col pennarello
      nero. ECCEZIONE voluta allo standard delle scritte 3D estruse: qui la
@@ -56926,14 +56979,28 @@ const SpacePhys = (function () {
           blast(key, push, eye)  lo fa scoppiare (push = velocità della mano,
                                  eye = occhi del giocatore; coord. scena)
           gone(key)              è già scoppiato?
-          update(dt, eye)        moto di rocce, detriti, lampi
+          update(dt, eye, shield) moto di rocce, detriti, lampi (shield: i
+                                 pezzi scansano gli occhi; spento in volo)
+          touch(test)            il primo pezzo che test(p, r, solid) dice a
+                                 contatto col giocatore (poi per un po' non
+                                 conta più: PIECE_COOL) — danno ai guanti
+          bump(pc, from, speed)  il pezzo colpito rimbalza via da "from"
           reset()                tutto com'era (corpi interi, pezzi nascosti) }
+   Restano solo i PEZZI GROSSI (2026-12-07): le rocce non se ne vanno, finita
+   la spinta dello scoppio restano nella zona del corpo distrutto (LEASH) e ci
+   fluttuano in giro, cambiando piano strada (WANDER). Le rocce "lontane"
+   (spec.far) lo scoppio le scaglia fino al loro posto lungo il percorso del
+   volo (FAR_SPEED), così ce n'è fino al portale celeste; lì fluttuano attorno
+   al loro posto (FAR_LEASH). I detriti minuti e le schegge degli anelli sono
+   solo l'effetto dello scoppio: rimpiccioliscono e spariscono (BIT_FADE) e
+   non fanno danno.
    spec: { key, hide: [Object3D], c: Vector3 centro, e: Vector3 semiassi del
            volume (ellissoide), mat: materiale dei pezzi, dust: colore,
            rocks, rockR: [min,max], bits, bitR: [min,max], speed: [min,max],
            ring: { mesh, rIn, rOut, tint, n } (anello che si sbriciola),
            shield: raggio attorno agli occhi verso cui i pezzi NON volano,
-           drift: [Object3D] (oggetti interi spinti via: i massi) }
+           drift: [Object3D] (oggetti interi spinti via: i massi),
+           far: [Vector3] posti lungo il percorso, farR: [min,max] }
    ============================================================ */
 const SpaceShatter = (function () {
   const HOT = new T.Color(0xff5a18);   // roccia appena rotta, incandescente
@@ -56942,6 +57009,13 @@ const SpaceShatter = (function () {
   const SLOW = 0.55;                   // 1/s: quanto in fretta rallentano fino alla deriva
   const EYE_GAP = 1.6;                 // m: i pezzi non entrano negli occhi del giocatore
   const PUSH_K = 0.15;                 // quota della velocità della mano che passa ai pezzi
+  const LEASH = 16;                    // m oltre il raggio del corpo: più in là i pezzi tornano indietro
+  const WANDER = 0.35;                 // rad/s: quanto in fretta la deriva cambia direzione
+  const PIECE_COOL = 4;                // s: un pezzo che ti ha colpito non conta di nuovo per un po'
+  const FAR_SPEED = 26;                // m/s medi: rocce scagliate lungo il percorso
+  const FAR_T = [1.6, 7];              // s: durata del loro volo (min, max)
+  const FAR_LEASH = 5;                 // m attorno al loro posto
+  const BIT_FADE = [5, 11];            // s dallo scoppio: i detriti minuti rimpiccioliscono fino a sparire
 
   const rnd = (a, b) => a + Math.random() * (b - a);
   const rndR = (r) => rnd(r[0], r[1]);
@@ -56983,7 +57057,7 @@ const SpaceShatter = (function () {
 
     // un pezzo che si muove: posizione, velocità, deriva finale, rotazione
     const piece = () => ({ p: new T.Vector3(), v: new T.Vector3(), d: new T.Vector3(), q: new T.Quaternion(),
-                           ax: new T.Vector3(), ws: 0, wd: 0, s: new T.Vector3(1, 1, 1), r: 0 });
+                           ax: new T.Vector3(), ws: 0, wd: 0, s: new T.Vector3(1, 1, 1), r: 0, cool: 0 });
 
     function add(spec) {
       if (!bitGeo) bitGeo = rockGeo(1, 0);
@@ -56997,6 +57071,18 @@ const SpaceShatter = (function () {
       for (let i = 0; i < spec.rocks; i++) {
         const pc = piece();
         pc.r = rndR(spec.rockR);
+        pc.m = new T.Mesh(rockGeo(pc.r, LOW ? 1 : 2), mat);
+        pc.m.visible = false;
+        parent.add(pc.m);
+        phys.addBody({ obj: pc.m, shapes: [SpacePhys.sphere([0, 0, 0], pc.r * 0.85)], rest: 0.35, mu: 0.5, tag: "debris" });
+        it.rocks.push(pc);
+      }
+      // rocce lontane: stesse rocce, scagliate al loro posto lungo il percorso
+      for (const spot of spec.far || []) {
+        const pc = piece();
+        pc.r = rndR(spec.farR || spec.rockR);
+        pc.spot = spot.clone();
+        pc.a = new T.Vector3();
         pc.m = new T.Mesh(rockGeo(pc.r, LOW ? 1 : 2), mat);
         pc.m.visible = false;
         parent.add(pc.m);
@@ -57073,9 +57159,19 @@ const SpaceShatter = (function () {
           _d.subVectors(pc.p, eye).normalize();
           pc.p.copy(eye).addScaledVector(_d, spec.shield + pc.r);
         }
-        pc.m.position.copy(pc.p);
         pc.m.quaternion.setFromAxisAngle(randDir(_v), rnd(0, 6.3));
         launch(pc, spec, push, eye, 1);
+        if (pc.spot) {
+          // scagliata lungo il percorso: dritta al suo posto, poi fluttua lì
+          pc.a.copy(pc.p);
+          pc.flyT = 0;
+          pc.fly = Math.min(FAR_T[1], Math.max(FAR_T[0], pc.a.distanceTo(pc.spot) / FAR_SPEED));
+          pc.home = pc.spot; pc.leash = FAR_LEASH;
+          randDir(pc.d).multiplyScalar(rndR(DRIFT));
+          pc.v.set(0, 0, 0);
+          pc.ws = rnd(1, 2.5) / Math.sqrt(pc.r);
+        }
+        pc.m.position.copy(pc.p);
         pc.m.visible = true;
       }
       for (const pc of it.bits) {
@@ -57116,8 +57212,28 @@ const SpaceShatter = (function () {
       return true;
     }
 
-    // un passo di moto: rallenta fino alla deriva, gira; non entra negli occhi
-    function step(pc, dt, decay, eye, gap) {
+    // un passo di moto: rallenta fino alla deriva, gira; la deriva cambia piano
+    // strada (WANDER) e non porta mai fuori dalla zona del corpo (LEASH); con lo
+    // scudo acceso (eye) non entra negli occhi del giocatore
+    function step(pc, dt, decay, eye, gap, it) {
+      if (pc.fly && pc.flyT < pc.fly) {
+        // roccia scagliata: vola al suo posto rallentando (niente scudo: è lontana o sotto)
+        pc.flyT = Math.min(pc.fly, pc.flyT + dt);
+        pc.p.lerpVectors(pc.a, pc.spot, easeOut(pc.flyT / pc.fly));
+        pc.q.premultiply(_q.setFromAxisAngle(pc.ax, pc.ws * dt));
+        return;
+      }
+      pc.wt -= dt;
+      if (!(pc.wt > 0)) { pc.wt = rnd(3, 8); randDir(pc.wa || (pc.wa = new T.Vector3())); pc.wr = rnd(-1, 1) * WANDER; }
+      pc.d.applyAxisAngle(pc.wa, pc.wr * dt);
+      _d.subVectors(pc.home || it.spec.c, pc.p);
+      if (_d.lengthSq() > (pc.home ? pc.leash : it.R + LEASH) ** 2) {
+        // troppo lontano: la deriva gira (piano) verso il centro della zona
+        const dl = pc.d.length();
+        _d.normalize().multiplyScalar(dl);
+        pc.d.lerp(_d, 1 - Math.exp(-0.8 * dt)).setLength(dl);
+      }
+      pc.cool = Math.max(0, pc.cool - dt);
       pc.v.sub(pc.d).multiplyScalar(decay).add(pc.d);
       pc.p.addScaledVector(pc.v, dt);
       if (eye) {
@@ -57135,8 +57251,9 @@ const SpaceShatter = (function () {
       pc.q.premultiply(_q.setFromAxisAngle(pc.ax, pc.ws * dt));
     }
 
-    function update(dt, eye) {
+    function update(dt, eyeIn, shield) {
       const decay = Math.exp(-SLOW * dt);
+      const eye = shield ? eyeIn : null;     // in volo niente scudo: i pezzi si possono prendere in pieno
       for (const it of items.values()) {
         if (!it.gone) continue;
         it.t += dt;
@@ -57146,29 +57263,38 @@ const SpaceShatter = (function () {
         it.mat.emissiveIntensity = 2.4 * heat * heat;
         for (const pc of it.rocks) {
           pc.q.copy(pc.m.quaternion);
-          step(pc, dt, decay, eye, EYE_GAP);
+          step(pc, dt, decay, eye, EYE_GAP, it);
           pc.m.position.copy(pc.p);
           pc.m.quaternion.copy(pc.q);
         }
         for (const pc of it.drift) {
           pc.q.copy(pc.m.quaternion);
-          step(pc, dt, decay, eye, EYE_GAP);
+          step(pc, dt, decay, eye, EYE_GAP, it);
           pc.m.position.copy(pc.p);
           pc.m.quaternion.copy(pc.q);
         }
-        for (let i = 0; i < it.bits.length; i++) {
-          const pc = it.bits[i];
-          step(pc, dt, decay, eye, 0.6);
-          it.bitMesh.setMatrixAt(i, _m.compose(pc.p, pc.q, pc.s));
-        }
-        it.bitMesh.instanceMatrix.needsUpdate = true;
-        if (it.ringMesh) {
-          for (let i = 0; i < it.ringBits.length; i++) {
-            const pc = it.ringBits[i];
-            step(pc, dt, decay, eye, 0.6);
-            it.ringMesh.setMatrixAt(i, _m.compose(pc.p, pc.q, pc.s));
+        // detriti minuti e schegge degli anelli: solo l'effetto dello scoppio,
+        // poi rimpiccioliscono fino a sparire
+        const fade = 1 - Math.min(1, Math.max(0, (t - BIT_FADE[0]) / (BIT_FADE[1] - BIT_FADE[0])));
+        if (fade <= 0) {
+          it.bitMesh.visible = false;
+          if (it.ringMesh) it.ringMesh.visible = false;
+        } else {
+          const fs = easeOut(fade);
+          for (let i = 0; i < it.bits.length; i++) {
+            const pc = it.bits[i];
+            step(pc, dt, decay, eye, 0.6, it);
+            it.bitMesh.setMatrixAt(i, _m.compose(pc.p, pc.q, _v.copy(pc.s).multiplyScalar(fs)));
           }
-          it.ringMesh.instanceMatrix.needsUpdate = true;
+          it.bitMesh.instanceMatrix.needsUpdate = true;
+          if (it.ringMesh) {
+            for (let i = 0; i < it.ringBits.length; i++) {
+              const pc = it.ringBits[i];
+              step(pc, dt, decay, eye, 0.6, it);
+              it.ringMesh.setMatrixAt(i, _m.compose(pc.p, pc.q, _v.copy(pc.s).multiplyScalar(fs)));
+            }
+            it.ringMesh.instanceMatrix.needsUpdate = true;
+          }
         }
         // lampo (0.9 s), onda d'urto (1.6 s), nube di polvere (8 s)
         if (it.flash.visible) {
@@ -57189,9 +57315,34 @@ const SpaceShatter = (function () {
       }
     }
 
+    // il primo pezzo grosso (rocce, massi) che il test del livello dà a contatto
+    // col giocatore: test(p, r, solid) → true/false. I detriti minuti non
+    // contano (spariscono). Chi ha già colpito non conta per PIECE_COOL s.
+    function touch(test) {
+      for (const it of items.values()) {
+        if (!it.gone) continue;
+        for (const pc of it.rocks) if (pc.cool <= 0 && !(pc.fly && pc.flyT < pc.fly) && test(pc.p, pc.r, true)) return hit(pc);
+        for (const pc of it.drift) if (pc.cool <= 0 && test(pc.p, pc.r, true)) return hit(pc);
+      }
+      return null;
+    }
+    function hit(pc) { pc.cool = PIECE_COOL; return pc; }
+    // il pezzo colpito rimbalza via dal giocatore e poi torna a fluttuare
+    function bump(pc, from, speed) {
+      _d.subVectors(pc.p, from);
+      if (_d.lengthSq() < 1e-6) randDir(_d); else _d.normalize();
+      pc.v.copy(_d).multiplyScalar(speed);
+      pc.d.copy(_d).multiplyScalar(pc.d.length() || rndR(DRIFT));
+      pc.ws = Math.max(pc.ws, rnd(1.5, 3));
+    }
+
     function reset() {
       for (const it of items.values()) {
         it.gone = false; it.t = 0;
+        for (const pc of it.rocks) pc.cool = 0;
+        for (const pc of it.bits) pc.cool = 0;
+        for (const pc of it.ringBits) pc.cool = 0;
+        for (const pc of it.drift) pc.cool = 0;
         it.mat.emissiveIntensity = 0;
         for (const o of it.spec.hide) o.visible = true;
         for (const pc of it.rocks) pc.m.visible = false;
@@ -57202,7 +57353,7 @@ const SpaceShatter = (function () {
       }
     }
 
-    return { add, blast, update, reset, gone: (key) => { const it = items.get(key); return !!(it && it.gone); } };
+    return { add, blast, update, touch, bump, reset, gone: (key) => { const it = items.get(key); return !!(it && it.gone); } };
   }
 
   return { create };
@@ -57376,8 +57527,12 @@ const spaceLevel = (function () {
   let asteroidGone = false;                      // niente più appoggio: groundAt = vuoto
   let starsFree = null;                          // stelle anche dove c'erano i pianeti (dopo la spazzata)
 
-  // PORTALE CELESTE: la meta, lontanissimo davanti al giocatore
-  const CYAN_C = new T.Vector3(0, 8, -160);
+  // PORTALE CELESTE: la meta, lontanissimo davanti al giocatore.
+  // 2026-12-07 (richiesta utente): percorso +60% (z da -160 a -256). Il tratto
+  // vecchio (fino a PATH_OLD_Z: portali rossi e rocce) resta com'era; i 96 m
+  // aggiunti (PATH_OLD_Z → portale) sono il tratto nuovo, per ora vuoto.
+  const PATH_OLD_Z = -160;
+  const CYAN_C = new T.Vector3(0, 8, PATH_OLD_Z * 1.6);
   const CYAN_R = 8.0;
   const CYAN_COLORS = { a: 0x1aa8d8, b: 0x7ff0ff };
   let cyan = null, cyanHalo = null, cyanOpen = false;
@@ -57389,6 +57544,7 @@ const spaceLevel = (function () {
   const RED_N = LOW ? 4 : 5;
   const RED_OPEN = 1.4, RED_GAP = 0.7;           // s per aprirsi, sfasamento fra un portale e l'altro
   const SPAWN_DIST = 70;                         // m: escono solo dai portali abbastanza vicini
+  const SPAWN_MIN = 18;                          // m: e non troppo vicini (serve il tempo per schivarli)
   const reds = [];                               // { p, g, c, n, u, v, k, snd }
   let redT = 0;
 
@@ -57400,18 +57556,56 @@ const spaceLevel = (function () {
   const EMERGE_R = [0.4, RED_R - 1.1];           // m dal centro: dentro lo specchio
   const ALIEN_SPEED = [6.5, 9.0];                // m/s di picchiata sul giocatore
   const ALIEN_ACC = 10;                          // m/s²: quanto in fretta prende velocità
-  // MIRA (2026-12-06): punta dove sarai (anticipa il tuo volo) e sterza forte
-  // finché è lontano; negli ultimi ALIEN_COMMIT m tira dritto sul punto scelto:
-  // è lì che lo si può schivare
-  const ALIEN_TURN = 3.4;                        // rad/s: quanto sterza per inseguirti
-  const ALIEN_COMMIT = 4.0;                      // m: da qui in poi non corregge più
-  const ALIEN_LEAD_MAX = 3.0;                    // s: anticipo massimo sul tuo volo
+  // MIRA (2026-12-06): ti aggancia e ti segue, punta dove sarai (anticipa il tuo
+  // volo) e sterza forte finché manca più di ALIEN_COMMIT s all'impatto; da lì
+  // tira dritto sul punto scelto: è lì che lo si schiva cambiando direzione
+  // (a tempo e non a metri: prima, coi 4 m fissi, restava meno di mezzo secondo
+  // e coll'inerzia del volo non si faceva in tempo a spostarsi: colpiva sempre)
+  // (2026-12-06, richiesta utente: aggancio +20% più aggressivo: 3.4 → 4.08)
+  // AGGANCIO SENZA INSEGUIMENTO (2026-12-06, richiesta utente: ti seguivano
+  // fino alla fine e non c'era il tempo di evitarli): appena uscito dal portale
+  // l'alieno ti aggancia per ALIEN_LOCK s (gira il muso su dove sarai), poi
+  // tira dritto su quel punto e non corregge più; e comunque smette di
+  // correggere a ALIEN_COMMIT s dall'impatto
+  // AGGANCIO PIÙ PRECISO (2026-12-07, richiesta utente: puntavano in direzioni
+  // imprecise): l'anticipo non è più una stima (distanza / avvicinamento, che
+  // con l'alieno ancora lento e fino a 5 s di anticipo mirava lontano dal
+  // giocatore) ma il punto d'incontro vero (interceptLead: dove si incrociano
+  // il tuo volo e la sua picchiata), con un anticipo massimo più corto; sterza
+  // più forte (+50%), aggancia più a lungo, e appena uscito dal portale parte
+  // già verso di te (non più lungo la normale dello specchio)
+  const ALIEN_TURN = 3.4 * 1.2 * 1.5;            // rad/s: quanto sterza mentre ti aggancia
+  const ALIEN_LOCK = 1.6;                        // s di aggancio dopo l'uscita: poi va dritto
+  const ALIEN_COMMIT = 2.0;                      // s all'impatto: da qui in poi non corregge più
+  const ALIEN_LEAD_MAX = 2.5;                    // s: anticipo massimo sul tuo volo
   const AIM_DROP = 0.35;                         // m sotto gli occhi: mira al busto
   const ALIEN_LIFE = 16;                         // s: oltre, sparisce comunque
   const NO_CLIP = 1e6;                           // piano di taglio "spento" (tutto davanti)
   const LEAVE_AFTER = 2.5;                       // m alle spalle del giocatore: poi sparisce
   const LEAVE_T = 0.4;                           // s per sparire (si rimpicciolisce)
-  const PLAYER_HIT_R = 0.45;                     // m: raggio del giocatore (dagli occhi ai piedi) per i colpi
+  // SCONTRO FRONTALE (2026-12-06, richiesta utente): gli alieni attaccano solo
+  // da davanti. "Davanti" = lungo la strada del volo (scena −z, il volo resta in
+  // un cono in avanti): chi finisce alle spalle del giocatore smette di
+  // inseguirlo, non può più colpirlo e sparisce; escono solo da portali davanti.
+  const inFront = (p, eye) => eye.z - p.z > 0;
+  // IN VISUALE (2026-12-06, richiesta utente: uscivano da portali fuori dallo
+  // schermo e colpivano di lato/alle spalle): escono solo da portali dentro
+  // l'inquadratura, e chi esce dall'inquadratura (oltre VIEW_NEAR m) sparisce
+  // e non colpisce più. Inquadratura = quella disegnata nel frame scorso
+  // (JetFly.drawnView: visuale sulle mani compresa), presa una volta per update.
+  const VIEW_NEAR = 3.0;                         // m: più vicino di così vale solo "davanti" (è già addosso)
+  const _frus = new T.Frustum();
+  const takeView = () => _frus.setFromProjectionMatrix(JetFly.drawnView());
+  // sfera (c, r) tutta dentro l'inquadratura
+  function inView(c, r) {
+    for (const pl of _frus.planes) if (pl.distanceToPoint(c) < r) return false;
+    return true;
+  }
+  // sfera (c, r) almeno in parte dentro l'inquadratura
+  function partlyInView(c, r) {
+    for (const pl of _frus.planes) if (pl.distanceToPoint(c) < -r) return false;
+    return true;
+  }
   // corpo fisico dell'alieno: sfera un filo più larga del corpo (occhi e labbra sporgono)
   const ALIEN_BODY = 1.02;
   const AVOID_M = 1.4;                           // margine con cui l'alieno "sente" gli ostacoli e vira prima
@@ -57562,6 +57756,8 @@ const spaceLevel = (function () {
     return pts;
   }
 
+/* ▼ continua in 18-level-space_2.js */
+/* ▲ seguito di 18-level-space.js (parte 2/4): stesso scope, non è un file a sé */
   /* =========================================================
      UFO + CARTELLONE DEL CONTEGGIO
      ---------------------------------------------------------
@@ -57908,7 +58104,7 @@ const spaceLevel = (function () {
   function raiseFar() {
     if (farSaved != null) return;
     farSaved = camera.far;
-    camera.far = Math.max(camera.far, 240);
+    camera.far = Math.max(camera.far, 384);       // portale a 256 m (+60%) col suo alone
     camera.updateProjectionMatrix();
   }
   function restoreFar() {
@@ -58060,6 +58256,7 @@ const spaceLevel = (function () {
       boss.hits = 0;
       JetFly.setHits(0);
       boss.start.set(playerSpot.x, playerSpot.y, playerSpot.z);   // da qui si riparte se i guanti si rompono
+      debris.safe = DEBRIS_SAFE;         // i detriti scansano ancora per un attimo (poi vanno evitati)
       redT = 0;
       swarm.active = true;
       swarm.timer = 2.5;                 // il primo alieno quando i portali rossi sono aperti
@@ -58185,6 +58382,7 @@ const spaceLevel = (function () {
     if (!shotsAreInfinite()) game.shotsAvailable = Math.max(0, game.shotsAvailable - BREAK_SHOTS);
     boss.state = "fight"; boss.hits = 0; boss.breakT = 0;
     JetFly.setHits(0);
+    debris.safe = DEBRIS_SAFE; debris.cool = 0;
     Jetpack.repair();
     resetAliens();
     swarm.active = true;
@@ -58212,15 +58410,19 @@ const spaceLevel = (function () {
     for (const r of reds) r.p.update(dt, t);
   }
 
+/* ▼ continua in 18-level-space_3.js */
+/* ▲ seguito di 18-level-space.js (parte 3/4): stesso scope, non è un file a sé */
   /* =========================================================
      ALIENI DELLA BOSS — escono senza fine dai portali rossi e si lanciano sul giocatore
      ---------------------------------------------------------
      Stati: idle (nel pool, invisibile) → emerge (sbuca da un portale rosso
      vicino lungo la sua normale, strizzandosi mentre passa il piano di
      taglio, che ogni alieno ha suo) → fly
-     (picchiata: MIRA al busto del giocatore anticipando dove sarà, sterzando
-     forte; negli ultimi ALIEN_COMMIT m tira dritto, ed è lì che lo si
-     schiva) → leave (appena è alle spalle del giocatore: si rimpicciolisce
+     (picchiata: AGGANCIA il busto del giocatore anticipando dove sarà, sterzando
+     forte, solo per ALIEN_LOCK s dopo l'uscita; poi tira dritto, ed è lì che
+     lo si schiva scartando di lato o in alto/basso; escono solo da portali
+     nell'inquadratura)→ leave (appena è alle spalle del giocatore o, ancora
+     lontano, fuori dall'inquadratura: si rimpicciolisce
      e sparisce, torna nel pool). Il giocatore non è un corpo solido: niente
      rimbalzi contro di lui.
      Chi tocca il giocatore gli rovina i guanti (playerHit) e prosegue.
@@ -58229,6 +58431,34 @@ const spaceLevel = (function () {
   const _aTo = new T.Vector3(), _aDir = new T.Vector3(), _aAx = new T.Vector3();
   const _aTmp = new T.Vector3(), _aAB = new T.Vector3(), _aUp = new T.Vector3(0, 1, 0);
   const _aM = new T.Matrix4(), _aQ = new T.Quaternion(), _aQ2 = new T.Quaternion(), _aE = new T.Euler();
+  const _aD = new T.Vector3();
+  // PUNTO D'INCONTRO (2026-12-07): fra quanti secondi la picchiata dell'alieno
+  // (a.speed) incrocia il busto del giocatore che vola con la sua velocità:
+  // |D + V·t| = s·t  →  (V·V − s²)t² + 2(D·V)t + D·D = 0, radice positiva più
+  // piccola; senza soluzione (lo stai seminando) = distanza / picchiata
+  function interceptLead(a, target, V) {
+    _aD.subVectors(target, a.pos);
+    const s = a.speed, A = V.lengthSq() - s * s, B = 2 * _aD.dot(V), C = _aD.lengthSq();
+    let t = -1;
+    if (Math.abs(A) < 1e-6) { if (B < 0) t = -C / B; }
+    else {
+      const disc = B * B - 4 * A * C;
+      if (disc >= 0) {
+        const r = Math.sqrt(disc), t1 = (-B - r) / (2 * A), t2 = (-B + r) / (2 * A);
+        t = Math.min(t1 > 0 ? t1 : Infinity, t2 > 0 ? t2 : Infinity);
+        if (!isFinite(t)) t = -1;
+      }
+    }
+    if (t <= 0) t = Math.sqrt(C) / Math.max(s, 1);
+    return Math.min(ALIEN_LEAD_MAX, t);
+  }
+  // dove mira: il busto del giocatore (AIM_DROP sotto gli occhi) là dove sarà
+  // quando l'alieno gli arriva addosso
+  function aimPoint(a, out) {
+    eyePos(out); out.y -= AIM_DROP;
+    const V = JetFly.velocity();
+    return out.addScaledVector(V, interceptLead(a, out, V));
+  }
 
   // un pool fisso: il primo è il modello costruito, gli altri copie leggere
   // (geometrie condivise). Ognuno ha il SUO piano di taglio (materiali propri,
@@ -58308,13 +58538,17 @@ const spaceLevel = (function () {
     }
   }
 
-  // un portale rosso aperto, abbastanza vicino e non ormai alle spalle (a caso fra questi)
+  // un portale rosso aperto, né troppo lontano né troppo vicino, davanti e
+  // DENTRO L'INQUADRATURA (il suo centro sullo schermo; il punto d'uscita lo
+  // controlla spawnAlien): a caso fra questi
   function pickRed() {
     eyePos(_eye);
     let pick = null, n = 0;
     for (const r of reds) {
-      if (r.k < 1 || r.c.distanceTo(_eye) > SPAWN_DIST) continue;
-      if (r.c.z > _eye.z + 10) continue;          // scena: z più grande = dietro al giocatore
+      const d = r.c.distanceTo(_eye);
+      if (r.k < 1 || d > SPAWN_DIST || d < SPAWN_MIN) continue;
+      if (r.c.z > _eye.z - RED_R) continue;       // scena: z più grande = dietro; solo portali tutti davanti (scontro frontale)
+      if (!inView(r.c, 0)) continue;              // fuori dallo schermo: da lì non esce nessuno
       n++;
       if (Math.random() * n < 1) pick = r;
     }
@@ -58327,8 +58561,14 @@ const spaceLevel = (function () {
     const r = a && pickRed();
     if (!r) return;
     a.size = 0.85 + Math.random() * 0.3;
-    const ang = Math.random() * Math.PI * 2, rr = rndIn(EMERGE_R);
-    a.start.copy(r.c).addScaledVector(r.u, Math.cos(ang) * rr).addScaledVector(r.v, Math.sin(ang) * rr);
+    // punto d'uscita a caso nello specchio, ma tutto sullo schermo (si vede uscire)
+    let ok = false;
+    for (let i = 0; i < 6 && !ok; i++) {
+      const ang = Math.random() * Math.PI * 2, rr = rndIn(EMERGE_R);
+      a.start.copy(r.c).addScaledVector(r.u, Math.cos(ang) * rr).addScaledVector(r.v, Math.sin(ang) * rr);
+      ok = inView(a.start, ALIEN_R * a.size);
+    }
+    if (!ok) return;
     a.n.copy(r.n);
     a.clip.setFromNormalAndCoplanarPoint(r.n, r.c);   // la parte ancora "dentro" non si vede
     a.state = "emerge"; a.t = 0; a.dur = rndIn(ALIEN_EMERGE);
@@ -58339,31 +58579,99 @@ const spaceLevel = (function () {
     a.g.visible = false;
   }
 
-  // l'alieno tocca il giocatore? (capsula dagli occhi ai piedi)
+  // l'alieno tocca il giocatore? HITBOX VERA (2026-12-06, richiesta utente: prima
+  // una capsula larga 0,45 m dagli occhi ai piedi + il corpo gonfiato dell'alieno
+  // colpiva anche di striscio, o passando sotto le mani dove non c'è niente).
+  // Ora conta solo quel che si vede: la SFERA del corpo dell'alieno (senza
+  // margini) contro i due PUGNI (la mesh vera delle mani, sfera dei suoi
+  // vertici), gli AVAMBRACCI (dagli occhi ai pugni) e la TESTA.
+  const FIST_K = 0.8;                            // sfera del pugno: frazione della sfera della mesh (che lo avvolge largo)
+  const ARM_R = 0.09;                            // m: raggio dell'avambraccio
+  const HEAD_R = 0.2;                            // m: raggio della testa (attorno agli occhi)
+  const _hC = new T.Vector3(), _hS = new T.Vector3();
+  function fistSphere(mesh, out) {
+    const geo = mesh.geometry;
+    if (!geo.boundingSphere) geo.computeBoundingSphere();
+    mesh.updateWorldMatrix(true, false);
+    out.copy(geo.boundingSphere.center).applyMatrix4(mesh.matrixWorld);
+    return geo.boundingSphere.radius * mesh.matrixWorld.getMaxScaleOnAxis() * FIST_K;
+  }
+  // distanza² del punto p dal segmento a-b
+  function segDist2(p, a, b) {
+    _hS.subVectors(b, a);
+    const L2 = _hS.lengthSq();
+    const k = L2 > 1e-9 ? Math.max(0, Math.min(1, _aTmp.subVectors(p, a).dot(_hS) / L2)) : 0;
+    return _aTmp.copy(a).addScaledVector(_hS, k).distanceToSquared(p);
+  }
   function hitsPlayer(a) {
-    const r = alienR(a) + PLAYER_HIT_R;
-    _aTmp.subVectors(a.pos, eyePos(_eye));
-    _aTmp.y -= Math.max(-1.1, Math.min(0, _aTmp.y));
-    return _aTmp.lengthSq() < r * r;
+    eyePos(_eye);
+    return hitsSphere(a.pos, ALIEN_R * a.size);  // il corpo vero, senza margini
+  }
+  // una sfera (centro p, raggio r) tocca testa, pugni o avambracci? (_eye già posato)
+  function hitsSphere(p, r) {
+    if (p.distanceToSquared(_eye) < (r + HEAD_R) ** 2) return true;
+    for (const mesh of [handRMesh, handLMesh]) {
+      if (!mesh.visible || !mesh.geometry) continue;
+      const rf = fistSphere(mesh, _hC);
+      if (p.distanceToSquared(_hC) < (r + rf) ** 2) return true;
+      if (segDist2(p, _eye, _hC) < (r + ARM_R) ** 2) return true;
+    }
+    return false;
   }
 
-  // colpo di un alieno (come una frustata del Kraken sulla barca): la visuale
-  // trema (più forte a ogni colpo), le mani lampeggiano di rosso, i guantini
-  // passano alla fase di danno successiva (08l: ammaccature, fumo dal 3°…) e
-  // perdono velocità; al 5° si rompono
-  function playerHit() {
+  // DETRITI DEI PIANETI DISTRUTTI (dal 2026-12-07): restano i PEZZI GROSSI
+  // (rocce e massi), nella zona della spazzata e lungo tutto il percorso fino
+  // al portale celeste; in volo vanno evitati. Toccarne uno = un colpo ai
+  // guantini, come un alieno (playerHit), più un contraccolpo all'indietro; il
+  // pezzo rimbalza via. Sono corpi solidi: contano anche quando ci sbatte la
+  // sfera di volo (09e BODY_R), oltre a testa, pugni e avambracci. Al via del volo
+  // (e a ogni ripartenza) DEBRIS_SAFE s di respiro: i pezzi scansano ancora
+  // il giocatore, così nessuno lo colpisce da fermo appena comincia.
+  const DEBRIS_SAFE = 2.5;                       // s di scudo al via del volo / alla ripartenza
+  const DEBRIS_COOL = 0.8;                       // s fra due colpi di detriti
+  const DEBRIS_BODY = 0.8;                       // m: sfera di volo (0,75) + un filo, per le rocce solide
+  const DEBRIS_KNOCK = 2.6;                      // m/s: contraccolpo
+  const debris = { safe: 0, cool: 0 };
+  const _dK = new T.Vector3();
+  function touchesPlayer(p, r, solid) {
+    const d2 = p.distanceToSquared(_eye);
+    if (d2 > (r + 1.6) ** 2) return false;       // lontano da testa, braccia e pugni
+    if (solid && d2 < (r * 0.85 + DEBRIS_BODY) ** 2) return true;
+    return hitsSphere(p, r);
+  }
+  function debrisShield() { return boss.state !== "fight" || debris.safe > 0; }
+  function updateDebrisHits(dt) {
+    debris.safe = Math.max(0, debris.safe - dt);
+    debris.cool = Math.max(0, debris.cool - dt);
+    if (!shatter || debrisShield() || debris.cool > 0) return;
+    eyePos(_eye);
+    const pc = shatter.touch(touchesPlayer);
+    if (!pc) return;
+    debris.cool = DEBRIS_COOL;
+    shatter.bump(pc, _eye, 2.2);
+    JetFly.knock(_dK.subVectors(_eye, pc.p).normalize().multiplyScalar(DEBRIS_KNOCK), 0.35);
+    playerHit(true);
+  }
+
+  // colpo di un alieno (come una frustata del Kraken sulla barca) o di un
+  // detrito (rock = true: botta di pietra invece dello schiaffo bavoso): la
+  // visuale trema (più forte a ogni colpo), le mani lampeggiano di rosso, i
+  // guantini passano alla fase di danno successiva (08l: ammaccature, fumo dal
+  // 3°…) e perdono velocità; al 5° si rompono
+  function playerHit(rock) {
     boss.hits = Math.min(GLOVE_BREAK, boss.hits + 1);
     JetFly.setHits(boss.hits);
     JetFly.hurt(boss.hits / GLOVE_BREAK);
     Jetpack.hit(boss.hits);
     game.shake = Math.max(game.shake, 0.9 + boss.hits * 0.1);
-    AudioFX.playSplat();
+    if (rock) AudioFX.playBoard(1); else AudioFX.playSplat();
     AudioFX.playBounce(0.9);
     Haptics.pulse(160 + boss.hits * 30);
     if (boss.hits >= GLOVE_BREAK) breakGloves();
   }
 
   function updateAliens(dt, t) {
+    takeView();                                  // l'inquadratura del frame scorso (uscite e "in visuale")
     // uscite senza fine, una ogni ALIEN_EVERY s (finché ce n'è uno libero nel pool)
     if (swarm.active) {
       swarm.timer -= dt;
@@ -58395,7 +58703,8 @@ const spaceLevel = (function () {
         easeFace(a, dt, 0.6 * e, 0.4 * e, 0.6 * e, 8);
         if (k >= 1) {
           a.state = "fly"; a.t = 0;
-          a.vel.copy(a.n).multiplyScalar(2.0);
+          aimPoint(a, _aTmp);                          // parte già verso di te
+          a.vel.subVectors(_aTmp, a.pos).normalize().multiplyScalar(2.0);
           a.clip.constant = NO_CLIP;                 // tutto fuori: niente più taglio
         }
         AlienModel.update(g, dt, t, { keepScale: true, zeroG: true, vel: a.vel });
@@ -58405,16 +58714,28 @@ const spaceLevel = (function () {
       _aTo.subVectors(_eye, a.pos);
       const dist = _aTo.length();
       if (a.state === "fly") {
+        // alle spalle del giocatore: niente inseguimento né colpo, sparisce
+        // (è fuori dalla visuale, che guarda sempre avanti); idem se, ancora
+        // lontano, è fuori dall'inquadratura: non può arrivarti addosso di lato
+        // senza che tu l'abbia visto
+        if (!inFront(a.pos, _eye) || (dist > VIEW_NEAR && !partlyInView(a.pos, ALIEN_R * a.size))) {
+          a.homing = false; a.struck = true; a.state = "leave"; a.t = 0;
+        }
+      }
+      if (a.state === "fly") {
         let sp = a.vel.length();
         if (a.homing) {
-          // vicino (o già passato): smette di correggere e tira dritto sul punto scelto
-          if (dist < ALIEN_COMMIT || _aTo.dot(a.vel) < 0) a.homing = false;
+          // AGGANCIO: solo per ALIEN_LOCK s dopo l'uscita, poi tira dritto; e
+          // comunque a ALIEN_COMMIT s dall'impatto (o già passato) smette di
+          // correggere. Velocità di avvicinamento = la sua picchiata + quanto
+          // gli voli incontro (stima prudente: accelera ancora)
+          const closing = a.speed - JetFly.velocity().dot(_aTo) / Math.max(dist, 1e-4);
+          if (a.t > ALIEN_LOCK || dist < ALIEN_COMMIT * Math.max(1, closing) || _aTo.dot(a.vel) < 0) a.homing = false;
           else if (sp > 1e-4) {
             // MIRA: punta dove sarai quando arriva (il busto, anticipando il
-            // tuo volo) e sterza verso quel punto
-            const lead = Math.min(ALIEN_LEAD_MAX, dist / Math.max(sp, a.speed * 0.5));
-            _aTmp.copy(_eye).addScaledVector(JetFly.velocity(), lead);
-            _aTmp.y -= AIM_DROP;
+            // tuo volo per il tempo che gli serve ad arrivarti addosso) e sterza
+            // verso quel punto: finito l'aggancio ci va dritto
+            aimPoint(a, _aTmp);
             _aTmp.sub(a.pos);
             const dAim = _aTmp.length();
             _aDir.copy(a.vel).divideScalar(sp);
@@ -58435,7 +58756,7 @@ const spaceLevel = (function () {
           a.vel.addScaledVector(_hit.n, 6 * dt * a.speed * Math.min(1, _hit.depth / AVOID_M));
         }
         // colpo al giocatore (uno per alieno)
-        if (!a.struck && boss.state === "fight" && hitsPlayer(a)) {
+        if (!a.struck && boss.state === "fight" && inFront(a.pos, _eye) && hitsPlayer(a)) {
           a.struck = true;
           a.homing = false;
           playerHit();
@@ -58765,20 +59086,52 @@ const spaceLevel = (function () {
     const LQ = LOW ? 0.55 : 1;                     // meno pezzi sui telefoni
     const cnt = (k) => Math.max(2, Math.round(k * LQ));
     const ringOf = (p, r, tint) => ({ mesh: p.ring, rIn: r * 1.35, rOut: r * 2.25, tint, n: cnt(150) });
+    // rocce scagliate lungo il PERCORSO del volo, fino al portale celeste
+    // (dal 2026-12-07): posti sparsi a fasce regolari sulla retta partenza →
+    // portale; un terzo quasi sulla retta (vanno schivati), gli altri attorno;
+    // mai davanti a un portale rosso (da lì escono gli alieni)
+    const FAR_N = { amber: cnt(12), hoopPlanet: cnt(10), asteroid: cnt(8), ice: cnt(10), red: cnt(6) };
+    const farSpots = (() => {
+      const n = Object.values(FAR_N).reduce((a, b) => a + b, 0);
+      // fine = vecchio punto del portale celeste: il tratto nuovo (+60%) resta libero
+      const A = new T.Vector3(0, 1.7, -8), B = new T.Vector3(CYAN_C.x, CYAN_C.y, PATH_OLD_Z + 10);
+      const red = RED_SPOTS.map((r) => new T.Vector3().fromArray(r));
+      const out = [];
+      for (let i = 0; i < n; i++) {
+        const p = new T.Vector3();
+        for (let tries = 0; tries < 10; tries++) {
+          const k = (i + Math.random()) / n;
+          const rr = Math.random() < 0.34 ? Math.random() * 3 : 3 + Math.random() * 10;
+          const an = Math.random() * Math.PI * 2;
+          p.lerpVectors(A, B, k).add(_aTmp.set(Math.cos(an) * rr, Math.sin(an) * rr * 0.8, 0));
+          if (red.every((c) => c.distanceTo(p) > RED_R + 6)) break;
+        }
+        out.push(p);
+      }
+      for (let i = out.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [out[i], out[j]] = [out[j], out[i]]; }
+      return out;
+    })();
+    let farAt = 0;
+    const farOf = (key) => farSpots.slice(farAt, (farAt += FAR_N[key]));
     shatter.add({ key: "amber", hide: [amberG], c: TARGETS[0].c, e: new T.Vector3(6, 6, 6),
-                  mat: amberP.mesh.material, dust: 0xe0b070, rocks: cnt(10), rockR: [0.7, 1.9],
+                  mat: amberP.mesh.material, dust: 0xe0b070, rocks: cnt(10), rockR: [1.1, 2.4],
+                  far: farOf("amber"), farR: [1.3, 2.8],
                   bits: cnt(120), bitR: [0.08, 0.35], speed: [2.5, 6], ring: ringOf(amberP, 6, 0xe1cda5) });
     shatter.add({ key: "hoopPlanet", hide: [hoopPlanet, cracks], c: TARGETS[1].c, e: new T.Vector3(5, 5, 5),
-                  mat: hoopP.mesh.material, dust: 0xa996ff, rocks: cnt(9), rockR: [0.55, 1.6],
+                  mat: hoopP.mesh.material, dust: 0xa996ff, rocks: cnt(9), rockR: [1.0, 2.1],
+                  far: farOf("hoopPlanet"), farR: [1.2, 2.5],
                   bits: cnt(110), bitR: [0.07, 0.3], speed: [2, 5] });
     shatter.add({ key: "asteroid", hide: [rock], c: ROCK_C, e: ROCK_E,
-                  mat: rock.material, dust: 0x9a9080, rocks: cnt(10), rockR: [0.4, 1.3],
+                  mat: rock.material, dust: 0x9a9080, rocks: cnt(10), rockR: [0.8, 1.6],
+                  far: farOf("asteroid"), farR: [1.0, 2.2],
                   bits: cnt(110), bitR: [0.05, 0.25], speed: [1.5, 4], shield: 3.2, drift: boulders });
     shatter.add({ key: "ice", hide: [iceG], c: TARGETS[3].c, e: new T.Vector3(4, 4, 4),
-                  mat: iceP.mesh.material, dust: 0x9fd4ff, rocks: cnt(8), rockR: [0.5, 1.4],
+                  mat: iceP.mesh.material, dust: 0x9fd4ff, rocks: cnt(8), rockR: [0.9, 1.9],
+                  far: farOf("ice"), farR: [1.2, 2.5],
                   bits: cnt(100), bitR: [0.06, 0.28], speed: [2, 5], ring: ringOf(iceP, 4, 0xbed7eb) });
     shatter.add({ key: "red", hide: [redG], c: TARGETS[4].c, e: new T.Vector3(1.8, 1.8, 1.8),
-                  mat: redP.mesh.material, dust: 0xd07050, rocks: cnt(5), rockR: [0.25, 0.7],
+                  mat: redP.mesh.material, dust: 0xd07050, rocks: cnt(5), rockR: [0.5, 1.0],
+                  far: farOf("red"), farR: [0.9, 1.8],
                   bits: cnt(60), bitR: [0.04, 0.16], speed: [1.5, 4] });
 
     // --- titolo d'ingresso: "SPACE" (rosso lacca standard) + sottotitolo dorato ---
@@ -58878,6 +59231,8 @@ const spaceLevel = (function () {
     buildAliens(world);
   }
 
+/* ▼ continua in 18-level-space_4.js */
+/* ▲ seguito di 18-level-space.js (parte 4/4): stesso scope, non è un file a sé */
   /* =========================================================
      ENTER / EXIT
      ========================================================= */
@@ -59026,12 +59381,14 @@ const spaceLevel = (function () {
     updateReds(dt, t);
     // la mano della spazzata tocca un pianeta → scoppia
     sweepContacts();
-    // rocce e detriti dei corpi distrutti: volano via, poi fluttuano
-    if (shatter) shatter.update(dt, eyePos(_eye));
+    // rocce e detriti dei corpi distrutti: volano via, poi fluttuano nella zona;
+    // in volo niente scudo e chi li tocca rovina i guantini
+    if (shatter) shatter.update(dt, eyePos(_eye), debrisShield());
     // mondo fisico: corpi allineati alle animazioni del frame (UFO, braccio, dita, rocce)
     physWorld.sync();
     // alieni: escono senza fine dai portali rossi e si lanciano sul giocatore
     updateAliens(dt, t);
+    updateDebrisHits(dt);
     // dentro il portale celeste = vittoria; guanti rotti = fra poco si riparte
     checkPortalEntry();
     updateBreak(dt);
@@ -61268,6 +61625,8 @@ const medievalLevel = (function () {
     }
   }
 
+/* ▼ continua in 20-level-medieval_2.js */
+/* ▲ seguito di 20-level-medieval.js (parte 2/3): stesso scope, non è un file a sé */
   /* =========================================================
      SOLDATI LADRI — rubano la palla del contatore "SHOTS AVAILABLE"
      ---------------------------------------------------------
@@ -61773,6 +62132,8 @@ const medievalLevel = (function () {
     return true;
   }
 
+/* ▼ continua in 20-level-medieval_3.js */
+/* ▲ seguito di 20-level-medieval.js (parte 3/3): stesso scope, non è un file a sé */
   /* =========================================================
      DIALOGHI dell'intro (e di alleanza, dono e stregone)
      Sottotitoli in sovrimpressione al centro in basso (05p-subtitles):
@@ -63088,6 +63449,8 @@ const medievalLevel = (function () {
     }
   }
 
+/* ▼ continua in 20b-medieval-boss_2.js */
+/* ▲ seguito di 20b-medieval-boss.js (parte 2/4): stesso scope, non è un file a sé */
   /* =========================================================
      SCHERMO: nero del cambio di scena
      ========================================================= */
@@ -63703,6 +64066,8 @@ const medievalLevel = (function () {
     return false;
   }
 
+/* ▼ continua in 20b-medieval-boss_3.js */
+/* ▲ seguito di 20b-medieval-boss.js (parte 3/4): stesso scope, non è un file a sé */
   // atterraggio: un punto del prato a tiro di balestra dove le ali aperte (fino a terra)
   // stanno a WING_R da mura e torri, col muso verso un gruppo di soldati (corpo tutto nel
   // cortile); ci si arriva da una direzione qualunque fra quelle con la rotta libera,
@@ -64336,6 +64701,8 @@ const medievalLevel = (function () {
     gift.cap = null;
   }
 
+/* ▼ continua in 20b-medieval-boss_4.js */
+/* ▲ seguito di 20b-medieval-boss.js (parte 4/4): stesso scope, non è un file a sé */
   /* =========================================================
      BALESTRA: TENDERE, MIRARE, SCOCCARE, RICARICARE
      ---------------------------------------------------------
@@ -66118,6 +66485,8 @@ const technoLevel = (function () {
     ]);
   }
 
+/* ▼ continua in 20x-level-techno_2.js */
+/* ▲ seguito di 20x-level-techno.js (parte 2/4): stesso scope, non è un file a sé */
   /* =========================================================
      CASSE APPESE — 3 giganti a triangolo, molto in alto
      ---------------------------------------------------------
@@ -66830,6 +67199,8 @@ const technoLevel = (function () {
     }
   }
 
+/* ▼ continua in 20x-level-techno_3.js */
+/* ▲ seguito di 20x-level-techno.js (parte 3/4): stesso scope, non è un file a sé */
   function updateCrowd(dt, beats) {
     capN = 0;
     const ang0 = beats * Math.PI * 2;
@@ -67434,6 +67805,8 @@ const technoLevel = (function () {
     }
   }
 
+/* ▼ continua in 20x-level-techno_4.js */
+/* ▲ seguito di 20x-level-techno.js (parte 4/4): stesso scope, non è un file a sé */
   /* ---------- camminata: lenta, a testa bassa, attorno agli ostacoli ---------- */
   function routeFor(P) {
     const R = [], d = P.dest;
@@ -68775,6 +69148,8 @@ const gardenLevel = (function () {
     PL.glare.color.copy(PL.c0.glare).lerp(FLASH_C, m);
   }
 
+/* ▼ continua in 20y-level-garden_2.js */
+/* ▲ seguito di 20y-level-garden.js (parte 2/2): stesso scope, non è un file a sé */
   /* =========================================================
      TERRENO: prato, patio, aiuola
      ========================================================= */
@@ -78004,6 +78379,8 @@ const hubLevel = (function () {
     ao(lat, SIGN_ALONG + D * SIGN_K, 0.2 * SIGN_K, 0.5);
   }
 
+/* ▼ continua in 21-level-hub_2.js */
+/* ▲ seguito di 21-level-hub.js (parte 2/2): stesso scope, non è un file a sé */
   /* =========================================================
      COSTRUZIONE
      ========================================================= */
