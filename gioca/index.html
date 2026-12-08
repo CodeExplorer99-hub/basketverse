@@ -57588,7 +57588,14 @@ const spaceLevel = (function () {
   // DAVANTI (tutto lo specchio in visuale, con FIN_VIEW_M m di margine), il più
   // lontano sull'anello da quelli già aperti: ogni portale che vedi aprirsi
   // butta fuori subito i suoi alieni. Se nessuno è in visuale il turno aspetta.
-  const FIN_VIEW_M = 1.5;
+  // FIX 2 (2026-12-08, decisione utente: "leva la regola dell'inquadratura,
+  // conta la distanza"): non bastava, la metà alta dell'anello col volo dritto
+  // resta SEMPRE sopra lo schermo (bordo alto ≈ orizzonte) e non si apriva mai,
+  // o si apriva guardando in su e i suoi alieni sparivano appena riabbassavi.
+  // Ora per i portali finali l'inquadratura non conta più: si aprono a turno
+  // tutti (quelli ancora davanti, rivolti a te), i loro alieni escono subito
+  // anche fuori dallo schermo e non spariscono se ne restano fuori; spariscono
+  // solo per distanza (alle spalle, LEAVE_AFTER, ALIEN_LIFE).
   let finT = -1;                                 // s da quando sono partiti i portali finali (−1 = non ancora)
   let finNext = 0;                               // finT a cui tocca aprirne un altro
   let cyanLight = null, cyanFill = null;
@@ -58497,19 +58504,17 @@ const spaceLevel = (function () {
     _fV.subVectors(_eye, r.c);
     return _fV.dot(r.n) > 0.3 * _fV.length();
   }
-  // il prossimo portale finale da aprire (fix 2026-12-08, vedi FIN_VIEW_M): fra
-  // quelli ancora chiusi, davanti, con tutto lo specchio in visuale e rivolto a
-  // te, quello più lontano sull'anello da quelli già aperti (un filo di caso
-  // fra quasi pari). null = nessuno in visuale: il turno aspetta.
+  // il prossimo portale finale da aprire (fix 2026-12-08, vedi FIX 2 in
+  // 18-level-space.js: l'inquadratura non conta): fra quelli ancora chiusi,
+  // davanti e rivolti a te, quello più lontano sull'anello da quelli già
+  // aperti (un filo di caso fra quasi pari). null = nessuno: il turno aspetta.
   const ringGap = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
   function pickFinal() {
-    takeView();
     eyePos(_eye);
     let best = null, bestD = -1;
     for (const r of reds) {
       if (!r.fin || r.at >= 0) continue;
       if (r.c.z > _eye.z - RED_R || !mirrorFaces(r)) continue;
-      if (!inView(r.c, RED_R + FIN_VIEW_M)) continue;
       let d = Math.PI;
       for (const q of reds) if (q.fin && q.at >= 0) d = Math.min(d, ringGap(r.ang, q.ang));
       d += Math.random() * 0.15;
@@ -58525,7 +58530,7 @@ const spaceLevel = (function () {
       redT += dt;
       // FIN_EARLY s prima di entrare nel tratto finale partono i suoi portali:
       // a intervalli irregolari (FIN_GAP), uno alla volta fra quelli che hai
-      // davanti, sparsi attorno all'anello (vedi FIN_VIEW_M e pickFinal)
+      // davanti, sparsi attorno all'anello (vedi FIX 2 in 18-level-space.js e pickFinal)
       if (finT >= 0) finT += dt;
       else if (finSoon()) { finT = 0; finNext = 0; }
       if (finT >= finNext) {
@@ -58545,7 +58550,7 @@ const spaceLevel = (function () {
         r.p.setReveal(e, e);
       }
       // uscite immediate dai portali finali appena apparsi, fuori dal tetto
-      // degli alieni in scena (se il punto d'uscita è fuori dallo schermo, riprova)
+      // degli alieni in scena (anche fuori dallo schermo: vedi FIX 2)
       for (const r of reds) {
         if (!(r.burst > 0)) continue;
         if (r.c.z > eyePos(_eye).z - RED_R) { r.burst = 0; continue; }   // già superato: niente uscite alle spalle
@@ -58663,7 +58668,7 @@ const spaceLevel = (function () {
       g.visible = false;
       parent.add(g);
       aliens.push({
-        g, clip, state: "idle", t: 0, dur: 0, size: 1, speed: 0, homing: true, struck: false, burst: false,
+        g, clip, state: "idle", t: 0, dur: 0, size: 1, speed: 0, homing: true, struck: false, burst: false, fin: false,
         locked: false, lock: new T.Vector3(), red: null, start: new T.Vector3(), pos: new T.Vector3(), vel: new T.Vector3(), n: new T.Vector3(0, 0, 1),
         seed: [0, 0, 0, 0], roll: 0, mo: 0, mg: 0, sq: 0, ag: 1
       });
@@ -58728,7 +58733,7 @@ const spaceLevel = (function () {
       const d = r.c.distanceTo(_eye);
       if (r.k < 1 || d > SPAWN_DIST || d < SPAWN_MIN) continue;
       if (r.c.z > _eye.z - RED_R) continue;       // scena: z più grande = dietro; solo portali tutti davanti (scontro frontale)
-      if (!inView(r.c, 0)) continue;              // fuori dallo schermo: da lì non esce nessuno
+      if (!r.fin && !inView(r.c, 0)) continue;    // fuori dallo schermo: da lì non esce nessuno (i finali sì, FIX 2)
       if (!mirrorFaces(r)) continue;              // specchio visto di taglio o da dietro: non si vedrebbe uscire
       if (aliens.some((q) => q.state === "emerge" && q.red === r)) continue;   // ne sta già uscendo uno
       n++;
@@ -58758,7 +58763,7 @@ const spaceLevel = (function () {
     for (let i = 0; i < 12 && !ok; i++) {
       const ang = Math.random() * Math.PI * 2, rr = rndIn(EMERGE_R);
       a.start.copy(r.c).addScaledVector(r.u, Math.cos(ang) * rr).addScaledVector(r.v, Math.sin(ang) * rr);
-      ok = inView(a.start, ALIEN_R * a.size) && !aliens.some((q) => q !== a && q.state === "emerge" && q.red === r &&
+      ok = (r.fin || inView(a.start, ALIEN_R * a.size)) && !aliens.some((q) => q !== a && q.state === "emerge" && q.red === r &&
         q.start.distanceTo(a.start) < ALIEN_R * (q.size + a.size) * 1.05);
     }
     if (!ok) return false;
@@ -58767,6 +58772,7 @@ const spaceLevel = (function () {
     a.clip.setFromNormalAndCoplanarPoint(r.n, r.c);   // la parte ancora "dentro" non si vede
     a.state = "emerge"; a.t = 0; a.dur = rndIn(ALIEN_EMERGE);
     a.burst = !!force;
+    a.fin = !!r.fin;                                // dai portali finali: l'inquadratura non conta (FIX 2)
     for (let k = 0; k < 4; k++) a.seed[k] = Math.random() * 100;
     a.vel.set(0, 0, 0); a.roll = 0;
     a.mo = a.mg = a.sq = 0;                          // faccia da capo (prima restava quella del volo prima: fauci spalancate all'uscita)
@@ -58924,7 +58930,7 @@ const spaceLevel = (function () {
         // (è fuori dalla visuale, che guarda sempre avanti); idem se, ancora
         // lontano, è fuori dall'inquadratura: non può arrivarti addosso di lato
         // senza che tu l'abbia visto
-        if (!inFront(a.pos, _eye) || (dist > VIEW_NEAR && !partlyInView(a.pos, ALIEN_R * a.size))) {
+        if (!inFront(a.pos, _eye) || (!a.fin && dist > VIEW_NEAR && !partlyInView(a.pos, ALIEN_R * a.size))) {
           a.homing = false; a.struck = true; a.state = "leave"; a.t = 0;
         }
       }
