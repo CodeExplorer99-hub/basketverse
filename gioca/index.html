@@ -57579,7 +57579,18 @@ const spaceLevel = (function () {
   const FIN_BURST_AT = 0.45;                     // apertura del portale (0..1) a cui escono
   // (2026-12-07, richiesta utente: cominciano 10 s PRIMA di entrare nel tratto)
   const FIN_EARLY = 10;
+  // FIX 2026-12-08 (alieni dei portali finali che non uscivano da tutti o
+  // uscivano tardi): la visuale del volo è inclinata verso le mani e il suo
+  // bordo alto sta poco sopra l'orizzonte, quindi i portali alti dell'anello
+  // si aprivano FUORI DALLO SCHERMO; i loro alieni aspettavano di essere in
+  // visuale (regola: si esce solo sullo schermo) e uscivano tardi o mai. Ora,
+  // al turno di ognuno, si apre uno dei portali finali ancora chiusi CHE HAI
+  // DAVANTI (tutto lo specchio in visuale, con FIN_VIEW_M m di margine), il più
+  // lontano sull'anello da quelli già aperti: ogni portale che vedi aprirsi
+  // butta fuori subito i suoi alieni. Se nessuno è in visuale il turno aspetta.
+  const FIN_VIEW_M = 1.5;
   let finT = -1;                                 // s da quando sono partiti i portali finali (−1 = non ancora)
+  let finNext = 0;                               // finT a cui tocca aprirne un altro
   let cyanLight = null, cyanFill = null;
 
   // --- ALIENI della boss (modello condiviso 05j-alien.js, lo stesso del garage) ---
@@ -57599,6 +57610,16 @@ const spaceLevel = (function () {
   const ALIEN_EVERY = [1.1, 2.2];                // s fra un'uscita e la successiva
   const ALIEN_EMERGE = [0.7, 1.0];               // s per uscire dal portale
   const EMERGE_R = [0.4, RED_R - 1.1];           // m dal centro: dentro lo specchio
+  // FIX 2026-12-08 (alieni che uscivano e RIENTRAVANO nel portale): appena
+  // fuori puntavano dove sarai, e se quel punto stava di lato o dietro al piano
+  // dello specchio tornavano indietro attraverso il portale (magnete e urti fra
+  // alieni li riportavano dentro). Ora: la partenza ha sempre almeno LAUNCH_COS
+  // di spinta in fuori lungo la normale, per LAUNCH_T s il magnete non si
+  // stacca (prima uno "ti ha già superato" sbagliato lo mandava dritto dentro),
+  // e il piano del SUO portale è un muro: davanti allo specchio non si torna
+  // mai indietro. Due alieni dello stesso portale non escono uno dentro l'altro.
+  const LAUNCH_COS = 0.5;                        // componente minima in fuori della direzione di partenza
+  const LAUNCH_T = 0.35;                         // s dopo l'uscita in cui il magnete resta attaccato
   const ALIEN_SPEED = [6.5, 9.0];                // m/s di picchiata sul giocatore
   const ALIEN_ACC = 10;                          // m/s²: quanto in fretta prende velocità
   // (STORIA — dal 2026-12-08 aggancio, sterzata e commit qui sotto sono
@@ -58150,9 +58171,9 @@ const spaceLevel = (function () {
     asteroidGone = false;
     swapStars(false);
     // portali: rossi e celeste chiusi, far della camera com'era
-    for (const r of reds) { r.k = 0; r.snd = false; r.burst = 0; r.p.setReveal(0, 0); }
+    for (const r of reds) { r.k = 0; r.snd = false; r.burst = 0; r.at = -1; r.p.setReveal(0, 0); }
     redT = 0;
-    finT = -1;
+    finT = -1; finNext = 0;
     cyanOpen = false;
     if (cyan) cyan.setReveal(0, 0);
     if (cyanHalo) { cyanHalo.visible = false; cyanHalo.material.opacity = 0; }
@@ -58469,29 +58490,51 @@ const spaceLevel = (function () {
     return vz < -0.5 && (z - PATH_OLD_Z) / -vz <= FIN_EARLY;
   }
 
+  // lo specchio del portale r è rivolto verso il giocatore (lo guarda di
+  // fronte, non di taglio né da dietro): solo da lì si vede uscire un alieno
+  const _fV = new T.Vector3();
+  function mirrorFaces(r) {
+    _fV.subVectors(_eye, r.c);
+    return _fV.dot(r.n) > 0.3 * _fV.length();
+  }
+  // il prossimo portale finale da aprire (fix 2026-12-08, vedi FIN_VIEW_M): fra
+  // quelli ancora chiusi, davanti, con tutto lo specchio in visuale e rivolto a
+  // te, quello più lontano sull'anello da quelli già aperti (un filo di caso
+  // fra quasi pari). null = nessuno in visuale: il turno aspetta.
+  const ringGap = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+  function pickFinal() {
+    takeView();
+    eyePos(_eye);
+    let best = null, bestD = -1;
+    for (const r of reds) {
+      if (!r.fin || r.at >= 0) continue;
+      if (r.c.z > _eye.z - RED_R || !mirrorFaces(r)) continue;
+      if (!inView(r.c, RED_R + FIN_VIEW_M)) continue;
+      let d = Math.PI;
+      for (const q of reds) if (q.fin && q.at >= 0) d = Math.min(d, ringGap(r.ang, q.ang));
+      d += Math.random() * 0.15;
+      if (d > bestD) { bestD = d; best = r; }
+    }
+    return best;
+  }
+
   // i portali rossi si aprono uno dopo l'altro appena si comincia a volare;
   // quelli attorno al celeste (fin) arrivano quando si entra nel tratto finale
   function updateReds(dt, t) {
     if (boss.state === "fight") {
       redT += dt;
+      // FIN_EARLY s prima di entrare nel tratto finale partono i suoi portali:
+      // a intervalli irregolari (FIN_GAP), uno alla volta fra quelli che hai
+      // davanti, sparsi attorno all'anello (vedi FIN_VIEW_M e pickFinal)
       if (finT >= 0) finT += dt;
-      else if (finSoon()) {
-        // FIN_EARLY s prima di entrare nel tratto finale: i suoi portali
-        // arrivano a intervalli irregolari, saltando attorno all'anello (passo
-        // ~0.38 del giro, partenza a caso) così ogni lato del celeste si
-        // riempie subito, senza buchi da una parte (2026-12-07, richiesta utente)
-        finT = 0;
-        const fins = reds.filter((r) => r.fin && r.k < 1);
-        const n = fins.length, gcd = (a, b) => (b ? gcd(b, a % b) : a);
-        let step = Math.max(1, Math.round(n * 0.382));
-        while (n > 1 && gcd(step, n) !== 1) step++;
-        const s0 = (Math.random() * n) | 0;
-        let at = 0;
-        for (let j = 0; j < n; j++) { fins[(s0 + j * step) % n].at = at; at += rndIn(FIN_GAP); }
+      else if (finSoon()) { finT = 0; finNext = 0; }
+      if (finT >= finNext) {
+        const r = pickFinal();
+        if (r) { r.at = finT; finNext = finT + rndIn(FIN_GAP); }
       }
       let i = 0;
       for (const r of reds) {
-        const at = r.fin ? (finT < 0 ? -1 : finT - r.at) : redT - (i++) * RED_GAP;
+        const at = r.fin ? (r.at < 0 ? -1 : finT - r.at) : redT - (i++) * RED_GAP;
         const k = Math.max(0, Math.min(1, at / RED_OPEN));
         if (k <= 0 || r.k >= 1) continue;
         if (!r.snd) { r.snd = true; AudioFX.playBlackHoleOpen(); }
@@ -58621,7 +58664,7 @@ const spaceLevel = (function () {
       parent.add(g);
       aliens.push({
         g, clip, state: "idle", t: 0, dur: 0, size: 1, speed: 0, homing: true, struck: false, burst: false,
-        locked: false, lock: new T.Vector3(), start: new T.Vector3(), pos: new T.Vector3(), vel: new T.Vector3(), n: new T.Vector3(0, 0, 1),
+        locked: false, lock: new T.Vector3(), red: null, start: new T.Vector3(), pos: new T.Vector3(), vel: new T.Vector3(), n: new T.Vector3(0, 0, 1),
         seed: [0, 0, 0, 0], roll: 0, mo: 0, mg: 0, sq: 0, ag: 1
       });
     }
@@ -58686,6 +58729,8 @@ const spaceLevel = (function () {
       if (r.k < 1 || d > SPAWN_DIST || d < SPAWN_MIN) continue;
       if (r.c.z > _eye.z - RED_R) continue;       // scena: z più grande = dietro; solo portali tutti davanti (scontro frontale)
       if (!inView(r.c, 0)) continue;              // fuori dallo schermo: da lì non esce nessuno
+      if (!mirrorFaces(r)) continue;              // specchio visto di taglio o da dietro: non si vedrebbe uscire
+      if (aliens.some((q) => q.state === "emerge" && q.red === r)) continue;   // ne sta già uscendo uno
       n++;
       if (Math.random() * n < 1) pick = r;
     }
@@ -58708,13 +58753,16 @@ const spaceLevel = (function () {
     if (!r) return false;
     a.size = 0.85 + Math.random() * 0.3;
     // punto d'uscita a caso nello specchio, ma tutto sullo schermo (si vede uscire)
+    // e lontano da chi sta già uscendo dallo stesso specchio (uscite a raffica)
     let ok = false;
-    for (let i = 0; i < 6 && !ok; i++) {
+    for (let i = 0; i < 12 && !ok; i++) {
       const ang = Math.random() * Math.PI * 2, rr = rndIn(EMERGE_R);
       a.start.copy(r.c).addScaledVector(r.u, Math.cos(ang) * rr).addScaledVector(r.v, Math.sin(ang) * rr);
-      ok = inView(a.start, ALIEN_R * a.size);
+      ok = inView(a.start, ALIEN_R * a.size) && !aliens.some((q) => q !== a && q.state === "emerge" && q.red === r &&
+        q.start.distanceTo(a.start) < ALIEN_R * (q.size + a.size) * 1.05);
     }
     if (!ok) return false;
+    a.red = r;
     a.n.copy(r.n);
     a.clip.setFromNormalAndCoplanarPoint(r.n, r.c);   // la parte ancora "dentro" non si vede
     a.state = "emerge"; a.t = 0; a.dur = rndIn(ALIEN_EMERGE);
@@ -58858,8 +58906,11 @@ const spaceLevel = (function () {
         easeFace(a, dt, 0.6 * e, 0.4 * e, 0.6 * e, 8);
         if (k >= 1) {
           a.state = "fly"; a.t = 0;
-          aimPoint(a, _aTmp);                          // parte già verso di te
-          a.vel.subVectors(_aTmp, a.pos).normalize().multiplyScalar(2.0);
+          aimPoint(a, _aTmp);                          // parte già verso di te,
+          a.vel.subVectors(_aTmp, a.pos).normalize();
+          const out = a.vel.dot(a.n);                  // ma sempre in fuori dallo specchio (LAUNCH_COS)
+          if (out < LAUNCH_COS) a.vel.addScaledVector(a.n, LAUNCH_COS - out).normalize();
+          a.vel.multiplyScalar(2.0);
           a.clip.constant = NO_CLIP;                 // tutto fuori: niente più taglio
         }
         AlienModel.update(g, dt, t, { keepScale: true, zeroG: true, vel: a.vel });
@@ -58884,7 +58935,7 @@ const spaceLevel = (function () {
           // (superato/mancato). Avvicinamento = la sua velocità verso di te +
           // quanto gli voli incontro
           const closing = (a.vel.dot(_aTo) - JetFly.velocity().dot(_aTo)) / Math.max(dist, 1e-4);
-          const goneBy = _aTo.dot(a.vel) < 0;
+          const goneBy = a.t > LAUNCH_T && _aTo.dot(a.vel) < 0;   // appena uscito non vale (fix 2026-12-08)
           const tti = dist / Math.max(closing, a.speed * 0.5);
           if (goneBy || tti < MAG_RELEASE) a.homing = false;
           else {
@@ -58932,6 +58983,7 @@ const spaceLevel = (function () {
 
       a.pos.addScaledVector(a.vel, dt);
       collideAlienWorld(a);                          // contatto vero: fuori da ogni oggetto
+      keepOutOfMirror(a);                            // mai di nuovo dentro il suo portale
       g.position.copy(a.pos);
 
       // muso nella direzione di volo, rollio che ondeggia con le spinte
@@ -58955,6 +59007,22 @@ const spaceLevel = (function () {
       easeFace(a, dt, 0.85, 0.35, 0.7, 10);
       AlienModel.update(g, dt, t, { keepScale: true, zeroG: true, vel: a.vel });
     }
+  }
+
+  // il piano dello specchio da cui è uscito è un muro (fix 2026-12-08): davanti
+  // al disco del portale l'alieno non torna indietro; se ci arriva contro (rotta
+  // di lato, urto di un altro alieno, roccia) scivola lungo il piano e basta
+  function keepOutOfMirror(a) {
+    const r = a.red;
+    if (!r) return;
+    const rad = alienR(a);
+    _aTmp.subVectors(a.pos, r.c);
+    const dn = _aTmp.dot(r.n);
+    if (dn >= rad || dn < -2 * rad) return;      // già fuori (o mai stato davanti)
+    if (_aTmp.lengthSq() - dn * dn > (RED_R + rad) ** 2) return;   // oltre il bordo del disco
+    a.pos.addScaledVector(r.n, rad - dn);
+    const vn = a.vel.dot(r.n);
+    if (vn < 0) a.vel.addScaledVector(r.n, -vn);
   }
 
   // bocca (apertura, ghigno) e occhi a fessura che inseguono il bersaglio
@@ -59399,7 +59467,7 @@ const spaceLevel = (function () {
       p.setReveal(0, 0);
       reds.push({ p, g, c, n: nrm, u: new T.Vector3(1, 0, 0).applyQuaternion(g.quaternion),
                   v: new T.Vector3(0, 1, 0).applyQuaternion(g.quaternion), k: 0, snd: false, fin,
-                  at: 0, burst: 0, burstT: 0 });
+                  at: -1, burst: 0, burstT: 0, ang: Math.atan2(c.y - CYAN_C.y, c.x - CYAN_C.x) });
     }
 
     // PORTALE CELESTE, la meta: lontanissimo davanti al giocatore, guarda verso
