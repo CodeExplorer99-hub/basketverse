@@ -57606,10 +57606,12 @@ const spaceLevel = (function () {
     const z = [-238, -243, -236, -245, -240][i % 5];
     return [CYAN_C.x + Math.cos(a) * r, CYAN_C.y + Math.sin(a) * r, z];
   });
-  // si aprono a INTERVALLI IRREGOLARI fra loro (s fra uno e il successivo, a
-  // caso a ogni entrata nel tratto) e appena uno appare ne escono subito
-  // FIN_BURST alieni, uno dietro l'altro (FIN_BURST_GAP s)
-  const FIN_GAP = [0.2, 2.8];
+  // si aprono a INTERVALLI IRREGOLARI fra loro (s fra uno e il successivo) e
+  // appena uno appare ne escono subito FIN_BURST alieni, uno dietro l'altro
+  // (FIN_BURST_GAP s). 2026-12-09 (richiesta utente: stessa scena a ogni
+  // tentativo): gli intervalli sono FISSI, questa sequenza in ordine (prima
+  // erano a caso fra 0.2 e 2.8 s a ogni entrata)
+  const FIN_GAP = [0.9, 1.8, 0.5, 2.4, 1.2, 0.7, 2.0, 1.5, 0.4, 2.6, 1.0, 1.7];
   const FIN_BURST = 2, FIN_BURST_GAP = 0.35;
   const FIN_BURST_AT = 0.45;                     // apertura del portale (0..1) a cui escono
   // (2026-12-08, richiesta utente: partono appena il giocatore SUPERA l'ultimo
@@ -57635,6 +57637,7 @@ const spaceLevel = (function () {
   // solo per distanza (alle spalle, LEAVE_AFTER, ALIEN_LIFE).
   let finT = -1;                                 // s da quando sono partiti i portali finali (−1 = non ancora)
   let finNext = 0;                               // finT a cui tocca aprirne un altro
+  let finI = 0;                                  // indice del prossimo intervallo in FIN_GAP
   let cyanLight = null, cyanFill = null;
 
   // --- ALIENI della boss (modello condiviso 05j-alien.js, lo stesso del garage) ---
@@ -58220,7 +58223,7 @@ const spaceLevel = (function () {
     // portali: rossi e celeste chiusi, far della camera com'era
     for (const r of reds) { r.k = 0; r.snd = false; r.burst = 0; r.at = -1; r.p.setReveal(0, 0); }
     redT = 0;
-    finT = -1; finNext = 0;
+    finT = -1; finNext = 0; finI = 0;
     cyanOpen = false;
     if (cyan) cyan.setReveal(0, 0);
     if (cyanHalo) { cyanHalo.visible = false; cyanHalo.material.opacity = 0; }
@@ -58541,23 +58544,19 @@ const spaceLevel = (function () {
     _fV.subVectors(_eye, r.c);
     return _fV.dot(r.n) > 0.3 * _fV.length();
   }
-  // il prossimo portale finale da aprire (fix 2026-12-08, vedi FIX 2 in
-  // 18-level-space.js: l'inquadratura non conta): fra quelli ancora chiusi,
-  // davanti e rivolti a te, quello più lontano sull'anello da quelli già
-  // aperti (un filo di caso fra quasi pari). null = nessuno: il turno aspetta.
-  const ringGap = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+  // il prossimo portale finale da aprire (2026-12-09, richiesta utente: a ogni
+  // tentativo la STESSA scena, in fila sull'anello, uno accanto all'altro):
+  // il primo ancora chiuso nell'ordine fisso dell'anello (RED_FINAL, da i = 0
+  // girando attorno al celeste), davanti e rivolto a te; quelli già superati o
+  // di taglio si saltano. Niente caso. null = nessuno: il turno aspetta.
   function pickFinal() {
     eyePos(_eye);
-    let best = null, bestD = -1;
     for (const r of reds) {
       if (!r.fin || r.at >= 0) continue;
       if (r.c.z > _eye.z - RED_R || !mirrorFaces(r)) continue;
-      let d = Math.PI;
-      for (const q of reds) if (q.fin && q.at >= 0) d = Math.min(d, ringGap(r.ang, q.ang));
-      d += Math.random() * 0.15;
-      if (d > bestD) { bestD = d; best = r; }
+      return r;
     }
-    return best;
+    return null;
   }
 
   // i portali rossi si aprono uno dopo l'altro appena si comincia a volare;
@@ -58566,13 +58565,13 @@ const spaceLevel = (function () {
     if (boss.state === "fight") {
       redT += dt;
       // superato l'ultimo portale del primo tratto partono quelli finali:
-      // a intervalli irregolari (FIN_GAP), uno alla volta fra quelli che hai
-      // davanti, sparsi attorno all'anello (vedi FIX 2 in 18-level-space.js e pickFinal)
+      // a intervalli irregolari ma fissi (FIN_GAP), uno alla volta, in fila
+      // attorno all'anello (vedi FIX 2 in 18-level-space.js e pickFinal)
       if (finT >= 0) finT += dt;
-      else if (pastLastRed()) { finT = 0; finNext = 0; }
+      else if (pastLastRed()) { finT = 0; finNext = 0; finI = 0; }
       if (finT >= finNext) {
         const r = pickFinal();
-        if (r) { r.at = finT; finNext = finT + rndIn(FIN_GAP); }
+        if (r) { r.at = finT; finNext = finT + FIN_GAP[finI++ % FIN_GAP.length]; }
       }
       let i = 0;
       for (const r of reds) {
