@@ -57620,8 +57620,8 @@ const spaceLevel = (function () {
   // NUMERO E AGGRESSIVITÀ (2026-12-07, richiesta utente): +30% nel primo tratto,
   // +60% nel tratto finale (dove sta il giocatore). Numero = alieni in scena al
   // massimo e frequenza delle uscite; aggressività (di chi esce dai portali di
-  // quel tratto) = picchiata, accelerazione e sterzata. Il punto in cui smette
-  // di correggere resta a ALIEN_COMMIT s dall'impatto: il tempo per schivare c'è.
+  // quel tratto) = picchiata, accelerazione e forza del magnete. Il magnete si
+  // stacca a MAG_RELEASE s dall'impatto: il tempo per l'ultimo scarto c'è.
   const ALIEN_K_PATH = 1.3, ALIEN_K_FINAL = 1.6;
   const ALIEN_BASE = LOW ? 8 : 12;               // alieni in scena al massimo (escono senza fine), prima del ritocco
   const alienCap = (k) => Math.round(ALIEN_BASE * k);
@@ -57635,6 +57635,8 @@ const spaceLevel = (function () {
   const EMERGE_R = [0.4, RED_R - 1.1];           // m dal centro: dentro lo specchio
   const ALIEN_SPEED = [6.5, 9.0];                // m/s di picchiata sul giocatore
   const ALIEN_ACC = 10;                          // m/s²: quanto in fretta prende velocità
+  // (STORIA — dal 2026-12-08 aggancio, sterzata e commit qui sotto sono
+  // sostituiti dal MAGNETE; resta valido il punto d'incontro di interceptLead)
   // MIRA (2026-12-06): ti aggancia e ti segue, punta dove sarai (anticipa il tuo
   // volo) e sterza forte finché manca più di ALIEN_COMMIT s all'impatto; da lì
   // tira dritto sul punto scelto: è lì che lo si schiva cambiando direzione
@@ -57653,9 +57655,20 @@ const spaceLevel = (function () {
   // il tuo volo e la sua picchiata), con un anticipo massimo più corto; sterza
   // più forte (+50%), aggancia più a lungo, e appena uscito dal portale parte
   // già verso di te (non più lungo la normale dello specchio)
-  const ALIEN_TURN = 3.4 * 1.2 * 1.5;            // rad/s: quanto sterza mentre ti aggancia
-  const ALIEN_LOCK = 1.6;                        // s di aggancio dopo l'uscita: poi va dritto
-  const ALIEN_COMMIT = 2.0;                      // s all'impatto: da qui in poi non corregge più
+  // MAGNETE (2026-12-08, richiesta utente: agganciavano male — l'aggancio si
+  // spegneva dopo 1,6 s o già a 2 s dall'impatto, cioè a 20-40 m: in pratica
+  // tiravano dritto quasi subito). Ora ogni alieno è legato al giocatore come
+  // da un magnete: una spinta verso dove sarai (MAG_PULL) + lo scarto di lato
+  // che si spegne (MAG_DAMP: niente orbite, la rotta resta puntata su di te),
+  // più forte quanto più è vicino. Si stacca, e PER SEMPRE (mai si riattacca):
+  //  - a MAG_RELEASE s dall'impatto (l'ultimo scarto per schivarlo),
+  //  - appena smette di venirti incontro (ti ha superato o mancato),
+  //  - appena ti colpisce o ti finisce alle spalle.
+  // Staccato tira dritto e sparisce: niente inseguimenti da dietro né giri attorno.
+  const MAG_PULL = 26;                           // m/s²: spinta del magnete verso di te
+  const MAG_DAMP = 5;                            // 1/s: quanto in fretta si spegne lo scarto di lato
+  const MAG_NEAR = 12;                           // m: sotto questa distanza il magnete tira più forte (fino a 2×)
+  const MAG_RELEASE = 0.45;                      // s all'impatto: da qui in poi tira dritto
   const ALIEN_LEAD_MAX = 2.5;                    // s: anticipo massimo sul tuo volo
   const AIM_DROP = 0.35;                         // m sotto gli occhi: mira al busto
   const ALIEN_LIFE = 16;                         // s: oltre, sparisce comunque
@@ -58567,17 +58580,17 @@ const spaceLevel = (function () {
      Stati: idle (nel pool, invisibile) → emerge (sbuca da un portale rosso
      vicino lungo la sua normale, strizzandosi mentre passa il piano di
      taglio, che ogni alieno ha suo) → fly
-     (picchiata: AGGANCIA il busto del giocatore anticipando dove sarà, sterzando
-     forte, solo per ALIEN_LOCK s dopo l'uscita; poi tira dritto, ed è lì che
-     lo si schiva scartando di lato o in alto/basso; escono solo da portali
-     nell'inquadratura)→ leave (appena è alle spalle del giocatore o, ancora
+     (picchiata: legato al giocatore da un MAGNETE che gli dà la rotta sul busto,
+     anticipando dove sarà; il magnete si stacca per sempre a MAG_RELEASE s
+     dall'impatto — lì lo si schiva con l'ultimo scarto — o appena ti ha
+     superato; escono solo da portali nell'inquadratura)→ leave (appena è alle spalle del giocatore o, ancora
      lontano, fuori dall'inquadratura: si rimpicciolisce
      e sparisce, torna nel pool). Il giocatore non è un corpo solido: niente
      rimbalzi contro di lui.
      Chi tocca il giocatore gli rovina i guanti (playerHit) e prosegue.
      Non si possono uccidere: in questa fase non si tira.
      ========================================================= */
-  const _aTo = new T.Vector3(), _aDir = new T.Vector3(), _aAx = new T.Vector3();
+  const _aTo = new T.Vector3();
   const _aTmp = new T.Vector3(), _aAB = new T.Vector3(), _aUp = new T.Vector3(0, 1, 0);
   const _aM = new T.Matrix4(), _aQ = new T.Quaternion(), _aQ2 = new T.Quaternion(), _aE = new T.Euler();
   const _aD = new T.Vector3();
@@ -58891,32 +58904,36 @@ const spaceLevel = (function () {
         }
       }
       if (a.state === "fly") {
-        let sp = a.vel.length();
         if (a.homing) {
-          // AGGANCIO: solo per ALIEN_LOCK s dopo l'uscita, poi tira dritto; e
-          // comunque a ALIEN_COMMIT s dall'impatto (o già passato) smette di
-          // correggere. Velocità di avvicinamento = la sua picchiata + quanto
-          // gli voli incontro (stima prudente: accelera ancora)
-          const closing = a.speed - JetFly.velocity().dot(_aTo) / Math.max(dist, 1e-4);
-          if (a.t > ALIEN_LOCK || dist < ALIEN_COMMIT * Math.max(1, closing) || _aTo.dot(a.vel) < 0) a.homing = false;
-          else if (sp > 1e-4) {
-            // MIRA: punta dove sarai quando arriva (il busto, anticipando il
-            // tuo volo per il tempo che gli serve ad arrivarti addosso) e sterza
-            // verso quel punto: finito l'aggancio ci va dritto
+          // MAGNETE (vedi MAG_* in 18-level-space.js). Si stacca per sempre:
+          // a MAG_RELEASE s dall'impatto, o appena non ti viene più incontro
+          // (superato/mancato). Avvicinamento = la sua velocità verso di te +
+          // quanto gli voli incontro
+          const closing = (a.vel.dot(_aTo) - JetFly.velocity().dot(_aTo)) / Math.max(dist, 1e-4);
+          const goneBy = _aTo.dot(a.vel) < 0;
+          const tti = dist / Math.max(closing, a.speed * 0.5);
+          if (goneBy || tti < MAG_RELEASE) a.homing = false;
+          else {
+            // la rotta: dove sarai quando arriva (il busto, anticipando il volo)
             aimPoint(a, _aTmp);
             _aTmp.sub(a.pos);
             const dAim = _aTmp.length();
-            _aDir.copy(a.vel).divideScalar(sp);
-            _aTmp.divideScalar(dAim);
-            const ang = _aDir.angleTo(_aTmp);
-            if (ang > 1e-4) {
-              _aAx.crossVectors(_aDir, _aTmp);
-              if (_aAx.lengthSq() > 1e-10) _aDir.applyAxisAngle(_aAx.normalize(), Math.min(ang, ALIEN_TURN * a.ag * dt));
+            if (dAim > 1e-4) {
+              _aTmp.divideScalar(dAim);
+              const near = 1 + Math.min(1, Math.max(0, (MAG_NEAR - dist) / MAG_NEAR));
+              // scarto di lato rispetto alla rotta: si spegne (niente orbite)
+              const along = a.vel.dot(_aTmp);
+              _aAB.copy(a.vel).addScaledVector(_aTmp, -along)
+                  .multiplyScalar(Math.exp(-MAG_DAMP * a.ag * near * dt));
+              // e la spinta lungo la rotta, fino alla sua picchiata
+              a.vel.copy(_aAB).addScaledVector(_aTmp, along + MAG_PULL * a.ag * near * dt);
+              const v = a.vel.length();
+              if (v > a.speed) a.vel.multiplyScalar(a.speed / v);
             }
-            a.vel.copy(_aDir).multiplyScalar(sp);
           }
         }
         // prende velocità fino alla sua picchiata
+        const sp = a.vel.length();
         const ns = Math.min(a.speed, sp + ALIEN_ACC * a.ag * dt);
         if (sp > 1e-4) a.vel.multiplyScalar(ns / sp);
         // scansa gli ostacoli (rocce, detriti, braccio…)
