@@ -57669,6 +57669,13 @@ const spaceLevel = (function () {
   const MAG_DAMP = 5;                            // 1/s: quanto in fretta si spegne lo scarto di lato
   const MAG_NEAR = 12;                           // m: sotto questa distanza il magnete tira più forte (fino a 2×)
   const MAG_RELEASE = 0.45;                      // s all'impatto: da qui in poi tira dritto
+  // INSEGUIMENTO PARZIALE (2026-12-08, richiesta utente: col magnete era troppo
+  // aggressivo). Appena uscito, per MAG_LOCK s, ti aggancia in pieno (punta
+  // dove sarai); poi la rotta resta su quel punto e dei tuoi cambi di
+  // direzione segue solo la frazione MAG_FOLLOW: se scarti, ti segue un po'
+  // ma non fino alla fine.
+  const MAG_LOCK = 1.0;                          // s di aggancio pieno dopo l'uscita
+  const MAG_FOLLOW = 0.4;                        // frazione dei tuoi spostamenti che segue dopo l'aggancio
   const ALIEN_LEAD_MAX = 2.5;                    // s: anticipo massimo sul tuo volo
   const AIM_DROP = 0.35;                         // m sotto gli occhi: mira al busto
   const ALIEN_LIFE = 16;                         // s: oltre, sparisce comunque
@@ -58581,7 +58588,8 @@ const spaceLevel = (function () {
      vicino lungo la sua normale, strizzandosi mentre passa il piano di
      taglio, che ogni alieno ha suo) → fly
      (picchiata: legato al giocatore da un MAGNETE che gli dà la rotta sul busto,
-     anticipando dove sarà; il magnete si stacca per sempre a MAG_RELEASE s
+     anticipando dove sarà: pieno per MAG_LOCK s, poi segue solo in parte
+     (MAG_FOLLOW) i cambi di direzione; il magnete si stacca per sempre a MAG_RELEASE s
      dall'impatto — lì lo si schiva con l'ultimo scarto — o appena ti ha
      superato; escono solo da portali nell'inquadratura)→ leave (appena è alle spalle del giocatore o, ancora
      lontano, fuori dall'inquadratura: si rimpicciolisce
@@ -58647,7 +58655,7 @@ const spaceLevel = (function () {
       parent.add(g);
       aliens.push({
         g, clip, state: "idle", t: 0, dur: 0, size: 1, speed: 0, homing: true, struck: false, burst: false,
-        start: new T.Vector3(), pos: new T.Vector3(), vel: new T.Vector3(), n: new T.Vector3(0, 0, 1),
+        locked: false, lock: new T.Vector3(), start: new T.Vector3(), pos: new T.Vector3(), vel: new T.Vector3(), n: new T.Vector3(0, 0, 1),
         seed: [0, 0, 0, 0], roll: 0, mo: 0, mg: 0, sq: 0, ag: 1
       });
     }
@@ -58748,7 +58756,7 @@ const spaceLevel = (function () {
     for (let k = 0; k < 4; k++) a.seed[k] = Math.random() * 100;
     a.vel.set(0, 0, 0); a.roll = 0;
     a.mo = a.mg = a.sq = 0;                          // faccia da capo (prima restava quella del volo prima: fauci spalancate all'uscita)
-    a.homing = true; a.struck = false;
+    a.homing = true; a.struck = false; a.locked = false;
     a.ag = r.fin ? ALIEN_K_FINAL : ALIEN_K_PATH;    // aggressività del tratto del suo portale
     a.speed = rndIn(ALIEN_SPEED) * a.ag;
     a.g.visible = false;
@@ -58914,8 +58922,14 @@ const spaceLevel = (function () {
           const tti = dist / Math.max(closing, a.speed * 0.5);
           if (goneBy || tti < MAG_RELEASE) a.homing = false;
           else {
-            // la rotta: dove sarai quando arriva (il busto, anticipando il volo)
+            // la rotta: dove sarai quando arriva (il busto, anticipando il volo);
+            // finito l'aggancio pieno (MAG_LOCK) resta sul punto agganciato e
+            // dei tuoi cambi di direzione segue solo la frazione MAG_FOLLOW
             aimPoint(a, _aTmp);
+            if (a.t > MAG_LOCK) {
+              if (!a.locked) { a.lock.copy(_aTmp); a.locked = true; }
+              _aTmp.sub(a.lock).multiplyScalar(MAG_FOLLOW).add(a.lock);
+            }
             _aTmp.sub(a.pos);
             const dAim = _aTmp.length();
             if (dAim > 1e-4) {
