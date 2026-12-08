@@ -57557,7 +57557,8 @@ const spaceLevel = (function () {
   //   man mano che ci si entra (da CYAN_LIT_Z0 a CYAN_LIT_Z1 è al massimo)
   // - asteroidi che si muovono di più, in varie direzioni (spec.wild nello shatter)
   // - altri portali rossi attorno al celeste (RED_FINAL), che arrivano appena si
-  //   entra nel tratto: da lì escono alieni come dagli altri
+  //   supera l'ultimo portale rosso del primo tratto (LAST_RED_Z): da lì escono
+  //   alieni come dagli altri
   const CYAN_LIT_Z0 = PATH_OLD_Z, CYAN_LIT_Z1 = PATH_OLD_Z - 45;
   const CYAN_LIGHT = 2.4, CYAN_FILL = 1.1;       // intensità al massimo: luce dal portale, bagno celeste
   const SUN_DIM = 0.55;                          // il sole caldo si abbassa (−55%): domina il celeste
@@ -57577,8 +57578,10 @@ const spaceLevel = (function () {
   const FIN_GAP = [0.2, 2.8];
   const FIN_BURST = 2, FIN_BURST_GAP = 0.35;
   const FIN_BURST_AT = 0.45;                     // apertura del portale (0..1) a cui escono
-  // (2026-12-07, richiesta utente: cominciano 10 s PRIMA di entrare nel tratto)
-  const FIN_EARLY = 10;
+  // (2026-12-08, richiesta utente: partono appena il giocatore SUPERA l'ultimo
+  // portale rosso del primo tratto; tolti i vecchi trigger, cioè z PATH_OLD_Z
+  // e i 10 s di anticipo FIN_EARLY)
+  const LAST_RED_Z = Math.min(...RED_SPOTS.slice(0, RED_N).map((r) => r[2]));
   // FIX 2026-12-08 (alieni dei portali finali che non uscivano da tutti o
   // uscivano tardi): la visuale del volo è inclinata verso le mani e il suo
   // bordo alto sta poco sopra l'orizzonte, quindi i portali alti dell'anello
@@ -57609,10 +57612,13 @@ const spaceLevel = (function () {
   const ALIEN_K_PATH = 1.3, ALIEN_K_FINAL = 1.6;
   const ALIEN_BASE = LOW ? 8 : 12;               // alieni in scena al massimo (escono senza fine), prima del ritocco
   const alienCap = (k) => Math.round(ALIEN_BASE * k);
+  // (2026-12-08, richiesta utente: +2 alieni in scena nella prima fase, il primo tratto)
+  const ALIEN_PATH_PLUS = 2;
+  const capPath = () => alienCap(ALIEN_K_PATH) + ALIEN_PATH_PLUS;
   // il pool basta per il tratto più fitto + tutte le uscite dei portali finali:
   // quelle (FIN_BURST per portale) sono FUORI DAL TETTO (2026-12-08, decisione
   // utente: prima riempivano il tetto e i portali vicini restavano zitti)
-  const ALIEN_POOL = alienCap(ALIEN_K_FINAL) + FIN_BURST * RED_FINAL_N;
+  const ALIEN_POOL = Math.max(alienCap(ALIEN_K_FINAL), capPath()) + FIN_BURST * RED_FINAL_N;
   const ALIEN_R = 0.7;                           // raggio del modello (garage 0.55)
   const ALIEN_EVERY = [1.1, 2.2];                // s fra un'uscita e la successiva
   const ALIEN_EMERGE = [0.7, 1.0];               // s per uscire dal portale
@@ -58488,13 +58494,10 @@ const spaceLevel = (function () {
     game.viewPitch = game.camBasePitch = 0;
   }
 
-  // tratto finale in arrivo: già dentro, o ci si arriva entro FIN_EARLY s
-  // alla velocità di volo attuale (scena: avanti = z che cala)
-  function finSoon() {
-    const z = eyePos(_eye).z;
-    if (z < PATH_OLD_Z) return true;
-    const vz = JetFly.velocity().z;
-    return vz < -0.5 && (z - PATH_OLD_Z) / -vz <= FIN_EARLY;
+  // l'ultimo portale rosso del primo tratto è superato (scena: avanti = z che
+  // cala): è il solo trigger dei portali finali (2026-12-08, richiesta utente)
+  function pastLastRed() {
+    return eyePos(_eye).z < LAST_RED_Z;
   }
 
   // lo specchio del portale r è rivolto verso il giocatore (lo guarda di
@@ -58524,15 +58527,15 @@ const spaceLevel = (function () {
   }
 
   // i portali rossi si aprono uno dopo l'altro appena si comincia a volare;
-  // quelli attorno al celeste (fin) arrivano quando si entra nel tratto finale
+  // quelli attorno al celeste (fin) arrivano superato l'ultimo portale del primo tratto
   function updateReds(dt, t) {
     if (boss.state === "fight") {
       redT += dt;
-      // FIN_EARLY s prima di entrare nel tratto finale partono i suoi portali:
+      // superato l'ultimo portale del primo tratto partono quelli finali:
       // a intervalli irregolari (FIN_GAP), uno alla volta fra quelli che hai
       // davanti, sparsi attorno all'anello (vedi FIX 2 in 18-level-space.js e pickFinal)
       if (finT >= 0) finT += dt;
-      else if (finSoon()) { finT = 0; finNext = 0; }
+      else if (pastLastRed()) { finT = 0; finNext = 0; }
       if (finT >= finNext) {
         const r = pickFinal();
         if (r) { r.at = finT; finNext = finT + rndIn(FIN_GAP); }
@@ -58752,7 +58755,7 @@ const spaceLevel = (function () {
   // portale rosso (force: quel portale, appena apparso — uscita fuori dal
   // tetto; true se è uscito)
   function spawnAlien(force) {
-    if (!force && alienBusy() >= alienCap(alienK())) return false;
+    if (!force && alienBusy() >= (alienK() === ALIEN_K_FINAL ? alienCap(ALIEN_K_FINAL) : capPath())) return false;
     const a = aliens.find((q) => q.state === "idle");
     const r = a && (force || pickRed());
     if (!r) return false;
