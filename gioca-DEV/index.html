@@ -59607,6 +59607,7 @@ const spaceLevel = (function () {
     // cutscene finale: azzerata a ogni entrata (canestro/UFO/portale a riposo).
     // Esposta per il pulsante dev 🛸 (vedi 09-input.js), come startKrakenFight nel mare.
     resetSpaceFinale();
+    wideK = 0;                         // visuale di nuovo standard
     window.startSpaceFinale = startSpaceFinale;
     // DEV (console, come setBoatDamage nel mare): un colpo d'alieno ai guanti, in volo
     window.spaceGloveHit = () => { if (boss.state === "fight") playerHit(); };
@@ -59647,10 +59648,24 @@ const spaceLevel = (function () {
     return VOID;
   }
 
+  /* VISUALE LARGA DEL FINALE (2026-12-09, richiesta utente: nella scena
+     finale il giocatore non riusciva a vedere tutto ciò che succede).
+     Da quando parte la cutscene del 5° canestro fino all'uscita dal livello
+     il campo visivo si allarga del 50% (tan(fov/2) × 1.5, vedi viewFov in
+     04-scene.js), con un passaggio morbido di WIDE_IN s. */
+  const WIDE = 1.5, WIDE_IN = 1.2;
+  let wideK = 0;
+  function finaleViewZoom() {
+    if (wideK <= 0) return 1;
+    const u = wideK * wideK * (3 - 2 * wideK);
+    return 1 / (1 + (WIDE - 1) * u);
+  }
+
   /* =========================================================
      UPDATE per-frame
      ========================================================= */
   function update(dt, t) {
+    wideK = (finale.active || finale.done) ? Math.min(1, wideK + dt / WIDE_IN) : 0;
     // le SOLE due stelle in movimento
     if (movers) {
       const a = movers.geometry.attributes.position.array;
@@ -59874,6 +59889,8 @@ const spaceLevel = (function () {
                 // potenziamenti volanti (10b): niente dalla cutscene in poi (boss)
                 powerupsBlocked: () => finale.active || finale.done,
                 gravityScale: 0.159135, launchScale: 0.6,
+                // visuale del finale: +50% di campo visivo (vedi finaleViewZoom)
+                get viewZoom() { return finaleViewZoom(); },
                 // movimento standard (09c): solo sull'asteroide (PAD_R); in volo niente binario
                 get walkRail() { return flying() ? null : RAIL; },
                 // guanti a reazione (09e): volante a due dita, zona di volo, collisioni
