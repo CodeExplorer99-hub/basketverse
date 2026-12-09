@@ -21803,6 +21803,38 @@ blobShadow.rotation.x = -Math.PI / 2;
 blobShadow.renderOrder = 1;
 scene.add(blobShadow);
 
+/* OMBRA SUL TABELLONE (2026-12-09, richiesta utente: senso di profondità sul
+   canestro). Il vetro è trasparente e non riceve ombre vere: quando la palla gli
+   arriva davanti si posa sul tabellone una macchia scura morbida alle sue spalle,
+   più piccola e più scura man mano che la palla si avvicina al vetro.
+   Figlia di boardGroup: segue il canestro dove i livelli lo spostano o ruotano.
+   Si accende e spegne con l'ombra a terra (blobShadow), che i livelli nascondono
+   quando la palla non c'è. */
+const BOARD_SHADOW_RANGE = 1.6;   // m davanti al vetro entro cui l'ombra compare
+const boardShadow = new T.Mesh(
+  new T.CircleGeometry(1, 24),
+  new T.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, opacity: 0 })
+);
+boardShadow.renderOrder = 3;      // dopo il vetro (renderOrder 2)
+boardShadow.visible = false;
+boardGroup.add(boardShadow);      // il disco guarda +z locale = lato campo del vetro
+const _bsLocal = new T.Vector3();
+function updateBoardShadow() {
+  boardShadow.visible = false;
+  if (!ballMesh.visible || !blobShadow.visible || !boardMesh.visible || !hoopGroup.visible) return;
+  boardGroup.updateWorldMatrix(true, false);
+  boardGroup.worldToLocal(_bsLocal.copy(ballMesh.position));
+  const d = _bsLocal.z - boardLocalZ;            // distanza dal vetro, lato campo
+  if (d <= 0 || d > BOARD_SHADOW_RANGE) return;
+  if (Math.abs(_bsLocal.x) > hoop.boardHalfW ||
+      _bsLocal.y < hoop.boardBottom || _bsLocal.y > hoop.boardTop) return;
+  const f = 1 - d / BOARD_SHADOW_RANGE;
+  boardShadow.visible = true;
+  boardShadow.position.set(_bsLocal.x, _bsLocal.y, boardLocalZ + 0.006);
+  boardShadow.scale.setScalar(ball.r * (1.6 + d * 1.0));
+  boardShadow.material.opacity = 0.7 * f * f;
+}
+
 // linea verticale palla -> suolo
 const heightLineGeo = new T.BufferGeometry();
 heightLineGeo.setAttribute("position", new T.BufferAttribute(new Float32Array(6), 3));
@@ -36587,6 +36619,35 @@ const camTargetCur = new T.Vector3(0, 2.55, -4.8);
 const _camSpot = { x: 0, z: 0 };   // postazione con cui è stata posata la camera dell'ultimo frame
 const _camLook = new T.Vector3();   // target ruotato dallo yaw del negozio
 
+/* PARALLASSE DEL DITO (2026-12-09, richiesta utente: senso di profondità sul
+   canestro). Mentre si trascina la palla per mirare, la camera TRASLA di pochi cm
+   nella direzione del dito, come quando si sposta la testa: palla (vicina) e
+   canestro (lontano) scorrono sullo schermo di quantità diverse e la distanza si
+   legge. Solo traslazione lungo destra/su della camera, nessuna rotazione: la
+   mira (computeLaunch) non cambia. Al rilascio torna dolcemente in posizione. */
+const AIM_PARALLAX_X = 0.05;    // m a trazione piena, in orizzontale
+const AIM_PARALLAX_Y = 0.03;    // m a trazione piena, in verticale
+const AIM_PARALLAX_RATE = 8;    // quanto in fretta la camera segue il dito (1/s)
+const _aimHead = { x: 0, y: 0 };
+const _aimAx = new T.Vector3();
+function applyAimParallax(dt) {
+  let tx = 0, ty = 0;
+  if (drag.active && ball.state === "ready" && !game.camMove) {
+    const md = MAX_DRAG();
+    let nx = (drag.x - drag.startX) / md, ny = (drag.y - drag.startY) / md;
+    const r = Math.hypot(nx, ny);
+    if (r > 1) { nx /= r; ny /= r; }
+    tx = nx * AIM_PARALLAX_X;
+    ty = -ny * AIM_PARALLAX_Y;    // dito in giù = testa in giù
+  }
+  const k = 1 - Math.exp(-AIM_PARALLAX_RATE * dt);
+  _aimHead.x += (tx - _aimHead.x) * k;
+  _aimHead.y += (ty - _aimHead.y) * k;
+  if (Math.abs(_aimHead.x) + Math.abs(_aimHead.y) < 1e-5) return;
+  camera.position.addScaledVector(_aimAx.set(1, 0, 0).applyQuaternion(camera.quaternion), _aimHead.x);
+  camera.position.addScaledVector(_aimAx.set(0, 1, 0).applyQuaternion(camera.quaternion), _aimHead.y);
+}
+
 /* Dove guarda la camera di gioco: camTargetCur girato di viewYaw + baseYaw
    attorno all'asse verticale e inclinato di viewPitch nel piano verticale
    (lunghezza preservata). Lo usa il loop qui sotto e le cutscene del varco
@@ -36776,6 +36837,7 @@ function loop(now) {
   // artefatto appiccicato che inseguiva la palla durante il tiro. Resta solo
   // l'ombra di contatto (blobShadow) come aiuto di profondità.
   heightLine.visible = false;
+  updateBoardShadow();   // ombra della palla sul vetro del tabellone (08d)
 
   updateLevel(dt, t);
   // potenziamenti volanti ovunque (nei livelli 2x più rari), dopo il livello
@@ -36832,6 +36894,7 @@ function loop(now) {
     // camera oscilla con lei. Vale 0 fuori dal rollio → nessun effetto altrove.
     if (game.camRoll) camera.rotateZ(game.camRoll);
   }
+  applyAimParallax(dt);      // la "testa" segue il dito mentre si mira (dopo lookAt: niente rotazione)
   }
 
   JetFly.camApply(dt);       // volo nella boss dello spazio: la visuale si stringe sulle mani (09e)
