@@ -5051,11 +5051,29 @@ function viewFov(aspect) {
   return 2 * Math.atan(Math.tan(f * Math.PI / 360) / z) * 180 / Math.PI;
 }
 
+/* VISUALE STANDARD DI GIOCO (2026-12-09, richiesta utente: la visuale dell'hub
+   in tutti i livelli, con l'inclinazione che dà più profondità).
+   - Occhi a 1,70 + VIEW_LIFT = 1,95 m sopra la postazione (come l'hub).
+   - Sguardo ORIZZONTALE: il punto guardato (a 4,8 m) sta alla quota degli occhi.
+   Perché orizzontale: è l'inclinazione più bassa (= più pavimento in vista, quindi
+   ombra della palla, linee del campo e prospettiva del suolo) con cui TUTTI i tiri
+   a canestro con le statistiche base restano interi nello schermo 16:9 (FOV 62),
+   sia al canestro standard (4,6 m) sia a quello lontano del medioevo (8 m).
+   Simulato con la fisica del tiro: a 0° il pavimento si vede da 3,25 m (prima
+   4,4 m) e nessun tiro base esce dallo schermo; già a -2° la campana al canestro
+   lontano esce dall'alto per il 16% del volo, a -6° (vecchio hub) per il 44%.
+   Solo la campana più ripida (ARCO al massimo, 60°) sfiora l'alto all'apice.
+   I livelli scrivono la loro camView con questi due valori; il loop li usa
+   quando un livello non ne ha una. */
+const VIEW_LIFT = 0.25;                 // m sopra la vecchia altezza degli occhi (1,70)
+const VIEW_EYE_Y = 1.70 + VIEW_LIFT;    // occhi sopra la postazione
+const VIEW_LOOK_Y = VIEW_EYE_Y;         // quota del punto guardato (a 4,8 m): sguardo orizzontale
+
 const _aspect0 = window.innerWidth / window.innerHeight;
 /* Far plane ridotto su mobile: con la nebbia più fitta la geometria
    oltre 35 m è comunque invisibile — inutile rasterizzarla. */
 const camera = new T.PerspectiveCamera(baseFov(_aspect0), _aspect0, 0.05, LOW ? 35 : 80);
-camera.position.set(0, 1.70, 0);
+camera.position.set(0, VIEW_EYE_Y, 0);
 
 function onViewResize() {
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -28680,7 +28698,7 @@ const JetFly = (function () {
   const GLIDE = 0.9;           // 1/s: senza spinta si rallenta piano fino a fermarsi
   const KICK_DAMP = 1.4;       // 1/s: il contraccolpo si spegne
   const BODY_R = 0.75;         // m: sfera di collisione attorno agli occhi (copre anche la camera avanzata)
-  const EYE = 1.70;            // occhi sopra la postazione (12-loop)
+  const EYE = VIEW_EYE_Y;      // occhi sopra la postazione (12-loop, visuale standard 04-scene)
   /* ---- il dito che guida ---- */
   const STICK_K = 0.18 / 1.5;  // corsa piena = questa frazione del lato corto dello schermo (2026-12-07: sensibilità +50%, 0.18 → 0.12)
   const STICK_DEAD = 0.10;     // zona morta (frazione della corsa)
@@ -36580,8 +36598,8 @@ const MainMenu = (function () {
 /* ============================================================
    GAME LOOP
    ============================================================ */
-const camTarget = new T.Vector3(0, 2.55, -4.8);
-const camTargetCur = new T.Vector3(0, 2.55, -4.8);
+const camTarget = new T.Vector3(0, VIEW_LOOK_Y, -4.8);
+const camTargetCur = new T.Vector3(0, VIEW_LOOK_Y, -4.8);
 const _camSpot = { x: 0, z: 0 };   // postazione con cui è stata posata la camera dell'ultimo frame
 const _camLook = new T.Vector3();   // target ruotato dallo yaw del negozio
 
@@ -36826,9 +36844,9 @@ function loop(now) {
   // Postazione spostata (SOSTITUZIONE): bersaglio dritto davanti alla camera,
   // la rotazione verso il canestro la fa playerSpot.yaw (in baseYaw).
   // (la postazione spostata a doppio clic, 09c, sposta anche il bersaglio della camView: hub)
-  if (camView) camTarget.set(camView.lookX + playerSpot.x, (camView.lookY != null ? camView.lookY : 2.55) + playerSpot.y, -4.8 - playerSpot.z);
-  else if (playerSpot.on) camTarget.set(playerSpot.x, 2.55 + playerSpot.y, -playerSpot.z - 4.8);
-  else camTarget.set(hoop.x * 0.6, 2.55, -4.8);
+  if (camView) camTarget.set(camView.lookX + playerSpot.x, (camView.lookY != null ? camView.lookY : VIEW_LOOK_Y) + playerSpot.y, -4.8 - playerSpot.z);
+  else if (playerSpot.on) camTarget.set(playerSpot.x, VIEW_LOOK_Y + playerSpot.y, -playerSpot.z - 4.8);
+  else camTarget.set(hoop.x * 0.6, VIEW_LOOK_Y, -4.8);
   camTargetCur.lerp(camTarget, 1 - Math.exp(-4.5 * dt));
 
   // Il livello attivo può prendersi la camera (es. modalità cannone nel mare):
@@ -36843,7 +36861,7 @@ function loop(now) {
   const sway = (typeof Stats !== "undefined" && Stats.handSway) ? Stats.handSway() : 1;
   camera.position.set(
     0.025 * Math.sin(t * 0.9) * sway + (Math.random() - 0.5) * game.shake * 0.05 + (game.camSwayX || 0) + (camView ? camView.x : 0) + playerSpot.x,
-    1.70 + 0.018 * Math.sin(t * 1.3) * sway + (Math.random() - 0.5) * game.shake * 0.05 + (game.camBob || 0) + (camView ? camView.y : 0) + playerSpot.y,
+    1.70 + 0.018 * Math.sin(t * 1.3) * sway + (Math.random() - 0.5) * game.shake * 0.05 + (game.camBob || 0) + (camView ? camView.y : VIEW_LIFT) + playerSpot.y,
     (camView ? camView.z : 0) - playerSpot.z
   );
   camera.fov = viewFov(camera.aspect) * (1 - MOBILE_AIM_ZOOM * game.aimZoom) + game.fovKick * 4;
@@ -37923,7 +37941,7 @@ const Substitution = (function () {
     setPlayerSpot(x, 0, z, yaw);
     game.viewYaw = game.camBaseYaw = 0;
     game.viewPitch = game.camBasePitch = 0;
-    camTargetCur.set(playerSpot.on ? x : hoop.x * 0.6, 2.55, (playerSpot.on ? -z : 0) - 4.8);
+    camTargetCur.set(playerSpot.on ? x : hoop.x * 0.6, VIEW_LOOK_Y, (playerSpot.on ? -z : 0) - 4.8);
     game.fovKick = 1;
     game.shake = Math.max(game.shake, 0.6);
   }
@@ -44482,7 +44500,7 @@ const boatLevel = (function () {
     }
 
     // posa NORMALE (come nel loop, senza yaw della visuale)
-    _camPosA.set(0.025 * Math.sin(t * 0.9), 1.70 + 0.018 * Math.sin(t * 1.3), 0);
+    _camPosA.set(0.025 * Math.sin(t * 0.9), VIEW_EYE_Y + 0.018 * Math.sin(t * 1.3), 0);
     _lookM.lookAt(_camPosA, camTargetCur, _cUp);      // convenzione camera (-z sul bersaglio)
     _qA.setFromRotationMatrix(_lookM);
 
@@ -52186,7 +52204,7 @@ function buildShopkeeper(opts) {
 
     // posa NORMALE (identica al loop, senza yaw della visuale)
     _pcPosA.set(0.025 * Math.sin(t * 0.9) + playerSpot.x,
-                1.70 + 0.018 * Math.sin(t * 1.3) + playerSpot.y, -playerSpot.z);
+                VIEW_EYE_Y + 0.018 * Math.sin(t * 1.3) + playerSpot.y, -playerSpot.z);
     _pcM.lookAt(_pcPosA, camTargetCur, _pcUp);
     _pcQA.setFromRotationMatrix(_pcM);
 
@@ -54623,7 +54641,7 @@ function buildShopkeeper(opts) {
     // ignorasse il yaw, la camera "salterebbe" dalla vista ruotata verso lo
     // schermo a una vista dritta in avanti, con lo stacco netto osservato.
     _icPosA.set(0.025 * Math.sin(t * 0.9) + playerSpot.x,
-                1.70 + 0.018 * Math.sin(t * 1.3) + playerSpot.y, -playerSpot.z);
+                VIEW_EYE_Y + 0.018 * Math.sin(t * 1.3) + playerSpot.y, -playerSpot.z);
     {
       const yaw   = (game.viewYaw || 0) + baseYaw();
       const pitch = game.viewPitch || 0;
@@ -55592,8 +55610,8 @@ const ShortCircuit = (function () {
     const cx = camera.position.x, cz = camera.position.z;
     const dx = o.origin.x - cx, dz = o.origin.z - cz;
     game.camBaseYaw = Math.atan2(-dx, -dz) - baseYaw();
-    game.camBasePitch = Math.atan2(o.origin.y - 1.70, Math.hypot(dx, dz))
-                      - Math.atan2(2.55 - 1.70, 4.8);
+    game.camBasePitch = Math.atan2(o.origin.y - VIEW_EYE_Y, Math.hypot(dx, dz))
+                      - Math.atan2(VIEW_LOOK_Y - VIEW_EYE_Y, 4.8);
 
     // lo scoppio: due archi insieme e una fontana di scintille
     spawnWorldBolt(run, 0);
@@ -57742,6 +57760,14 @@ const spaceLevel = (function () {
   // ma non fino alla fine.
   const MAG_LOCK = 1.0;                          // s di aggancio pieno dopo l'uscita
   const MAG_FOLLOW = 0.4;                        // frazione dei tuoi spostamenti che segue dopo l'aggancio
+  // PRESA CHE CALA VICINO AL CELESTE (2026-12-09, richiesta utente: quasi dentro
+  // il portale celeste gli alieni dei portali finali uscivano ancora e ti
+  // agganciavano senza che potessi vederli). Da GRIP_START m dal piano del
+  // celeste, più ti avvicini e meno ti agganciano: spinta del magnete, freno
+  // dello scarto di lato e mira dell'uscita scalano con cyanGrip() (1 → 0),
+  // fino a nulla a GRIP_END m (all'altezza dell'anello dei portali finali).
+  // Senza presa l'alieno tira dritto lungo la normale del suo portale.
+  const GRIP_START = 30, GRIP_END = 12;          // m dal piano del portale celeste
   const ALIEN_LEAD_MAX = 2.5;                    // s: anticipo massimo sul tuo volo
   const AIM_DROP = 0.35;                         // m sotto gli occhi: mira al busto
   const ALIEN_LIFE = 16;                         // s: oltre, sparisce comunque
@@ -58430,7 +58456,7 @@ const spaceLevel = (function () {
   }
 
   // il punto degli occhi del giocatore (coord. scena), anche in volo
-  const eyePos = (out) => out.set(playerSpot.x, playerSpot.y + 1.70, -playerSpot.z);
+  const eyePos = (out) => out.set(playerSpot.x, playerSpot.y + VIEW_EYE_Y, -playerSpot.z);
   const _eye = new T.Vector3();
 
   /* =========================================================
@@ -58939,8 +58965,16 @@ const spaceLevel = (function () {
     if (boss.hits >= GLOVE_BREAK) breakGloves();
   }
 
+  // presa degli alieni sul giocatore (1 = piena, 0 = nessuna): cala vicino al
+  // portale celeste (GRIP_START → GRIP_END m dal suo piano, vedi 18-level-space.js)
+  function cyanGrip() {
+    const d = eyePos(_eye).z - CYAN_C.z;
+    return Math.max(0, Math.min(1, (d - GRIP_END) / (GRIP_START - GRIP_END)));
+  }
+
   function updateAliens(dt, t) {
     takeView();                                  // l'inquadratura del frame scorso (uscite e "in visuale")
+    const grip = cyanGrip();
     // uscite senza fine, una ogni ALIEN_EVERY s (finché ce n'è uno libero nel pool).
     // FIX 2026-12-07 (uscite irregolari): il conto riparte solo se l'alieno è
     // USCITO DAVVERO. Prima un tentativo andato a vuoto (pool pieno, nessun
@@ -58977,8 +59011,8 @@ const spaceLevel = (function () {
         easeFace(a, dt, 0.6 * e, 0.4 * e, 0.6 * e, 8);
         if (k >= 1) {
           a.state = "fly"; a.t = 0;
-          aimPoint(a, _aTmp);                          // parte già verso di te,
-          a.vel.subVectors(_aTmp, a.pos).normalize();
+          aimPoint(a, _aTmp);                          // parte già verso di te (quanto la presa permette),
+          a.vel.subVectors(_aTmp, a.pos).normalize().multiplyScalar(grip).addScaledVector(a.n, 1 - grip).normalize();
           const out = a.vel.dot(a.n);                  // ma sempre in fuori dallo specchio (LAUNCH_COS)
           if (out < LAUNCH_COS) a.vel.addScaledVector(a.n, LAUNCH_COS - out).normalize();
           a.vel.multiplyScalar(2.0);
@@ -59022,7 +59056,8 @@ const spaceLevel = (function () {
             const dAim = _aTmp.length();
             if (dAim > 1e-4) {
               _aTmp.divideScalar(dAim);
-              const near = 1 + Math.min(1, Math.max(0, (MAG_NEAR - dist) / MAG_NEAR));
+              // vicino al portale celeste la presa cala (cyanGrip): a 0 tira dritto
+              const near = (1 + Math.min(1, Math.max(0, (MAG_NEAR - dist) / MAG_NEAR))) * grip;
               // scarto di lato rispetto alla rotta: si spegne (niente orbite)
               const along = a.vel.dot(_aTmp);
               _aAB.copy(a.vel).addScaledVector(_aTmp, -along)
@@ -60375,7 +60410,7 @@ const arenaLevel = (function () {
   function _camView() {
     // un filo spostata verso di te (x = 0): il giocatore che gioca sta più al centro
     const X = ArenaBot.HOOP_X * 0.4;
-    if (!camView) camView = { x: X, y: 0.15, z: 1.1, lookX: X };
+    if (!camView) camView = { x: X, y: VIEW_LIFT, z: 1.1, lookX: X };   // altezza e sguardo standard (04-scene)
     return camView;
   }
   const mod = {
@@ -62465,7 +62500,7 @@ const medievalLevel = (function () {
   /* Visuale di base dritta sul PORTONE (x = 0): senza, la camera seguirebbe
      hoop.x (12-loop) e col canestro a sinistra guarderebbe di lato. Con la
      SOSTITUZIONE attiva torna null: la postazione spostata ha la sua visuale. */
-  const CAM_VIEW = { x: 0, y: 0, z: 0, lookX: 0 };
+  const CAM_VIEW = { x: 0, y: VIEW_LIFT, z: 0, lookX: 0, lookY: VIEW_LOOK_Y };   // visuale standard (04-scene)
 
   /* ---------- camera dell'intro: zoom sul plotone e ritorno ---------- */
   const _look = new T.Vector3(), _avg = new T.Vector3();
@@ -62483,7 +62518,7 @@ const medievalLevel = (function () {
       intro.center.lerp(_avg, 1 - Math.exp(-3 * dt));
     }
     const k = intro.zoom * intro.zoom * (3 - 2 * intro.zoom);
-    camera.position.set(0, 1.70, 0);
+    camera.position.set(0, VIEW_EYE_Y, 0);
     camera.fov = baseFov(camera.aspect) + (ZOOM_FOV - baseFov(camera.aspect)) * k;
     camera.updateProjectionMatrix();
     camera.lookAt(_look.copy(camTargetCur).lerp(intro.center, k));
@@ -63012,7 +63047,7 @@ const medievalLevel = (function () {
     cine.look.lerp(cine.want, a);
     cine.fov += (cine.wantFov - cine.fov) * a;
     const k = cine.k, base = baseFov(camera.aspect);
-    camera.position.set(0, 1.70, 0);
+    camera.position.set(0, VIEW_EYE_Y, 0);
     camera.fov = base + (cine.fov - base) * k;
     camera.updateProjectionMatrix();
     _look.copy(camTargetCur).lerp(cine.look, k);
@@ -65544,7 +65579,7 @@ const medievalLevel = (function () {
     setPlayerSpot(BOSS_SPOT.x, BOSS_SPOT.y, BOSS_SPOT.z, BOSS_YAW);
     game.viewYaw = game.camBaseYaw = 0;
     game.viewPitch = game.camBasePitch = game.camHomePitch = BOSS_PITCH;
-    camTargetCur.set(BOSS_SPOT.x, 2.55 + BOSS_SPOT.y, -BOSS_SPOT.z - 4.8);
+    camTargetCur.set(BOSS_SPOT.x, VIEW_LOOK_Y + BOSS_SPOT.y, -BOSS_SPOT.z - 4.8);
   }
 
   // fine della salita: in piedi sulla feritoia, il capitano dà la balestra (DONO)
@@ -66256,7 +66291,7 @@ const medievalLevel = (function () {
     camera.updateProjectionMatrix();
 
     // visuale subito centrata sul portone (niente virata da quella del livello prima)
-    camTargetCur.set(CAM_VIEW.lookX, 2.55, -4.8);
+    camTargetCur.set(CAM_VIEW.lookX, CAM_VIEW.lookY, -4.8);
 
     // canestro standard davanti al giocatore
     hoop.x = HOOP_X;
@@ -66407,7 +66442,7 @@ const technoLevel = (function () {
   const CYCLE_BARS = 28, BUILD_AT = 16, DROP_AT = 20;
   let section = "groove", beatIdx = -1, beatT = 0, barIdx = 0;
 
-  const CAM_VIEW = { x: 0, y: 0, z: 0, lookX: 0, lookY: 2.6 };
+  const CAM_VIEW = { x: 0, y: VIEW_LIFT, z: 0, lookX: 0, lookY: VIEW_LOOK_Y };   // visuale standard (04-scene)
 
   const W = (o, x, y, z) => { o.position.set(x, y, -z); return o; };   // fisica → mesh
   const rr = (a, b) => a + (b - a) * Math.random();
@@ -68883,7 +68918,7 @@ const gardenLevel = (function () {
   // sole del mattino: basso, a destra e alle spalle del giocatore (coordinate three)
   const SUN_DIR = new T.Vector3(0.78, 0.36, 0.5).normalize();
 
-  const CAM_VIEW = { x: 0, y: 0, z: 0, lookX: 0, lookY: 2.6 };
+  const CAM_VIEW = { x: 0, y: VIEW_LIFT, z: 0, lookX: 0, lookY: VIEW_LOOK_Y };   // visuale standard (04-scene)
   const Q = LOW ? 0.4 : 1;                        // densità di foglie, erba e fiori
   const W = (o, x, y, z) => { o.position.set(x, y, -z); return o; };   // fisica → mesh
   const rr = (a, b) => a + (b - a) * Math.random();
@@ -78153,10 +78188,9 @@ const hubLevel = (function () {
      portale del mare libero davanti al pubblico (21-hub-9, modo libero). */
   const OLD = !!HALL.OLD;
 
-  /* Visuale più bassa dello standard: il campo deve vedersi. Nella vecchia
-     palestra la visuale di sempre (camera a 1,70 m, sguardo sul ferro). */
-  const CAM_VIEW = OLD ? { x: 0, y: 0, z: 0, lookX: 0, lookY: 2.55 }
-                       : { x: 0, y: 0.25, z: 0, lookX: 0, lookY: 1.45 };
+  /* Visuale: quella standard di tutti i livelli (04-scene, occhi a 1,95 m,
+     sguardo orizzontale), anche nella vecchia palestra. */
+  const CAM_VIEW = { x: 0, y: VIEW_LIFT, z: 0, lookX: 0, lookY: VIEW_LOOK_Y };   // visuale standard (04-scene)
 
   /* CANESTRO DELL'HUB (2026-11-13): vicino alla parete destra, davanti al punto
      in cui sta il portale del mare (spento: SEA_ON in 21-hub-9), col tabellone
@@ -79270,7 +79304,7 @@ const hubLevel = (function () {
     for (const o of hide) o.visible = false;
     const cam = new T.PerspectiveCamera(GYM_VIEW_FOV, 1, 0.05, HUB_FAR);
     cam.position.set(CAM_VIEW.x, 1.70 + CAM_VIEW.y, CAM_VIEW.z);
-    cam.lookAt(CAM_VIEW.lookX, CAM_VIEW.lookY != null ? CAM_VIEW.lookY : 2.55, -4.8);
+    cam.lookAt(CAM_VIEW.lookX, CAM_VIEW.lookY != null ? CAM_VIEW.lookY : VIEW_LOOK_Y, -4.8);
     // disegnata al doppio e ridotta: bordi puliti senza multisample
     const S2 = size * 2;
     const big = new T.WebGLRenderTarget(S2, S2, {
