@@ -57181,7 +57181,7 @@ const SpacePhys = (function () {
           gone(key)              è già scoppiato?
           update(dt, eye, shield) moto di rocce, detriti, lampi (shield: i
                                  pezzi scansano gli occhi; spento in volo)
-          touch(test)            il primo pezzo che test(p, r, solid) dice a
+          touch(test)            il primo pezzo che test(p, r, solid, mesh) dice a
                                  contatto col giocatore (poi per un po' non
                                  conta più: PIECE_COOL) — danno ai guanti
           bump(pc, from, speed)  il pezzo colpito rimbalza via da "from"
@@ -57532,13 +57532,13 @@ const SpaceShatter = (function () {
     }
 
     // il primo pezzo grosso (rocce, massi) che il test del livello dà a contatto
-    // col giocatore: test(p, r, solid) → true/false. I detriti minuti non
+    // col giocatore: test(p, r, solid, mesh) → true/false. I detriti minuti non
     // contano (spariscono). Chi ha già colpito non conta per PIECE_COOL s.
     function touch(test) {
       for (const it of items.values()) {
         if (!it.gone) continue;
-        for (const pc of it.rocks) if (pc.cool <= 0 && !(pc.fly && pc.flyT < pc.fly) && test(pc.p, pc.r, true)) return hit(pc);
-        for (const pc of it.drift) if (pc.cool <= 0 && test(pc.p, pc.r, true)) return hit(pc);
+        for (const pc of it.rocks) if (pc.cool <= 0 && !(pc.fly && pc.flyT < pc.fly) && test(pc.p, pc.r, true, pc.m)) return hit(pc);
+        for (const pc of it.drift) if (pc.cool <= 0 && test(pc.p, pc.r, true, pc.m)) return hit(pc);
       }
       return null;
     }
@@ -59025,41 +59025,21 @@ const spaceLevel = (function () {
     return true;
   }
 
-  // l'alieno tocca il giocatore? HITBOX VERA (2026-12-06, richiesta utente: prima
-  // una capsula larga 0,45 m dagli occhi ai piedi + il corpo gonfiato dell'alieno
-  // colpiva anche di striscio, o passando sotto le mani dove non c'è niente).
-  // Ora conta solo quel che si vede: la SFERA del corpo dell'alieno (senza
-  // margini) contro i due PUGNI (la mesh vera delle mani, sfera dei suoi
-  // vertici), gli AVAMBRACCI (dagli occhi ai pugni) e la TESTA.
-  // Dal 2026-12-10 per gli alieni contano SOLO i pugni veri (hitsPlayer qui
-  // sotto); questa forma più larga resta per i detriti (touchesPlayer).
-  const FIST_K = 0.8;                            // sfera del pugno: frazione della sfera della mesh (che lo avvolge largo)
-  const ARM_R = 0.09;                            // m: raggio dell'avambraccio
-  const HEAD_R = 0.2;                            // m: raggio della testa (attorno agli occhi)
-  const _hC = new T.Vector3(), _hS = new T.Vector3();
-  function fistSphere(mesh, out) {
-    const geo = mesh.geometry;
-    if (!geo.boundingSphere) geo.computeBoundingSphere();
-    mesh.updateWorldMatrix(true, false);
-    out.copy(geo.boundingSphere.center).applyMatrix4(mesh.matrixWorld);
-    return geo.boundingSphere.radius * mesh.matrixWorld.getMaxScaleOnAxis() * FIST_K;
-  }
-  // distanza² del punto p dal segmento a-b
-  function segDist2(p, a, b) {
-    _hS.subVectors(b, a);
-    const L2 = _hS.lengthSq();
-    const k = L2 > 1e-9 ? Math.max(0, Math.min(1, _aTmp.subVectors(p, a).dot(_hS) / L2)) : 0;
-    return _aTmp.copy(a).addScaledVector(_hS, k).distanceToSquared(p);
-  }
-  // SOLO I PUGNI VERI (2026-12-10, richiesta utente: la sfera del pugno, gli
-  // avambracci invisibili e la testa colpivano anche ai bordi e nell'aria
-  // attorno alle mani). L'alieno colpisce solo se il suo corpo (sfera vera,
-  // senza margini) tocca la PELLE della mesh delle mani: un campione fitto dei
-  // vertici della posa (~1 cm fra uno e l'altro), niente propulsori né aria.
-  // Testa, avambracci e sfere del pugno restano solo per i detriti (hitsSphere).
+  // COLPI AL GIOCATORE: SOLO I PUGNI VERI (2026-12-10, richiesta utente).
+  // STORIA: prima una capsula larga dagli occhi ai piedi (fino al 2026-12-06),
+  // poi sfera del pugno + avambracci invisibili + testa (+ la sfera di volo per
+  // le rocce): colpivano anche ai bordi e nell'aria attorno alle mani.
+  // Ora un alieno o un detrito colpisce solo se tocca la PELLE della mesh delle
+  // mani: un campione fitto dei vertici della posa (~1 cm fra uno e l'altro),
+  // niente propulsori, testa, braccia né aria attorno.
+  // - alieno: la sfera del corpo vero (senza margini) contiene un punto del pugno
+  // - roccia/masso: un punto del pugno è DENTRO la forma vera della pietra
+  //   (mesh stellata dal suo centro: raggio per direzione, tabella rockTable)
   const FIST_PTS = 400;                          // vertici campione per mano
-  const _fistPts = new WeakMap();                // geometria → vertici campione (locali)
-  const _hInv = new T.Matrix4(), _hL = new T.Vector3();
+  const HANDS = [handRMesh, handLMesh];
+  const _fistPts = new WeakMap();                // geometria della posa → vertici campione (locali)
+  const _hC = new T.Vector3(), _hL = new T.Vector3(), _rC = new T.Vector3();
+  const _hInv = new T.Matrix4(), _rInv = new T.Matrix4(), _hM = new T.Matrix4();
   function fistPoints(geo) {
     let pts = _fistPts.get(geo);
     if (pts) return pts;
@@ -59072,20 +59052,28 @@ const spaceLevel = (function () {
     _fistPts.set(geo, pts);
     return pts;
   }
+  // la geometria della mano se è da controllare (visibile, con la sua posa;
+  // matrice del mondo aggiornata), altrimenti null
+  function fistGeo(mesh) {
+    const geo = mesh.geometry;
+    if (!mesh.visible || !geo || !geo.attributes.position || !geo.attributes.position.count) return null;
+    if (!geo.boundingSphere) geo.computeBoundingSphere();
+    mesh.updateWorldMatrix(true, false);
+    return geo;
+  }
+  // scarto veloce: la sfera (p, r) tocca quella che avvolge tutta la mano?
+  function nearHand(mesh, geo, p, r) {
+    _hC.copy(geo.boundingSphere.center).applyMatrix4(mesh.matrixWorld);
+    return p.distanceToSquared(_hC) <= (r + geo.boundingSphere.radius * mesh.matrixWorld.getMaxScaleOnAxis()) ** 2;
+  }
   function hitsPlayer(a) {
     const r = ALIEN_R * a.size;                  // il corpo vero, senza margini
-    for (const mesh of [handRMesh, handLMesh]) {
-      const geo = mesh.geometry;
-      if (!mesh.visible || !geo || !geo.attributes.position) continue;
-      // scarto veloce: lontano dalla sfera che avvolge tutta la mano
-      if (!geo.boundingSphere) geo.computeBoundingSphere();
-      mesh.updateWorldMatrix(true, false);
-      const s = mesh.matrixWorld.getMaxScaleOnAxis();
-      _hC.copy(geo.boundingSphere.center).applyMatrix4(mesh.matrixWorld);
-      if (a.pos.distanceToSquared(_hC) > (r + geo.boundingSphere.radius * s) ** 2) continue;
+    for (const mesh of HANDS) {
+      const geo = fistGeo(mesh);
+      if (!geo || !nearHand(mesh, geo, a.pos, r)) continue;
       // contatto vero: un punto della pelle dentro il corpo dell'alieno
       _hL.copy(a.pos).applyMatrix4(_hInv.copy(mesh.matrixWorld).invert());
-      const rl2 = (r / s) ** 2, pts = fistPoints(geo);
+      const rl2 = (r / mesh.matrixWorld.getMaxScaleOnAxis()) ** 2, pts = fistPoints(geo);
       for (let j = 0; j < pts.length; j += 3) {
         const dx = pts[j] - _hL.x, dy = pts[j + 1] - _hL.y, dz = pts[j + 2] - _hL.z;
         if (dx * dx + dy * dy + dz * dz < rl2) return true;
@@ -59093,37 +59081,113 @@ const spaceLevel = (function () {
     }
     return false;
   }
-  // una sfera (centro p, raggio r) tocca testa, pugni o avambracci? (_eye già posato)
-  function hitsSphere(p, r) {
-    if (p.distanceToSquared(_eye) < (r + HEAD_R) ** 2) return true;
-    for (const mesh of [handRMesh, handLMesh]) {
-      if (!mesh.visible || !mesh.geometry) continue;
-      const rf = fistSphere(mesh, _hC);
-      if (p.distanceToSquared(_hC) < (r + rf) ** 2) return true;
-      if (segDist2(p, _eye, _hC) < (r + ARM_R) ** 2) return true;
+
+  // FORMA VERA DI ROCCE E MASSI: sono mesh "stellate" attorno al loro centro
+  // (icosaedro con rilievo, stirato, tagliato), quindi in ogni direzione hanno
+  // un raggio solo. Tabella dei raggi su una griglia di direzioni (azimut ×
+  // polo): per ogni direzione un raggio dal centro contro i TRIANGOLI veri
+  // della mesh (la superficie, non i vertici); fra le celle si interpola.
+  // Fatta una volta per geometria, alla prima volta che una mano ci arriva vicino.
+  const RT_U = 48, RT_V = 24;                    // celle in azimut / dal polo nord al sud
+  const _rockTab = new WeakMap();
+  function rockTable(geo) {
+    let tb = _rockTab.get(geo);
+    if (tb) return tb;
+    const pa = geo.attributes.position, idx = geo.index;
+    const nt = (idx ? idx.count : pa.count) / 3;
+    // triangoli: v0 ed e1 = v1 − v0, e2 = v2 − v0 (9 numeri per triangolo)
+    const tri = new Float32Array(nt * 9);
+    let max = 0;
+    for (let t = 0; t < nt; t++) {
+      const i0 = idx ? idx.getX(t * 3) : t * 3, i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1, i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+      const ax = pa.getX(i0), ay = pa.getY(i0), az = pa.getZ(i0), o = t * 9;
+      tri[o] = ax; tri[o + 1] = ay; tri[o + 2] = az;
+      tri[o + 3] = pa.getX(i1) - ax; tri[o + 4] = pa.getY(i1) - ay; tri[o + 5] = pa.getZ(i1) - az;
+      tri[o + 6] = pa.getX(i2) - ax; tri[o + 7] = pa.getY(i2) - ay; tri[o + 8] = pa.getZ(i2) - az;
+    }
+    for (let k = 0; k < pa.count; k++) max = Math.max(max, Math.hypot(pa.getX(k), pa.getY(k), pa.getZ(k)));
+    const rad = new Float32Array(RT_U * (RT_V + 1));
+    for (let j = 0; j <= RT_V; j++) {
+      const th = (j / RT_V) * Math.PI, st = Math.sin(th), dy = Math.cos(th);
+      for (let i = 0; i < RT_U; i++) {
+        const ph = (i / RT_U) * Math.PI * 2, dx = st * Math.cos(ph), dz = st * Math.sin(ph);
+        // raggio dal centro lungo d contro ogni triangolo (Möller–Trumbore)
+        let best = 0;
+        for (let o = 0; o < tri.length; o += 9) {
+          const e1x = tri[o + 3], e1y = tri[o + 4], e1z = tri[o + 5];
+          const e2x = tri[o + 6], e2y = tri[o + 7], e2z = tri[o + 8];
+          const px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x;
+          const det = e1x * px + e1y * py + e1z * pz;
+          if (det > -1e-12 && det < 1e-12) continue;
+          const inv = 1 / det, sx = -tri[o], sy = -tri[o + 1], sz = -tri[o + 2];
+          const u = (sx * px + sy * py + sz * pz) * inv;
+          if (u < -1e-5 || u > 1 + 1e-5) continue;
+          const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x;
+          const v = (dx * qx + dy * qy + dz * qz) * inv;
+          if (v < -1e-5 || u + v > 1 + 1e-5) continue;
+          const tt = (e2x * qx + e2y * qy + e2z * qz) * inv;
+          if (tt > best) best = tt;
+        }
+        rad[j * RT_U + i] = best || max;
+      }
+    }
+    tb = { rad, max };
+    _rockTab.set(geo, tb);
+    return tb;
+  }
+  // raggio della pietra nella direzione (x, y, z) lunga L (coordinate della pietra)
+  function rockRadius(tb, x, y, z, L) {
+    const v = (Math.acos(Math.max(-1, Math.min(1, y / L))) / Math.PI) * RT_V;
+    const u = ((Math.atan2(z, x) / (Math.PI * 2) + 1) % 1) * RT_U;
+    const j0 = Math.min(RT_V - 1, Math.floor(v)), fv = v - j0;
+    const i0 = Math.floor(u) % RT_U, i1 = (i0 + 1) % RT_U, fu = u - Math.floor(u);
+    const R = tb.rad, a = j0 * RT_U, b = a + RT_U;
+    const top = R[a + i0] + (R[a + i1] - R[a + i0]) * fu;
+    const bot = R[b + i0] + (R[b + i1] - R[b + i0]) * fu;
+    return top + (bot - top) * fv;
+  }
+  // un pugno è dentro la pietra (mesh)?
+  function fistInRock(rock) {
+    const rg = rock && rock.geometry;
+    if (!rg || !rg.attributes.position || !rg.attributes.position.count) return false;
+    if (!rg.boundingSphere) rg.computeBoundingSphere();
+    rock.updateWorldMatrix(true, false);
+    _rC.copy(rg.boundingSphere.center).applyMatrix4(rock.matrixWorld);
+    const rb = rg.boundingSphere.radius * rock.matrixWorld.getMaxScaleOnAxis();
+    let tb = null;
+    for (const mesh of HANDS) {
+      const geo = fistGeo(mesh);
+      if (!geo || !nearHand(mesh, geo, _rC, rb)) continue;
+      if (!tb) { tb = rockTable(rg); _rInv.copy(rock.matrixWorld).invert(); }
+      _hM.multiplyMatrices(_rInv, mesh.matrixWorld);   // mano → pietra
+      const pts = fistPoints(geo), m2 = tb.max * tb.max;
+      for (let j = 0; j < pts.length; j += 3) {
+        _hL.set(pts[j], pts[j + 1], pts[j + 2]).applyMatrix4(_hM);
+        const L2 = _hL.lengthSq();
+        if (L2 > m2) continue;                     // fuori anche dalla punta più sporgente
+        const L = Math.sqrt(L2);
+        if (L < 1e-6 || L < rockRadius(tb, _hL.x, _hL.y, _hL.z, L)) return true;
+      }
     }
     return false;
   }
 
   // DETRITI DEI PIANETI DISTRUTTI (dal 2026-12-07): restano i PEZZI GROSSI
   // (rocce e massi), nella zona della spazzata e lungo tutto il percorso fino
-  // al portale celeste; in volo vanno evitati. Toccarne uno = un colpo ai
-  // guantini, come un alieno (playerHit), più un contraccolpo all'indietro; il
-  // pezzo rimbalza via. Sono corpi solidi: contano anche quando ci sbatte la
-  // sfera di volo (09e BODY_R), oltre a testa, pugni e avambracci. Al via del volo
-  // (e a ogni ripartenza) DEBRIS_SAFE s di respiro: i pezzi scansano ancora
-  // il giocatore, così nessuno lo colpisce da fermo appena comincia.
+  // al portale celeste; in volo vanno evitati. Toccarne uno CON I PUGNI = un
+  // colpo ai guantini, come un alieno (playerHit), più un contraccolpo
+  // all'indietro; il pezzo rimbalza via. (Dal 2026-12-10 contano solo i pugni
+  // veri, vedi sopra: la sfera di volo li urta ancora ma non fa danno.) Al via
+  // del volo (e a ogni ripartenza) DEBRIS_SAFE s di respiro: i pezzi scansano
+  // ancora il giocatore, così nessuno lo colpisce da fermo appena comincia.
   const DEBRIS_SAFE = 2.5;                       // s di scudo al via del volo / alla ripartenza
   const DEBRIS_COOL = 0.8;                       // s fra due colpi di detriti
-  const DEBRIS_BODY = 0.8;                       // m: sfera di volo (0,75) + un filo, per le rocce solide
   const DEBRIS_KNOCK = 2.6;                      // m/s: contraccolpo
   const debris = { safe: 0, cool: 0 };
   const _dK = new T.Vector3();
-  function touchesPlayer(p, r, solid) {
-    const d2 = p.distanceToSquared(_eye);
-    if (d2 > (r + 1.6) ** 2) return false;       // lontano da testa, braccia e pugni
-    if (solid && d2 < (r * 0.85 + DEBRIS_BODY) ** 2) return true;
-    return hitsSphere(p, r);
+  function touchesPlayer(p, r, solid, mesh) {
+    if (p.distanceToSquared(_eye) > (r * 2 + 2.5) ** 2) return false;   // lontano dalle mani
+    return fistInRock(mesh);
   }
   function debrisShield() { return boss.state !== "fight" || debris.safe > 0; }
   function updateDebrisHits(dt) {
@@ -59392,6 +59456,8 @@ const spaceLevel = (function () {
     if (moved) { ball.x = _bp.x; ball.y = _bp.y; ball.z = -_bp.z; }
   }
 
+/* ▼ continua in 18-level-space_4.js */
+/* ▲ seguito di 18-level-space.js (parte 4/4): stesso scope, non è un file a sé */
   function build() {
     if (built) return;
     built = true;
@@ -59788,8 +59854,6 @@ const spaceLevel = (function () {
     buildAliens(world);
   }
 
-/* ▼ continua in 18-level-space_4.js */
-/* ▲ seguito di 18-level-space.js (parte 4/4): stesso scope, non è un file a sé */
   /* =========================================================
      ENTER / EXIT
      ========================================================= */
