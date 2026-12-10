@@ -11925,7 +11925,11 @@ const PortalPhotos = (function () {
     if (!src) console.error("Foto del portale sconosciuta:", name);
     else if (src.charAt(0) !== "_") {          // segnaposto non sostituito (sorgenti senza build): resta scura
       const img = new Image();
-      img.onload = () => { tex.image = shrink(img); tex.needsUpdate = true; };
+      /* dispose prima di cambiare immagine: se la texture era già salita in GPU
+         col segnaposto 1×1 (ShaderWarm.textures, primo disegno), WebGL2 le ha dato
+         uno spazio FISSO 1×1 (texStorage2D) e la foto vera non ci entrava più:
+         portale nero. Così three la ricrea della misura giusta. */
+      img.onload = () => { tex.dispose(); tex.image = shrink(img); tex.needsUpdate = true; };
       img.onerror = () => console.error("Foto del portale non caricata:", name);
       img.src = src;
     }
@@ -77229,11 +77233,14 @@ function makeRiftPortal(cfg) {
     uniform vec3 uC1, uC2;
     varying vec2 vP;
     const float R = ${f2(SEA.R)}, CY = ${f2(SEA.y)}, SIDE = ${f2(FREE ? 99 : SEA.a)}, PI2 = 6.2831853;
+    const float HS = ${f2(SEA.R * 3.4)};          // mezzo lato del pannello
     ${NOISE}
     void main() {
       vec2 p = vP;
       float Y = p.y + CY;
-      if (Y < 0.0 || Y > ${f2(HH)} || abs(p.x) > SIDE) discard;
+      // modo libero: nessun taglio dritto (a pavimento e tetto ci pensa la profondità),
+      // col muro il pannello resta dentro la sua metà di parete
+      ${FREE ? "" : `if (Y < 0.0 || Y > ${f2(HH)} || abs(p.x) > SIDE) discard;`}
       float t = uT, r = length(p);
       vec3 hot = mix(uC2, vec3(1.0), 0.55);
       vec3 col = vec3(0.0);
@@ -77270,8 +77277,11 @@ function makeRiftPortal(cfg) {
       float shock = exp(-pow((r - sr) * 2.2, 2.0)) * (1.0 - uShock) * step(0.001, uShock);
       col += (uC2 * 1.2 + vec3(0.6)) * shock;
 
-      // ---- lampo ----
-      col += hot * uFlash * (0.35 + 1.4 * exp(-r * 0.35));
+      // ---- lampo: solo attorno al portale (niente velo uniforme sul pannello:
+      //      tagliato da pavimento e tetto faceva un fascio di luce orizzontale) ----
+      col += hot * uFlash * 1.4 * exp(-r * 0.35);
+      // tutto si spegne prima dei bordi del pannello: mai uno spigolo di luce
+      col *= 1.0 - smoothstep(HS * 0.55, HS * 0.95, r);
       gl_FragColor = vec4(col, 1.0);
       #include <colorspace_fragment>
     }
