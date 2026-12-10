@@ -57825,10 +57825,14 @@ const spaceLevel = (function () {
   // apre quando ci arrivi a FIN_AHEAD m. Il passo fra uno e l'altro è
   // irregolare ma fisso (ricavato da FIN_GAP: a velocità di crociera il ritmo
   // resta quello degli intervalli di prima): stessa scena a ogni tentativo.
-  const RED_FINAL_N = LOW ? 10 : 13;
+  // 2026-12-10 (richiesta utente: "escono attaccati"): col passo di 3.4 – 8.2 m
+  // e 6 m di diametro gli specchi si toccavano e si aprivano quasi insieme. Ora
+  // il passo è 9.9 – 14.7 m (staccati, uno dopo l'altro): nel tratto finale
+  // (~80 m fino al celeste) ne stanno 6 (LOW 5) invece di 13 (LOW 10).
+  const RED_FINAL_N = LOW ? 5 : 6;
   const FIN_GAP = [0.9, 1.8, 0.5, 2.4, 1.2, 0.7, 2.0, 1.5, 0.4, 2.6, 1.0, 1.7];
   const FIN_AHEAD = 26;                          // m: a questa distanza davanti a te il prossimo si apre
-  const FIN_STEP = (i) => 2.5 + 2.2 * FIN_GAP[i % FIN_GAP.length];   // m fra il portale i e il successivo (3.4 – 8.2)
+  const FIN_STEP = (i) => 9.0 + 2.2 * FIN_GAP[i % FIN_GAP.length];   // m fra il portale i e il successivo (9.9 – 14.7)
   const FIN_DY = [0, 1.8, -1.4, 0.8, -2.0, 1.2, -0.6, 2.2, -1.6, 0.4, -1.0, 1.6, -2.2];   // m sopra/sotto la linea
   const FIN_Z0 = LAST_RED_Z - FIN_AHEAD - 2;     // il primo: appena oltre la soglia, non già aperto quando si parte
   const lineY = (z) => 1.7 + (CYAN_C.y - 1.7) * (z + 8) / (CYAN_C.z + 8);   // quota della rotta (partenza → celeste)
@@ -57871,6 +57875,10 @@ const spaceLevel = (function () {
   // (2026-12-08, richiesta utente: +2 alieni in scena nella prima fase, il primo tratto)
   const ALIEN_PATH_PLUS = 2;
   const capPath = () => alienCap(ALIEN_K_PATH) + ALIEN_PATH_PLUS;
+  // (2026-12-10, richiesta utente: "escono troppi alieni tutti insieme" nel
+  // finale): tetto del tratto finale −20% (19 → 15, LOW 13 → 10); aggressività
+  // e ritmo delle uscite invariati
+  const capFinal = () => Math.round(alienCap(ALIEN_K_FINAL) * 0.8);
   // il pool basta per il tratto più fitto + tutte le uscite dei portali finali:
   // quelle (FIN_BURST per portale) sono FUORI DAL TETTO (2026-12-08, decisione
   // utente: prima riempivano il tetto e i portali vicini restavano zitti)
@@ -59006,7 +59014,7 @@ const spaceLevel = (function () {
   // portale rosso (force: quel portale, appena apparso — uscita fuori dal
   // tetto; true se è uscito)
   function spawnAlien(force) {
-    if (!force && alienBusy() >= (alienK() === ALIEN_K_FINAL ? alienCap(ALIEN_K_FINAL) : capPath())) return false;
+    if (!force && alienBusy() >= (alienK() === ALIEN_K_FINAL ? capFinal() : capPath())) return false;
     const a = aliens.find((q) => q.state === "idle");
     const r = a && (force || pickRed());
     if (!r) return false;
