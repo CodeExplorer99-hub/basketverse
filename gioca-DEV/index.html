@@ -57864,18 +57864,22 @@ const spaceLevel = (function () {
   const FIN_Z0 = LAST_RED_Z - FIN_AHEAD - 2;     // la prima coppia: appena oltre la soglia, non già aperta quando si parte
   const FIN_END = CYAN_C.z + 16;                 // ultima coppia al più qui: fino alla fine del percorso
   const lineY = (z) => 1.7 + (CYAN_C.y - 1.7) * (z + 8) / (CYAN_C.z + 8);   // quota della rotta (partenza → celeste)
-  // 2026-12-10, 3ª richiesta utente ("i portali finali spawnano solo nella
-  // parte bassa: alternane alcuni nella parte alta contrapposta, per le
-  // schivate"): una coppia sì e una no sale di FIN_HIGH m sopra la rotta
-  // (bassa, alta, bassa, alta...). La diagonale sinistro/destro ora si alterna
-  // ogni DUE coppie, così sia le basse sia le alte la cambiano.
-  const FIN_HIGH = 9.0;                          // m: quanto sale una coppia "alta" sopra la rotta
+  // 2026-12-10, 3ª/4ª richiesta utente ("i portali finali spawnano solo nella
+  // parte bassa: mettine la METÀ nella parte alta, sul serio"): una coppia sì
+  // e una no (finHigh) è "ALTA". Una quota fissa nel mondo non basta: in volo
+  // la camera guarda 29° in giù (CAM_TILT, 09e) e il bordo alto dello schermo
+  // sta appena sopra l'orizzonte, quindi un portale alzato di qualche metro si
+  // apriva SOPRA lo schermo e non si vedeva mai (1° tentativo: +9 m). Ora la
+  // coppia alta qui ha la stessa casa delle basse (serve solo a sceglierla in
+  // ordine, pickFinal) e AL MOMENTO DI APRIRSI si sposta nella parte alta
+  // dell'inquadratura vera (placeHigh in 18-level-space_2.js: FIN_HI_*).
+  // La diagonale sinistro/destro si alterna ogni DUE coppie (basse fra loro).
+  const finHigh = (pair) => pair % 2 === 1;     // coppie: bassa, ALTA, bassa, ALTA...
   const RED_FINAL = [];
   for (let i = 0, z = FIN_Z0; z >= FIN_END; z -= FIN_STEP(i), i++) {
     const s = (i >> 1) % 2 ? 1 : -1;             // diagonale alternata (ogni due coppie)
-    const y = lineY(z) + (i % 2 ? FIN_HIGH : 0); // coppie alternate: in basso / in alto
-    RED_FINAL.push([CYAN_C.x - FIN_PAIR_X, y + s * FIN_PAIR_Y, z]);
-    RED_FINAL.push([CYAN_C.x + FIN_PAIR_X, y - s * FIN_PAIR_Y, z]);
+    RED_FINAL.push([CYAN_C.x - FIN_PAIR_X, lineY(z) + s * FIN_PAIR_Y, z]);
+    RED_FINAL.push([CYAN_C.x + FIN_PAIR_X, lineY(z) - s * FIN_PAIR_Y, z]);
   }
   const RED_FINAL_N = RED_FINAL.length;
   // appena uno appare ne escono subito FIN_BURST alieni, uno dietro l'altro (FIN_BURST_GAP s)
@@ -58487,7 +58491,10 @@ const spaceLevel = (function () {
     asteroidGone = false;
     swapStars(false);
     // portali: rossi e celeste chiusi, far della camera com'era
-    for (const r of reds) { r.k = 0; r.snd = false; r.burst = 0; r.at = -1; r.p.setReveal(0, 0); }
+    for (const r of reds) {
+      r.k = 0; r.snd = false; r.burst = 0; r.at = -1; r.p.setReveal(0, 0);
+      if (r.hi) aimRed(r, r.c0, r.n0);           // la coppia alta torna a casa (placeHigh la rimette in alto)
+    }
     redT = 0;
     finT = -1;
     cyanOpen = false;
@@ -58825,6 +58832,42 @@ const spaceLevel = (function () {
     return null;
   }
 
+  // COPPIE ALTE dei portali finali (2026-12-10, richiesta utente: metà dei
+  // portali finali nella parte ALTA dello schermo). Al momento di aprirsi la
+  // coppia si sposta, alla sua stessa z, dove la vedi davvero in alto:
+  // si lancia un raggio dalla camera DISEGNATA (JetFly.drawnView: visuale
+  // sulle mani e sguardo del dito compresi) per il punto dello schermo
+  // (side·FIN_HI_X, FIN_HI_Y ± FIN_HI_DY) e lo si ferma al piano z del portale.
+  // Coordinate di schermo −1..+1: y +1 = bordo alto. Con la camera del volo
+  // (china di 29°, campo +70%) l'altezza degli OCCHI cade già a ~0.5: per
+  // stare davvero SOPRA di te la coppia va a 0.71 – 0.85 (3 – 6 m sopra gli
+  // occhi, a 26 m); il raggio del portale (3 m a 26 m) vale ~0.11, quindi il
+  // più alto resta tutto dentro lo schermo (bordo a ~0.96). Se guardi molto in
+  // su non sale oltre FIN_HI_MAX m sopra gli occhi. Lo specchio si gira verso di te.
+  const FIN_HI_Y = 0.78, FIN_HI_DY = 0.07, FIN_HI_X = 0.15, FIN_HI_MAX = 10;
+  const _hiM = new T.Matrix4(), _hiA = new T.Vector3(), _hiB = new T.Vector3(), _hiN = new T.Vector3();
+  function aimRed(r, c, n) {
+    r.c.copy(c); r.n.copy(n);
+    r.g.position.copy(c);
+    r.g.quaternion.setFromUnitVectors(VX_N, n);
+    r.u.set(1, 0, 0).applyQuaternion(r.g.quaternion);
+    r.v.set(0, 1, 0).applyQuaternion(r.g.quaternion);
+  }
+  function placeHigh(r) {
+    if (!JetFly.drawnView) return;
+    _hiM.copy(JetFly.drawnView()).invert();
+    const nx = r.side * FIN_HI_X, ny = FIN_HI_Y + r.side * r.s * FIN_HI_DY;
+    _hiA.set(nx, ny, -1).applyMatrix4(_hiM);                 // sul piano vicino
+    _hiB.set(nx, ny, 0.5).applyMatrix4(_hiM).sub(_hiA);      // direzione del raggio
+    if (_hiB.z > -1e-4) return;                              // non va avanti: resta a casa
+    const k = (r.c.z - _hiA.z) / _hiB.z;
+    if (!(k > 0)) return;
+    _hiA.addScaledVector(_hiB, k);
+    _hiA.y = Math.min(_hiA.y, eyePos(_eye).y + FIN_HI_MAX);
+    _hiN.subVectors(_eye, _hiA).normalize();
+    aimRed(r, _hiA, _hiN);
+  }
+
   // i portali rossi si aprono uno dopo l'altro appena si comincia a volare;
   // quelli finali (fin, in fila sulla rotta) arrivano superato l'ultimo portale del primo tratto
   function updateReds(dt, t) {
@@ -58837,7 +58880,14 @@ const spaceLevel = (function () {
       if (finT >= 0) {
         const r = pickFinal();
         // a coppie (2026-12-10): si apre insieme anche l'altro della stessa coppia (stessa z)
-        if (r) for (const q of reds) if (q.fin && q.at < 0 && Math.abs(q.c.z - r.c.z) < 0.01) q.at = finT;
+        // coppia ALTA: prima di aprirsi sale nella parte alta dell'inquadratura (placeHigh)
+        if (r) {
+          const z = r.c.z;
+          for (const q of reds) if (q.fin && q.at < 0 && Math.abs(q.c.z - z) < 0.01) {
+            if (q.hi) placeHigh(q);
+            q.at = finT;
+          }
+        }
       }
       let i = 0;
       for (const r of reds) {
@@ -59879,8 +59929,14 @@ const spaceLevel = (function () {
       p.enter();
       p.setTear(0, 0, 0, 0, 0);
       p.setReveal(0, 0);
+      // finali: coppia "alta" (hi: si sposta in alto all'apertura, placeHigh),
+      // lato nella coppia (side −1 sinistro / +1 destro), diagonale (s) e casa
+      // di partenza (c0, n0: ci torna a ogni nuovo tentativo)
+      const fi = i - RED_N, pair = fi >> 1;
       reds.push({ p, g, c, n: nrm, u: new T.Vector3(1, 0, 0).applyQuaternion(g.quaternion),
                   v: new T.Vector3(0, 1, 0).applyQuaternion(g.quaternion), k: 0, snd: false, fin,
+                  hi: fin && finHigh(pair), side: fi % 2 ? 1 : -1, s: (pair >> 1) % 2 ? 1 : -1,
+                  c0: c.clone(), n0: nrm.clone(),
                   at: -1, burst: 0, burstT: 0, ang: Math.atan2(c.y - CYAN_C.y, c.x - CYAN_C.x) });
     }
 
