@@ -28961,8 +28961,12 @@ const JetFly = (function () {
 
     // direzione: dove porta il dito, dentro il cono in avanti
     const s = live ? stick() : null;
-    const th = s ? -s.nx * H_MAX : 0;        // dito a destra → si va a destra (yaw −)
-    const tp = s ? -s.ny * P_MAX : 0;        // dito in su → si sale
+    // cono allargato dal livello (2026-12-10, richiesta utente: nello spazio la
+    // visuale del finale è +70% più larga, flyCone 1.7 → cono e quindi visuale
+    // girano altrettanto in tutte e 4 le direzioni, per poter schivare)
+    const cone = (level.current && level.current.flyCone) || 1;
+    const th = s ? -s.nx * H_MAX * cone : 0;        // dito a destra → si va a destra (yaw −)
+    const tp = s ? -s.ny * P_MAX * cone : 0;        // dito in su → si sale
     const kt = 1 - Math.exp(-TURN * dt);
     headH += (th - headH) * kt;
     headP += (tp - headP) * kt;
@@ -36577,11 +36581,14 @@ const MenuArt = (function () {
     backdropCam.lookAt(0, 4.4, -14);
   }
 
-  // l'aura dell'abilità della palla (10c) sta nella scena per conto suo, non dentro
-  // la palla: se la partita salvata ha l'abilità pronta resterebbe accesa nel vuoto
+  // le aure attorno alla palla (abilità 10c, sostituzione 13b) stanno nella scena per
+  // conto loro, non dentro la palla: se fossero accese resterebbero nel vuoto sopra il
+  // punto di riposo della palla (la "sfera viola o blu" in basso al centro, bug 2026-12-10).
+  // Ogni nuovo effetto attaccato alla palla o nuovo anello volante va aggiunto qui.
   function hiddenForBackdrop() {
     return [ballMesh, ballHandsGroup, ballFireGroup, blobShadow, heightLine, reticle, aimDots,
-            minigunFxGroup, puGroup, puFireGroup, Companion.group, BallUltimate.aura];
+            minigunFxGroup, puGroup, puFireGroup, puFireEmbers.points, puMagGroup, puWideGroup, puTriGroup,
+            Companion.group, BallUltimate.aura, Substitution.aura];
   }
 
   /* Chiamata dal loop (MainMenu.blocking) al posto di un frame normale. */
@@ -38173,7 +38180,8 @@ const Substitution = (function () {
     updateLog(dt);
   }
 
-  return { allowed, land, collide, snapHome, update, yawToHoop, forceAura };
+  // aura: anche fuori, lo sfondo del menù la nasconde (11e-menu, hiddenForBackdrop)
+  return { allowed, land, collide, snapHome, update, yawToHoop, forceAura, aura };
 })();
 /* ============================================================
    SISTEMA DEI LIVELLI ("dimensioni")
@@ -60101,6 +60109,9 @@ const spaceLevel = (function () {
                 gravityScale: 0.159135, launchScale: 0.6,
                 // visuale del finale: +70% di campo visivo (vedi finaleViewZoom)
                 get viewZoom() { return finaleViewZoom(); },
+                // cono del volo coi guanti (09e): si gira e si sterza in proporzione
+                // alla visuale larga (×1.7 a regime), per poter schivare
+                get flyCone() { return 1 / finaleViewZoom(); },
                 // movimento standard (09c): solo sull'asteroide (PAD_R); in volo niente binario
                 get walkRail() { return flying() ? null : RAIL; },
                 // guanti a reazione (09e): volante a due dita, zona di volo, collisioni
