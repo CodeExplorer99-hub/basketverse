@@ -26847,8 +26847,9 @@ const Jetpack = (function () {
       const p = P[i];
       if (p.age >= p.max) { S.life[i] = 0; continue; }
       p.age += dt;
-      // niente gravità: la scia resta dritta lungo il getto
-      p.vx *= 1 - 1.2 * dt; p.vy *= 1 - 1.2 * dt; p.vz *= 1 - 1.2 * dt;
+      // un filo di caduta: senza, le scintille restano in fila sull'asse del getto
+      // e disegnano una linea bianca tratteggiata (bug 2026-12-10)
+      p.vx *= 1 - 1.2 * dt; p.vy = p.vy * (1 - 1.2 * dt) - 1.56 * dt; p.vz *= 1 - 1.2 * dt;
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
       S.pos[i * 3] = p.x; S.pos[i * 3 + 1] = p.y; S.pos[i * 3 + 2] = p.z;
       S.life[i] = Math.max(0, 1 - p.age / p.max);
@@ -57825,23 +57826,35 @@ const spaceLevel = (function () {
   // apre quando ci arrivi a FIN_AHEAD m. Il passo fra uno e l'altro è
   // irregolare ma fisso (ricavato da FIN_GAP: a velocità di crociera il ritmo
   // resta quello degli intervalli di prima): stessa scena a ogni tentativo.
-  // 2026-12-10 (richiesta utente: "escono attaccati"): col passo di 3.4 – 8.2 m
-  // e 6 m di diametro gli specchi si toccavano e si aprivano quasi insieme. Ora
-  // il passo è 9.9 – 14.7 m (staccati, uno dopo l'altro): nel tratto finale
-  // (~80 m fino al celeste) ne stanno 6 (LOW 5) invece di 13 (LOW 10).
-  const RED_FINAL_N = LOW ? 5 : 6;
+  // 2026-12-10, 2ª richiesta utente ("i portali continuano a essere attaccati
+  // nella parte finale: rifalli in posizioni alternate e più distanziati, a
+  // coppie di 2 insieme fino alla fine del percorso"). In fila sulla stessa
+  // linea, visti dal giocatore, gli specchi si sovrapponevano comunque (uno
+  // copre quello dietro). Ora: COPPIE di portali, uno a sinistra e uno a destra
+  // della linea centrale (staccati: FIN_PAIR_X dal centro → 5 m fra i bordi),
+  // in diagonale che si alterna da una coppia all'altra (sinistro giù / destro
+  // su, poi sinistro su / destro giù: FIN_PAIR_Y). I due di una coppia si
+  // aprono INSIEME (pickFinal in 18-level-space_2.js). Fra una coppia e la
+  // successiva 13.8 – 18.2 m (irregolare ma fisso), dal primo tratto fino a
+  // FIN_END, poco prima del portale celeste.
   const FIN_GAP = [0.9, 1.8, 0.5, 2.4, 1.2, 0.7, 2.0, 1.5, 0.4, 2.6, 1.0, 1.7];
-  const FIN_AHEAD = 26;                          // m: a questa distanza davanti a te il prossimo si apre
-  const FIN_STEP = (i) => 9.0 + 2.2 * FIN_GAP[i % FIN_GAP.length];   // m fra il portale i e il successivo (9.9 – 14.7)
-  const FIN_DY = [0, 1.8, -1.4, 0.8, -2.0, 1.2, -0.6, 2.2, -1.6, 0.4, -1.0, 1.6, -2.2];   // m sopra/sotto la linea
-  const FIN_Z0 = LAST_RED_Z - FIN_AHEAD - 2;     // il primo: appena oltre la soglia, non già aperto quando si parte
+  const FIN_AHEAD = 26;                          // m: a questa distanza davanti a te la prossima coppia si apre
+  const FIN_STEP = (i) => 13.0 + 2.0 * FIN_GAP[i % FIN_GAP.length];  // m fra la coppia i e la successiva (13.8 – 18.2)
+  const FIN_PAIR_X = 5.5;                        // m: centro di ogni portale dalla linea centrale (raggio 3 → 5 m fra i bordi)
+  const FIN_PAIR_Y = 2.0;                        // m: uno su e uno giù, alternati da coppia a coppia
+  const FIN_Z0 = LAST_RED_Z - FIN_AHEAD - 2;     // la prima coppia: appena oltre la soglia, non già aperta quando si parte
+  const FIN_END = CYAN_C.z + 16;                 // ultima coppia al più qui: fino alla fine del percorso
   const lineY = (z) => 1.7 + (CYAN_C.y - 1.7) * (z + 8) / (CYAN_C.z + 8);   // quota della rotta (partenza → celeste)
   const RED_FINAL = [];
-  for (let i = 0, z = FIN_Z0; i < RED_FINAL_N; z -= FIN_STEP(i), i++) {
-    RED_FINAL.push([CYAN_C.x, lineY(z) + FIN_DY[i % FIN_DY.length], z]);
+  for (let i = 0, z = FIN_Z0; z >= FIN_END; z -= FIN_STEP(i), i++) {
+    const s = i % 2 ? 1 : -1;                    // diagonale alternata
+    RED_FINAL.push([CYAN_C.x - FIN_PAIR_X, lineY(z) + s * FIN_PAIR_Y, z]);
+    RED_FINAL.push([CYAN_C.x + FIN_PAIR_X, lineY(z) - s * FIN_PAIR_Y, z]);
   }
+  const RED_FINAL_N = RED_FINAL.length;
   // appena uno appare ne escono subito FIN_BURST alieni, uno dietro l'altro (FIN_BURST_GAP s)
-  const FIN_BURST = 2, FIN_BURST_GAP = 0.35;
+  // (2026-12-10: 2 → 1, una coppia si apre insieme: 2 alieni a coppia come prima a portale)
+  const FIN_BURST = 1, FIN_BURST_GAP = 0.35;
   const FIN_BURST_AT = 0.45;                     // apertura del portale (0..1) a cui escono
   // FIX 2026-12-08 (alieni dei portali finali che non uscivano da tutti o
   // uscivano tardi): la visuale del volo è inclinata verso le mani e il suo
@@ -58797,7 +58810,8 @@ const spaceLevel = (function () {
       else if (pastLastRed()) finT = 0;
       if (finT >= 0) {
         const r = pickFinal();
-        if (r) r.at = finT;
+        // a coppie (2026-12-10): si apre insieme anche l'altro della stessa coppia (stessa z)
+        if (r) for (const q of reds) if (q.fin && q.at < 0 && Math.abs(q.c.z - r.c.z) < 0.01) q.at = finT;
       }
       let i = 0;
       for (const r of reds) {
@@ -59051,6 +59065,8 @@ const spaceLevel = (function () {
   // Ora conta solo quel che si vede: la SFERA del corpo dell'alieno (senza
   // margini) contro i due PUGNI (la mesh vera delle mani, sfera dei suoi
   // vertici), gli AVAMBRACCI (dagli occhi ai pugni) e la TESTA.
+  // Dal 2026-12-10 per gli alieni contano SOLO i pugni veri (hitsPlayer qui
+  // sotto); questa forma più larga resta per i detriti (touchesPlayer).
   const FIST_K = 0.8;                            // sfera del pugno: frazione della sfera della mesh (che lo avvolge largo)
   const ARM_R = 0.09;                            // m: raggio dell'avambraccio
   const HEAD_R = 0.2;                            // m: raggio della testa (attorno agli occhi)
@@ -59069,9 +59085,47 @@ const spaceLevel = (function () {
     const k = L2 > 1e-9 ? Math.max(0, Math.min(1, _aTmp.subVectors(p, a).dot(_hS) / L2)) : 0;
     return _aTmp.copy(a).addScaledVector(_hS, k).distanceToSquared(p);
   }
+  // SOLO I PUGNI VERI (2026-12-10, richiesta utente: la sfera del pugno, gli
+  // avambracci invisibili e la testa colpivano anche ai bordi e nell'aria
+  // attorno alle mani). L'alieno colpisce solo se il suo corpo (sfera vera,
+  // senza margini) tocca la PELLE della mesh delle mani: un campione fitto dei
+  // vertici della posa (~1 cm fra uno e l'altro), niente propulsori né aria.
+  // Testa, avambracci e sfere del pugno restano solo per i detriti (hitsSphere).
+  const FIST_PTS = 400;                          // vertici campione per mano
+  const _fistPts = new WeakMap();                // geometria → vertici campione (locali)
+  const _hInv = new T.Matrix4(), _hL = new T.Vector3();
+  function fistPoints(geo) {
+    let pts = _fistPts.get(geo);
+    if (pts) return pts;
+    const pa = geo.attributes.position, n = pa.count;
+    const step = Math.max(1, Math.ceil(n / FIST_PTS));
+    pts = new Float32Array(Math.ceil(n / step) * 3);
+    for (let i = 0, j = 0; i < n; i += step, j += 3) {
+      pts[j] = pa.getX(i); pts[j + 1] = pa.getY(i); pts[j + 2] = pa.getZ(i);
+    }
+    _fistPts.set(geo, pts);
+    return pts;
+  }
   function hitsPlayer(a) {
-    eyePos(_eye);
-    return hitsSphere(a.pos, ALIEN_R * a.size);  // il corpo vero, senza margini
+    const r = ALIEN_R * a.size;                  // il corpo vero, senza margini
+    for (const mesh of [handRMesh, handLMesh]) {
+      const geo = mesh.geometry;
+      if (!mesh.visible || !geo || !geo.attributes.position) continue;
+      // scarto veloce: lontano dalla sfera che avvolge tutta la mano
+      if (!geo.boundingSphere) geo.computeBoundingSphere();
+      mesh.updateWorldMatrix(true, false);
+      const s = mesh.matrixWorld.getMaxScaleOnAxis();
+      _hC.copy(geo.boundingSphere.center).applyMatrix4(mesh.matrixWorld);
+      if (a.pos.distanceToSquared(_hC) > (r + geo.boundingSphere.radius * s) ** 2) continue;
+      // contatto vero: un punto della pelle dentro il corpo dell'alieno
+      _hL.copy(a.pos).applyMatrix4(_hInv.copy(mesh.matrixWorld).invert());
+      const rl2 = (r / s) ** 2, pts = fistPoints(geo);
+      for (let j = 0; j < pts.length; j += 3) {
+        const dx = pts[j] - _hL.x, dy = pts[j + 1] - _hL.y, dz = pts[j + 2] - _hL.z;
+        if (dx * dx + dy * dy + dz * dz < rl2) return true;
+      }
+    }
+    return false;
   }
   // una sfera (centro p, raggio r) tocca testa, pugni o avambracci? (_eye già posato)
   function hitsSphere(p, r) {
