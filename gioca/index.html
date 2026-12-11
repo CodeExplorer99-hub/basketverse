@@ -440,13 +440,9 @@ return fetch(m[1]).then(function(r){if(!r.ok)throw new Error(m[0]+" "+r.status);
   }
   #devjump button:hover { background: rgba(30,40,60,.85); }
   #devjump button:active { transform: scale(.9); }
-  /* icona fusa: portale 🌀 grande dietro, cocktail 🍸 piccolo davanti */
-  #devjump button.dj-combo { position: relative; overflow: hidden; }
-  #devjump .dj-combo .dj-c-back { position: absolute; font-size: 25px; opacity: .85; }
-  #devjump .dj-combo .dj-c-front { position: relative; font-size: 15px; filter: drop-shadow(0 0 2px #000); }
   /* scritta piccola al posto dell'icona (START = prologo nel giardino) */
   #devjump button.dj-text { font-size: 8.5px; font-weight: 800; letter-spacing: .4px; font-family: inherit; }
-  /* immagine al posto dell'emoji (abilità della palla: il pallone attuale, disegnato da 10c) */
+  /* immagine al posto dell'emoji (Dominique, disegnata da 10d) */
   #devjump button.dj-img img { width: 30px; height: 30px; pointer-events: none; }
   #devjump button.dj-img img:not([src]) { visibility: hidden; }
 
@@ -4865,7 +4861,7 @@ const Quality = (function () {
       sum = 0; n = 0; janks = 0; lastFrame = 0; winStart = 0;
       holdUntil = performance.now() + (holdMs || 0);
     }
-    function restart() { resetWindow(1500); bad = 0; good = 0; playStart = 0; }
+    function restart() { resetWindow(1500); bad = 0; good = 0; playStart = 0; longs.length = 0; }
 
     // a OGNI requestAnimationFrame (anche quelli saltati dal tetto)
     function raf(now) {
@@ -4880,6 +4876,18 @@ const Quality = (function () {
       }
     }
 
+    const longs = [];                       // istanti dei frame oltre 250 ms (GPU strangolata)
+    // giù di un gradino: risalirci costa un'attesa crescente
+    function drop(now) {
+      blockedUntil[level] = now + backoff[level];
+      backoff[level] = Math.min(backoff[level] * 2, 480000);
+      fails[level]++;
+      if (level === 4 && !low) heavyOk = false;
+      lastDrop = now;
+      setLevel(level - 1);
+      saveAuto();
+    }
+
     function target(frameMs) {
       return Math.max(vsync, Math.ceil((frameMs - 0.5) / vsync) * vsync);
     }
@@ -4891,7 +4899,23 @@ const Quality = (function () {
       if (!lastFrame) { lastFrame = now; winStart = now; return; }
       const d = now - lastFrame;
       lastFrame = now;
-      if (d > 250) { resetWindow(0); return; }       // pausa, caricamento, tab nascosta: non conta
+      /* Frame oltre 250 ms: di solito pausa, caricamento o tab nascosta, e non
+         conta. Ma se se ne susseguono (STRANGOLATA: 3 in 4 s, tab visibile) è
+         la GPU che non ce la fa più (telefono, 2026-12-11: crash nella
+         cutscene del braccio dello spazio): prima qui si scartavano e la
+         modalità adattiva non scendeva MAI proprio nei casi peggiori. Si
+         scende subito di un gradino, senza aspettare la finestra di misura. */
+      if (d > 250) {
+        const visible = typeof document === "undefined" || !document.hidden;
+        if (d < 5000 && visible) {
+          longs.push(now);
+          while (longs.length && now - longs[0] > 4000) longs.shift();
+          if (longs.length >= 3 && level > 0) { longs.length = 0; drop(now); return; }
+        }
+        resetWindow(0);
+        lastFrame = now;              // il prossimo intervallo si misura (frame lunghi di fila)
+        return;
+      }
       const tgt = target(frameMs);
       sum += d; n++;
       if (d > tgt * 1.8) janks++;
@@ -4906,14 +4930,7 @@ const Quality = (function () {
         good = 0;
         if (++bad >= (fast ? 1 : 2) && level > 0) {
           bad = 0;
-          // da questo gradino si è dovuti scendere: risalirci costa un'attesa crescente
-          blockedUntil[level] = now + backoff[level];
-          backoff[level] = Math.min(backoff[level] * 2, 480000);
-          fails[level]++;
-          if (level === 4 && !low) heavyOk = false;
-          lastDrop = now;
-          setLevel(level - 1);
-          saveAuto();
+          drop(now);
         }
       } else if (fine) {
         bad = 0;
@@ -5357,6 +5374,8 @@ const GpuLife = (function () {
 
    ShaderWarm.warm(roots, sc?, cam?)   compila i materiali sotto roots
    ShaderWarm.textures(roots)          carica subito sulla GPU le loro texture
+   ShaderWarm.prime(roots)             prova generale: buffer, morph e ombre
+                                       degli oggetti nascosti (vedi sotto)
 
    ATTESA SENZA BLOCCO (telefono, 2026-12-10). compile() fa solo PARTIRE la
    compilazione: il driver la finisce per conto suo (KHR_parallel_shader_compile,
@@ -5420,7 +5439,61 @@ const ShaderWarm = (function () {
     return pending.size === 0;
   }
   function rendered() { if (drawn < SETTLE_FRAMES) drawn++; }
-  function settled() { return ready() && drawn >= SETTLE_FRAMES; }
+  function settled() { return ready() && drawn >= SETTLE_FRAMES && !primeRoots; }
+
+  /* PROVA GENERALE DEGLI OGGETTI NASCOSTI (telefono, 2026-12-11: "crasha
+     quando esce il braccio dal portale"). compile() e textures() non bastano:
+     la PRIMA volta che un oggetto nascosto si disegna three deve ancora
+     caricare sulla GPU i suoi buffer di vertici, costruire la texture dei
+     morph target (il braccio del vortice: 36k vertici × 3 pose), compilare
+     i programmi d'ombra (profondità con morph e piano di taglio)... tutto in
+     UN frame, a metà cutscene: sul telefono un picco di lavoro e di memoria
+     proprio quando la scena è più pesante.
+     prime(roots) lo fa a schermo coperto: appena gli shader sono pronti
+     (primePending, chiamato dal loop) si disegna UNA volta la scena nel
+     target 1×1, con gli oggetti nascosti accesi per un attimo e senza
+     scarto per inquadratura (anche ombre). Le LUCI non si toccano: un
+     gruppo nascosto che contiene luci resta spento (cambierebbe il
+     conteggio delle luci = tutti gli shader da ricompilare). Il pixel non
+     si vede; le ombre si ridisegnano al frame dopo. settled() aspetta
+     anche questo. */
+  let primeRoots = null;
+  function prime(roots) { primeRoots = (primeRoots || []).concat(roots.filter(Boolean)); }
+  const hasLight = (o) => { let l = false; o.traverse((c) => { if (c.isLight) l = true; }); return l; };
+  function primePending() {
+    if (!primeRoots || !ready() || typeof renderer.render !== "function") return;
+    const roots = primeRoots;
+    primeRoots = null;
+    const flipped = [], culled = [];
+    const visit = (o) => {
+      if (o.isLight) return;
+      if (!o.visible) {
+        if (hasLight(o)) return;
+        o.visible = true;
+        flipped.push(o);
+      }
+      if ((o.isMesh || o.isPoints || o.isLine || o.isSprite) && o.frustumCulled) {
+        o.frustumCulled = false;
+        culled.push(o);
+      }
+      for (const c of o.children) visit(c);
+    };
+    const prev = renderer.getRenderTarget();
+    try {
+      for (const r of roots) visit(r);
+      renderer.setRenderTarget(target());
+      renderer.shadowMap.needsUpdate = true;
+      renderer.render(scene, camera);
+    } catch (e) {
+      console.warn("Prova generale degli oggetti nascosti:", e);
+    } finally {
+      for (const o of flipped) o.visible = false;
+      for (const o of culled) o.frustumCulled = true;
+      renderer.setRenderTarget(prev);
+      drawn = 0;                         // ancora SETTLE_FRAMES frame veri prima di scoprire
+      Quality.refreshShadows();          // via le ombre degli oggetti accesi per la prova
+    }
+  }
 
   // texture dei materiali (mappe e uniform) caricate ora invece che al primo disegno
   function textures(roots) {
@@ -5445,7 +5518,7 @@ const ShaderWarm = (function () {
     }
   }
 
-  return { warm, textures, ready, rendered, settled };
+  return { warm, textures, prime, primePending, ready, rendered, settled };
 })();
 /* ============================================================
    POST-PROCESSING — pipeline HDR scritta a mano
@@ -13811,7 +13884,13 @@ const PelleCotta = (function () {
     // Ivo/Dominique sono in scena da subito) la GPU l'ha allocata 1×1 e immutabile
     // (texStorage2D di three r160): senza rifarla l'immagine vera non ci entra e
     // resta il colore neutro. dispose = al prossimo disegno si alloca della misura giusta.
-    const done = (img) => { tex.dispose(); tex.image = img; tex.needsUpdate = true; };
+    // e caricata SUBITO sulla GPU (2026-12-11): le pelli di braccio e alieni
+    // sono di oggetti nascosti fino al finale dello spazio; senza questo si
+    // caricavano (con le mipmap) nel frame in cui il braccio esce dal portale
+    const done = (img) => {
+      tex.dispose(); tex.image = img; tex.needsUpdate = true;
+      try { if (!GpuLife.lost && renderer.initTexture) renderer.initTexture(tex); } catch (e) { /* al primo disegno */ }
+    };
     try {
       if (typeof createImageBitmap === "function") {
         const o = { imageOrientation: "none", premultiplyAlpha: "none", colorSpaceConversion: "none" };
@@ -26524,6 +26603,7 @@ const Jetpack = (function () {
       s.group.visible = false;
       fit(s, host);
     }
+    if (!holoMat) buildHolo();
     if (light) scene.add(light);
     scene.add(sparks.pts);
     scene.add(smoke.pts);
@@ -26543,6 +26623,8 @@ const Jetpack = (function () {
     if (smoke.pts.parent) smoke.pts.parent.remove(smoke.pts);
     if (shards.mesh.parent) shards.mesh.parent.remove(shards.mesh);
     repair();                                  // guanti interi e mani del loro colore
+    formEnd();                                 // niente sagoma a metà
+    form.done = false;
   }
 
   /* =========================================================
@@ -26678,6 +26760,123 @@ const Jetpack = (function () {
   }
 
   /* =========================================================
+     SAGOMA CELESTE — i guanti si MATERIALIZZANO sulle mani (2026-12-11,
+     richiesta utente: alla fine del discorso di Ivo, JetTip in 09e)
+     ---------------------------------------------------------
+     materialize(): sulle mani (che reggono ancora la palla) compare la sagoma
+     celeste dei guanti — stesse geometrie, materiale olografico additivo
+     (bordo acceso, righe che scorrono) — che prende forma a granelli
+     (FORM_IN), si accende (FORM_SOLID), poi un lampo: sotto compaiono i
+     guanti veri e la sagoma si spegne su di loro (FORM_OUT). formed() = finito.
+     Ogni mesh del guanto ha una figlia olografica con la sua geometria
+     (creata una volta all'attach: shader compilati sotto il vortice); i
+     guanti veri restano nascosti spegnendo i loro materiali (material.visible,
+     niente ricompilazione).
+     ========================================================= */
+  const FORM_IN = 1.8;          // s: la sagoma prende forma a granelli
+  const FORM_SOLID = 0.5;       // s: la sagoma si accende tutta
+  const FORM_OUT = 0.7;         // s: lampo, compaiono i guanti veri e la sagoma si spegne
+  const HOLO_COL = [0.32, 0.92, 1.25];
+  const form = { on: false, t: 0, done: false, flashed: false };
+  let holoMat = null;
+  const holos = [];             // { h: mesh olografica, src: mesh del guanto }
+  function buildHolo() {
+    holoMat = new T.ShaderMaterial({
+      uniforms: { uReveal: { value: 0 }, uGlow: { value: 1 }, uFade: { value: 1 }, uTime: { value: 0 },
+                  uCol: { value: new T.Vector3(HOLO_COL[0], HOLO_COL[1], HOLO_COL[2]) } },
+      vertexShader: /* glsl */`
+        varying vec3 vN; varying vec3 vV; varying vec3 vW;
+        void main(){
+          vec4 w = modelMatrix * vec4(position, 1.0);
+          vW = w.xyz;
+          vec4 mv = viewMatrix * w;
+          vV = -mv.xyz;
+          vN = normalize(normalMatrix * normal);
+          mv.xyz *= 0.996;              // un filo verso la camera: niente sfarfallio sopra il guanto vero
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: /* glsl */`
+        uniform float uReveal, uGlow, uFade, uTime;
+        uniform vec3 uCol;
+        varying vec3 vN; varying vec3 vV; varying vec3 vW;
+        float hash(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+        float noise(vec3 x){
+          vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+                     mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
+        }
+        void main(){
+          // granelli di ~6 mm che compaiono man mano (uReveal 0 → 1)
+          float n = noise(vW * 160.0) * 0.65 + noise(vW * 420.0) * 0.35;
+          float edge = uReveal * 1.15 - n;
+          if (edge < 0.0) discard;
+          vec3 N = normalize(vN);
+          float fr = pow(1.0 - abs(dot(N, normalize(vV))), 2.0);
+          float scan = 0.72 + 0.28 * sin(vW.y * 900.0 - uTime * 12.0);
+          float rim = smoothstep(0.12, 0.0, edge) * step(uReveal, 0.999);   // bordo acceso dei granelli nuovi
+          float a = (0.22 + 0.95 * fr) * scan * uGlow;
+          vec3 c = uCol * a + vec3(0.75, 1.0, 1.0) * rim * 1.3;
+          gl_FragColor = vec4(c * uFade, 1.0);
+        }`,
+      transparent: true, depthWrite: false, blending: T.AdditiveBlending
+    });
+    for (const s of sides) {
+      const list = [];
+      s.group.traverse((o) => { if (o.isMesh && !o.material.transparent) list.push(o); });   // niente fiamma né nucleo
+      for (const m of list) {
+        const h = new T.Mesh(m.geometry, holoMat);
+        h.castShadow = h.receiveShadow = false;
+        h.renderOrder = 6;
+        h.visible = false;
+        m.add(h);
+        holos.push({ h, src: m });
+      }
+    }
+  }
+  // materiali dei guanti veri: spenti mentre c'è solo la sagoma
+  function realShown(v) {
+    if (!M) return;
+    for (const k in M) M[k].visible = v;
+    tiMat.visible = v;
+    for (const m of leds) m.visible = v;
+  }
+  function holoShown(v) { for (const o of holos) o.h.visible = v; }
+  function materialize() {
+    if (!built || !attached || !holoMat) { form.done = true; return; }
+    form.on = true; form.t = 0; form.done = false; form.flashed = false;
+    realShown(false);
+    holoShown(true);
+    AudioFX.playMagicPoof(false);
+    Haptics.pulse(80);
+  }
+  function formEnd() {
+    form.on = false; form.t = 0; form.flashed = false;
+    holoShown(false);
+    realShown(true);
+  }
+  function updateForm(dt) {
+    form.t += dt;
+    const t = form.t, u = holoMat.uniforms;
+    const ss = (x) => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); };
+    for (const o of holos) o.h.geometry = o.src.geometry;   // i gusci cambiano con la posa (fit)
+    u.uTime.value = t;
+    u.uReveal.value = ss(t / FORM_IN);
+    const flick = 0.85 + 0.15 * Math.sin(t * 37.0) * Math.sin(t * 11.3);
+    u.uGlow.value = (0.7 + 0.9 * ss((t - FORM_IN) / FORM_SOLID)) * (t < FORM_IN ? flick : 1);
+    const T1 = FORM_IN + FORM_SOLID;
+    if (t >= T1 && !form.flashed) {
+      // lampo: sotto la sagoma compaiono i guanti veri
+      form.flashed = true;
+      realShown(true);
+      for (const s of sides) if (s.group.visible) { gloveWorld(s, _w); sparkBurst(_w, 12, 1.0); }
+      AudioFX.playArcSnap(0.6);
+      Haptics.pulse(120);
+    }
+    u.uFade.value = t < T1 ? 1 : 1 - ss((t - T1) / FORM_OUT);
+    if (t >= T1 + FORM_OUT) { holoShown(false); form.done = true; }
+  }
+
+  /* =========================================================
      PER FRAME (12-loop, dopo updateBallHands)
      ========================================================= */
   const _w = new T.Vector3(), _d = new T.Vector3(), _q = new T.Quaternion(), _qt = new T.Quaternion(),
@@ -26687,10 +26886,14 @@ const Jetpack = (function () {
     if (!attached) return;
     updateFlash(dt);                         // lampo rosso delle mani (anche a guanti spenti)
     const fly = jetFlying();
+    // sagoma celeste (discorso di Ivo): guanti sulle mani anche prima del volo;
+    // finita, restano lì finché il volo non parte (startFight, il frame dopo)
+    if (form.on && fly) formEnd();
+    if (form.on && !form.done) updateForm(dt);
     let live = 0, shown = 0;
     for (const s of sides) {
       s.live = false;
-      const host = fly ? hostFor(s.right) : null;
+      const host = fly || form.on ? hostFor(s.right) : null;
       if (!host) { s.group.visible = false; continue; }
       if (s.host !== host) { host.add(s.group); s.host = host; s.geo = null; }
       if (s.geo !== host.geometry && !fit(s, host)) { s.group.visible = false; continue; }
@@ -26852,7 +27055,8 @@ const Jetpack = (function () {
   // che serva, così al decollo non c'è lo scatto del primo calcolo
   function prepare(g) { if (built) shellsFor(g); }
 
-  return { attach, detach, update, prepare, hit, shatter, repair };
+  return { attach, detach, update, prepare, hit, shatter, repair,
+           materialize, formed: () => form.done || !attached };
 })();
 /* ============================================================
    INPUT — fionda sulla palla (schermo -> velocità 3D)
@@ -26920,25 +27124,6 @@ if (devTechnoEl) devTechnoEl.addEventListener("click", (e) => {
   if (level.transitioning || level.current === technoLevel) return;
   runTransition(() => switchLevel(technoLevel), "TECHNO");
 });
-/* DEV 🌀🍸: entra nella serata TECHNO e APRE SUBITO il portale dello spazio con la
-   cutscene del VARCO (come al 5° canestro: window.devTechnoRift, 20x). Si aspetta la
-   fine della transizione prima di farlo partire. Già nel techno: parte subito. */
-const devTechnoRiftEl = document.getElementById("devjump-technorift");
-if (devTechnoRiftEl) devTechnoRiftEl.addEventListener("click", (e) => {
-  e.stopPropagation();
-  if (level.transitioning) return;
-  const open = () => { if (typeof window.devTechnoRift === "function") window.devTechnoRift(); };
-  if (level.current === technoLevel) { open(); return; }
-  runTransition(() => switchLevel(technoLevel), "TECHNO");
-  const poll = setInterval(() => {
-    if (level.current === technoLevel && !level.transitioning) {
-      clearInterval(poll);
-      setTimeout(open, 300);            // un frame in più per lasciar costruire la scena
-    } else if (!level.transitioning && level.current !== technoLevel) {
-      clearInterval(poll);              // transizione annullata: niente varco
-    }
-  }, 200);
-});
 /* DEV 🦑: entra nel MARE e fa partire SUBITO la boss fight del Kraken (come al
    5° canestro). window.startKrakenFight la registra il livello all'ingresso
    (15c), quindi si aspetta che la transizione sia finita prima di chiamarla.
@@ -26991,13 +27176,6 @@ if (devMedievalEl) devMedievalEl.addEventListener("click", (e) => {
   const medieval = level.list.find((m) => m.id === "medieval");
   if (level.transitioning || !medieval || level.current === medieval) return;
   runTransition(() => switchLevel(medieval), "MEDIOEVO");
-});
-/* DEV 🏹: fa comparire l'anello volante della MIRA GUIDATA (10b-powerups.js). */
-const devAimGuideEl = document.getElementById("devjump-aimguide");
-if (devAimGuideEl) devAimGuideEl.addEventListener("click", (e) => {
-  e.stopPropagation();
-  if (level.transitioning || typeof devSpawnAimGuide !== "function") return;
-  devSpawnAimGuide();
 });
 const devPointsEl = document.getElementById("devjump-points");
 if (devPointsEl) devPointsEl.addEventListener("click", (e) => {
@@ -28762,8 +28940,9 @@ function slingPitchPoint(p, cx, cy, cz) {
    - VISUALE (FlyCam, qui sotto): finita la cutscene si stringe sulle mani,
      quasi in prima persona ma un filo da dietro e dall'alto, così si vedono
      il dorso delle mani e i guantini (CAM_*), con lo zoom stretto del 15%
-     (CAM_ZOOM). Dal 2026-12-11 vale SOLO durante il consiglio di Ivo
-     (JetTip): poi torna la visuale larga della cutscene fino a fine livello.
+     (CAM_ZOOM). Dal 2026-12-11 vale SOLO durante il discorso di Ivo prima
+     del volo (JetTip, gioco fermo): poi torna la visuale larga della
+     cutscene fino a fine livello.
    - DECOLLO (2026-12-06): al primo tocco del volo il pallone SPARISCE e le
      mani si mettono come Superman: pugni chiusi in avanti, vicini, palmo in
      giù (posa "volo_pugno" del glb MetaHuman, FIST_*). Fino al decollo le
@@ -28789,8 +28968,11 @@ function slingPitchPoint(p, cx, cy, cz) {
      rispondono.
    - Il giocatore resta nella zona del livello (flyBox) e non entra nei corpi
      solidi (flyCollide: rocce, detriti, braccio, massi...).
-   - CONSIGLIO DI IVO (JetTip, qui sotto): al via della boss; da rifare coi
-     comandi nuovi (lo decide l'utente).
+   - AGGANCIO ALLA META (2026-12-11, richiesta utente): se il livello dà
+     flyLock(dt) → { k, target }, direzione e visuale si centrano sul target
+     (il portale celeste a pochi metri), stessa velocità di sempre.
+   - DISCORSO DI IVO (JetTip, qui sotto): fra la cutscene e il volo, a gioco
+     fermo: dialoghi, consiglio del jetpack, guanti che si materializzano.
 
    Agganci: 09-input (grabDown/Move/Up/Held del livello), 09b (niente
    ricentraggio in volo), 09d (palla e mani seguono lo sguardo verticale),
@@ -28830,8 +29012,8 @@ const JetFly = (function () {
   const CAM_UP = 0.10;         // m: e sale un filo, per vederle un po' dall'alto
   const CAM_TILT = 0.50;       // rad (~29°): guarda più in basso, pugni nella metà bassa dello schermo
   const CAM_ZOOM = 1.15;       // ingrandimento in più (campo visivo più stretto: tan(fov/2) / 1,15)
-  // (2026-12-11, richiesta utente) la visuale sulle mani vale SOLO mentre Ivo dà
-  // il consiglio del jetpack (JetTip.talking): finito il consiglio torna la
+  // (2026-12-11, richiesta utente) la visuale sulle mani vale SOLO durante il
+  // discorso di Ivo prima del volo (JetTip.framing): finito torna la
   // visuale larga della cutscene (+70%, viewZoom del livello) fino a fine livello
   const CAM_IN = 1.2, CAM_OUT = 0.8;   // s per stringersi / tornare
   /* ---- tremito della visuale al colpo (hurt) ---- */
@@ -28863,6 +29045,7 @@ const JetFly = (function () {
   let boostK = 0;              // 0..1: quanto è cresciuta (velocità e fiamma)
   let launched = false;        // primo tocco del volo fatto: palla via, pugni in avanti
   let handK = 0;               // 0 = mani a coppa col pallone … 1 = pugni in avanti
+  let lockOn = false;          // agganciati alla meta (flyLock): niente visuale sulle mani, che la sposterebbe
 
   function mod() {
     const m = level.current;
@@ -28935,7 +29118,7 @@ const JetFly = (function () {
     if (fly !== wasOn) {
       wasOn = fly;
       vel.set(0, 0, 0); kick.set(0, 0, 0); push = 0; stun = 0; boostT = boostK = 0;
-      headH = headP = 0; pilot = null;
+      headH = headP = 0; pilot = null; lockOn = false;
       launched = false; handK = 0; quakeT = 0;
     }
     // pugni del volo: mani e guanti si preparano durante la cutscene della boss
@@ -28948,7 +29131,7 @@ const JetFly = (function () {
         else { glovesReady = true; Jetpack.prepare(flyGeoL); }
       }
     }
-    JetTip.update(dt, fly);
+    JetTip.update(dt);
     if (!fly) return;
     if (stun > 0) stun = Math.max(0, stun - dt);
     const live = !!pilot && !blocked() && stun <= 0;
@@ -28959,19 +29142,42 @@ const JetFly = (function () {
     // visuale del finale è +70% più larga, flyCone 1.7 → cono e quindi visuale
     // girano altrettanto in tutte e 4 le direzioni, per poter schivare)
     const cone = (level.current && level.current.flyCone) || 1;
-    const th = s ? -s.nx * H_MAX * cone : 0;        // dito a destra → si va a destra (yaw −)
-    const tp = s ? -s.ny * P_MAX * cone : 0;        // dito in su → si sale
+    let th = s ? -s.nx * H_MAX * cone : 0;          // dito a destra → si va a destra (yaw −)
+    let tp = s ? -s.ny * P_MAX * cone : 0;          // dito in su → si sale
+    // AGGANCIO ALLA META (flyLock del livello, 2026-12-11): a pochi metri dal
+    // portale celeste direzione e visuale vanno dritte sulla meta (k 0..1);
+    // la velocità resta quella di sempre (dito tenuto = spinta, staccato = si plana)
+    const L = level.current && level.current.flyLock ? level.current.flyLock(dt) : null;
+    lockOn = !!L;
+    if (L) {
+      _p.set(playerSpot.x, EYE + playerSpot.y, -playerSpot.z);
+      _d.subVectors(L.target, _p);
+      th += (Math.atan2(-_d.x, -_d.z) - th) * L.k;
+      tp += (Math.atan2(_d.y, Math.hypot(_d.x, _d.z)) - tp) * L.k;
+    }
     const kt = 1 - Math.exp(-TURN * dt);
     headH += (th - headH) * kt;
     headP += (tp - headP) * kt;
 
     // visuale: gira appena, dietro alla direzione (mai oltre il cono)
     const kv = 1 - Math.exp(-VIEW_FOLLOW * dt);
-    game.viewYaw = (game.viewYaw || 0) + (headH * VIEW_K - (game.viewYaw || 0)) * kv;
-    game.viewPitch = viewPitchClamp((game.viewPitch || 0) + (headP * VIEW_K - (game.viewPitch || 0)) * kv);
+    let vy = headH * VIEW_K, vp = headP * VIEW_K;
+    if (L) {
+      // agganciata: la camera di gioco (12-loop, cameraNormalLook) guarda il
+      // centro della meta. Angoli misurati dal suo sguardo di base (bersaglio
+      // camTargetCur senza rotazioni), che viewYaw/viewPitch poi girano
+      const c = camera.position;
+      _d.subVectors(L.target, c);
+      _o.subVectors(camTargetCur, c);
+      const ly = Math.atan2(-_d.x, -_d.z) - Math.atan2(-_o.x, -_o.z) - baseYaw();
+      const lp = Math.atan2(_d.y, Math.hypot(_d.x, _d.z)) - Math.atan2(_o.y, Math.hypot(_o.x, _o.z));
+      vy += (Math.atan2(Math.sin(ly), Math.cos(ly)) - vy) * L.k;
+      vp += (lp - vp) * L.k;
+    }
+    game.viewYaw = (game.viewYaw || 0) + (vy - (game.viewYaw || 0)) * kv;
+    game.viewPitch = viewPitchClamp((game.viewPitch || 0) + (vp - (game.viewPitch || 0)) * kv);
     game.camBaseYaw = game.viewYaw;
     game.camBasePitch = game.viewPitch;
-    if (live) JetTip.used();
 
     // decollo: al primo tocco il pallone sparisce e le mani vanno a pugno in avanti
     if (live) launched = true;
@@ -29050,7 +29256,7 @@ const JetFly = (function () {
   }
   function applyCam(dt) {
     if (!mod()) { camK = 0; return; }        // fuori dallo spazio: subito normale
-    camK = (on() && JetTip.talking()) ? Math.min(1, camK + dt / CAM_IN) : Math.max(0, camK - dt / CAM_OUT);
+    camK = (JetTip.framing() && !lockOn) ? Math.min(1, camK + dt / CAM_IN) : Math.max(0, camK - dt / CAM_OUT);
     if (camK <= 0 && quakeT <= 0) return;   // (il tremito del colpo vale anche a visuale larga)
     saved.set = true;
     saved.pos.copy(camera.position);
@@ -29140,22 +29346,45 @@ const JetFly = (function () {
 })();
 
 /* ============================================================
-   CONSIGLIO DI IVO AL VIA DELLA BOSS (stile dei tutorial, 21-hub-9e)
-   - Parte appena si vola (la boss è cominciata), se i consigli sono accesi
-     e in questo salvataggio non è già stato completato (SaveSlots.tipSeen).
-   - Icona della palla a sinistra (#tut-speaker) + sottotitolo (05p): ogni
-     battuta resta al massimo 4 s, un tocco la salta.
-   - COMPLETATO appena il giocatore usa il jetpack: via testo e icona, e il
-     consiglio è segnato come visto (non riappare più nello slot).
+   DISCORSO DI IVO PRIMA DEL VOLO (rifatto da zero il 2026-12-11, richiesta
+   utente; testi dell'utente tradotti in inglese)
+   ------------------------------------------------------------
+   Finita la cutscene del 5° canestro lo spazio NON parte subito: resta nello
+   stato "intro" (bossIntro() del livello) col gioco FERMO (input congelato
+   come nella cutscene, niente portali rossi, niente alieni). Qui, in ordine:
+   1. la visuale si stringe sulle mani (FlyCam, CAM_IN);
+   2. a visuale stretta Ivo dice le due battute del DISCORSO (TALK);
+   3. poi il CONSIGLIO del jetpack (TIPS, stile dei tutorial: battute ≤ 4 s);
+   4. finiti i dialoghi, sulle mani appare la SAGOMA CELESTE dei guanti che
+      prende forma e diventa i guanti a reazione veri (Jetpack.materialize, 08l);
+   5. a guanti pronti startFight() del livello: riparte il gioco e la
+      visuale torna larga.
+   Ogni battuta: icona della palla (#tut-speaker) + sottotitolo (05p), un
+   tocco sul testo la salta. Discorso e consiglio si vedono una volta per
+   salvataggio (SaveSlots, chiavi proprie); il consiglio solo coi consigli
+   accesi (bh_tipsOn). I guanti si materializzano sempre.
    ============================================================ */
 const JetTip = (function () {
-  const KEY = "jetpack";
-  const TIP_MAX = 4;           // s per battuta (standard dei tutorial)
-  const LINES = [
-    "We've got jet gloves now! Touch and hold anywhere, then drag to fly around.",
-    "Touch the ball to shoot, just like always!"
+  const KEY_TALK = "spaceIvoTalk";     // discorso visto in questo salvataggio
+  const KEY_TIP = "spaceJetTip";       // consiglio del jetpack visto
+  const CAM_WAIT = 1.2;                // s: la prima battuta parte a visuale già stretta (= CAM_IN)
+  const TIP_MAX = 4;                   // s per battuta del consiglio (standard dei tutorial)
+  const TALK = [
+    "Hey... did you see that arm? It's him... he created the army that's destroying our planets, " +
+    "and he's the one commanding it. We have to stop him!",
+    "Listen, kid: I'm about to give you some little jetpacks so we can move around and get all the " +
+    "way to the end, where I've just opened a portal that will take us back to where it all began. " +
+    "We made it... please, don't give up now!"
   ];
-  let state = "idle";          // idle → talk → wait (battute finite, aspetta il volo) → done
+  const TIPS = [
+    "Press and hold to fire up the jetpacks.",
+    "The longer you hold, the faster we go!"
+  ];
+  // tempo di lettura del discorso (come il dialogo d'entrata in palestra): ~0,26 s a parola + 1,5 s, mai sotto i 4 s
+  const talkDur = (s) => Math.max(4, s.split(/\s+/).length * 0.26 + 1.5);
+
+  let state = "idle";          // idle → wait (si stringe la visuale) → talk → form (guanti) → done
+  let lines = [], durs = [], keys = [];
   let line = -1, t = 0;
   let speakerEl = null;
 
@@ -29173,48 +29402,60 @@ const JetTip = (function () {
   }
   function say(i) {
     line = i; t = 0;
-    Subtitles.say("jetTip", LINES[i], next);
+    Subtitles.say("jetTip", lines[i], next);   // tocco sul testo = battuta dopo
     showSpeaker(true);
     AudioFX.playArcSnap(0.35);           // la palla "sfrigola" quando parla
     Haptics.pulse(80);
   }
   function next() {
     if (state !== "talk") return;
-    if (line + 1 < LINES.length) { say(line + 1); return; }
+    if (line + 1 < lines.length) { say(line + 1); return; }
     drop();
-    state = "wait";
+    for (const k of keys) SaveSlots.markTip(k);
+    state = "form";                      // dialoghi finiti: i guanti prendono forma sulle mani
+    Jetpack.materialize();
   }
   function drop() {
-    Subtitles.clear("jetTip");
+    if (line >= 0) Subtitles.clear("jetTip");
     showSpeaker(false);
     line = -1;
   }
 
-  // il giocatore ha usato il jetpack: consiglio completato
-  function used() {
-    if (state !== "talk" && state !== "wait") return;
-    drop();
-    state = "done";
-    SaveSlots.markTip(KEY);
-  }
-
-  function update(dt, flying) {
-    if (!flying) {
-      if (state === "talk") drop();
-      state = "idle";                  // alla prossima boss si ricontrolla (slot nuovo = si rispiega)
-      return;
-    }
+  function update(dt) {
+    const m = level.active ? level.current : null;
+    const intro = !!(m && m.bossIntro && m.bossIntro());
+    if (!intro) { if (state !== "idle") { drop(); state = "idle"; } return; }
+    if (game.menuOpen) return;           // menù aperto: tutto in pausa
     if (state === "idle") {
-      if (!tipsEnabled() || SaveSlots.tipSeen(KEY)) { state = "done"; return; }
-      state = "talk";
-      say(0);
+      lines = []; durs = []; keys = [];
+      if (!SaveSlots.tipSeen(KEY_TALK)) {
+        for (const s of TALK) { lines.push(s); durs.push(talkDur(s)); }
+        keys.push(KEY_TALK);
+      }
+      if (tipsEnabled() && !SaveSlots.tipSeen(KEY_TIP)) {
+        for (const s of TIPS) { lines.push(s); durs.push(TIP_MAX); }
+        keys.push(KEY_TIP);
+      }
+      state = "wait"; t = 0;
       return;
     }
-    if (state === "talk" && (t += dt) >= TIP_MAX) next();
+    t += dt;
+    if (state === "wait") {
+      if (t < CAM_WAIT) return;
+      state = "talk";
+      if (lines.length) say(0); else next();
+      return;
+    }
+    if (state === "talk") { if (t >= durs[line]) next(); return; }
+    if (state === "form" && Jetpack.formed()) {
+      state = "done";
+      m.startFight();                    // riparte il gioco (l'update dopo vede l'intro finita → idle)
+    }
   }
 
-  // Ivo sta parlando (battute a schermo): la visuale si stringe sulle mani
-  return { update, used, talking: () => state === "talk" };
+  // discorso in corso (visuale che si stringe, battute, guanti che prendono
+  // forma): la visuale sta stretta sulle mani
+  return { update, framing: () => state === "wait" || state === "talk" || state === "form" };
 })();
 /* ============================================================
    FISICA — un passo di integrazione (dt <= SUBSTEP)
@@ -31399,7 +31640,7 @@ window.devSpawnAimGuide = devSpawnAimGuide;
    BallUltimate.consume()       la scena della palla nera parte: carica a 0 (10d)
    BallUltimate.setFury(k)      aura della palla nera durante la scena (10d)
    BallUltimate.update(dt, t)   dal loop (12-loop)
-   window.devBallUltimate()     DEV: carica piena subito (= tasto #devjump-ult)
+   window.devBallUltimate()     DEV: carica piena subito (da console)
    ============================================================ */
 const BALL_ULT = {
   baskets: 20,          // canestri per caricarla
@@ -31640,8 +31881,6 @@ const BallUltimate = (function () {
   }
 
   function update(dt, t) {
-    // DEV: icona del tasto, al primo secondo di gioco (texture del pallone già cotte)
-    if (!devIconDone && t > 1) { try { drawDevIcon(); } catch (e) { console.warn("icona dev della palla:", e); } }
     // CARICA A CASO (utente, 2026-12-02): oltre ai 20 canestri può caricarsi da sola,
     // con una possibilità molto bassa; tira il dado solo mentre si gioca davvero
     const q = quiet();
@@ -31756,23 +31995,6 @@ const BallUltimate = (function () {
   }
 
   window.devBallUltimate = () => { game.ultBaskets = BALL_ULT.baskets; };
-
-  /* ▼ DEV — tasto in alto a sinistra (#devjump-ult, hud.html) con l'immagine della
-     PALLA ATTUALE: CARICA subito l'abilità (come al 20° canestro): la palla
-     socchiude gli occhi e si accende l'aura blu-viola; poi si attiva davvero
-     toccando lo sprite sopra la barra del tiro (10e). strip-dev toglie il tasto dalla build consegnata;
-     senza tasto qui non si disegna niente. ▼ */
-  const devUltEl = document.getElementById("devjump-ult");
-  let devIconDone = !devUltEl;
-  if (devUltEl) devUltEl.addEventListener("click", (e) => {
-    e.stopPropagation();
-    game.ultBaskets = BALL_ULT.baskets;
-  });
-  // il pallone attuale (ritratto del compagno, Companion.portrait in 08k)
-  function drawDevIcon() {
-    devIconDone = true;
-    devUltEl.querySelector("img").src = Companion.portrait(64);
-  }
 
   // aura: la nasconde anche lo sfondo del menù (MenuArt, 11e), insieme alla palla che circonda
   return { onBasket, tapSprite, consume, setFury, update, ready, portalPhoto, aura, get active() { return phase !== 0; } };
@@ -37132,6 +37354,7 @@ function loop(now) {
     renderer.shadowMap.needsUpdate = Quality.takeShadowRefresh()
       || (needShadow && (++_shadowTick % every === 0));
   }
+  ShaderWarm.primePending();       // prova generale degli oggetti nascosti, una volta a schermo coperto (04c)
   BlackHole.preRender();           // lente gravitazionale e cartelli rivolti alla camera del frame (10d)
   FX.render(scene, camera);
   // contatore "SHOTS AVAILABLE": overlay 3D disegnato sopra il frame composto
@@ -37149,6 +37372,7 @@ function loop(now) {
    effetto sull'aspetto. */
 Quality.apply();                     // gradino di partenza: risoluzione, SSAO, bloom, ombre
 ShaderWarm.warm([scene]);            // nel target del post-processing (04c), non verso lo schermo
+ShaderWarm.prime([scene]);           // effetti nascosti (buco nero, portale dell'ultimate...) caricati sotto al menù
 
 requestAnimationFrame(loop);
 
@@ -38327,6 +38551,9 @@ function enterLevel(mod) {
   // ...e le texture, anche degli oggetti nascosti: caricate ora a schermo
   // coperto invece che al primo disegno (lo scatto all'inizio dei finali)
   ShaderWarm.textures(roots);
+  // ...e la prova generale degli oggetti nascosti (buffer, morph, ombre), appena
+  // gli shader sono pronti e sempre a schermo coperto (04c)
+  ShaderWarm.prime(roots);
   if (mod.prewarm) { try { mod.prewarm(); } catch (e) { console.error("Prewarm del livello:", e); } }
 }
 
@@ -57782,6 +58009,15 @@ const spaceLevel = (function () {
   const CYAN_COLORS = { a: 0x1aa8d8, b: 0x7ff0ff };
   let cyan = null, cyanHalo = null, cyanOpen = false;
   let farSaved = null;                           // far della camera prima di vedere il portale celeste
+  // AGGANCIO AL PORTALE CELESTE (2026-12-11, richiesta utente: "il giocatore
+  // può uscire dal percorso alla fine"): a CYAN_LOCK m dal piano del portale
+  // la visuale si centra per forza sul portale e la direzione del volo ci va
+  // dritta (flyLock → 09e); la velocità resta quella di sempre. Una volta
+  // agganciati si resta agganciati (anche se un alieno ti spinge indietro),
+  // fino alla ripartenza coi guanti rotti.
+  const CYAN_LOCK = 25;                          // m dal piano del portale celeste
+  const CYAN_LOCK_IN = 0.8;                      // s perché l'aggancio sia pieno
+  const cyanLock = { on: false, k: 0, out: { k: 0, target: CYAN_C } };
 
   // PORTALI ROSSI sparsi lungo la strada: da qui escono gli alieni
   const RED_R = 3.0;
@@ -58455,6 +58691,7 @@ const spaceLevel = (function () {
   function resetSpaceFinale() {
     finale.active = false; finale.t = 0; finale.done = false;
     boss.state = "off"; boss.hits = 0; boss.breakT = 0;
+    cyanLock.on = false; cyanLock.k = 0;
     JetFly.setHits(0);
     Jetpack.repair();                    // guantini di nuovo interi
     sweep.phase = "off"; sweep.closed = false; sweep.has = false; sweep.vel.set(0, 0, 0);
@@ -58630,21 +58867,30 @@ const spaceLevel = (function () {
       cyanHalo.material.opacity = 0.5 * k;
     }
 
-    // FINE — cutscene conclusa: sblocca l'input e parte la boss fight (volo
-    // coi guanti verso il portale celeste, portali rossi, alieni)
+    // FINE — cutscene conclusa. Prima del volo il DISCORSO DI IVO (2026-12-11,
+    // richiesta utente: JetTip in 09e): visuale stretta sulle mani, dialoghi,
+    // consiglio del jetpack, guanti che si materializzano. Per tutto il tempo
+    // il gioco resta FERMO (input congelato come nella cutscene, niente
+    // portali rossi né alieni): la boss parte solo con startFight().
     if (T0 >= T_FIGHT && !finale.done) {
       finale.done = true;
       finale.active = false;
-      level.transitioning = false;
-      boss.state = "fight";
-      boss.hits = 0;
-      JetFly.setHits(0);
+      boss.state = "intro";
       boss.start.set(playerSpot.x, playerSpot.y, playerSpot.z);   // da qui si riparte se i guanti si rompono
-      debris.safe = DEBRIS_SAFE;         // i detriti scansano ancora per un attimo (poi vanno evitati)
-      redT = 0;
-      swarm.active = true;
-      swarm.timer = 2.5;                 // il primo alieno quando i portali rossi sono aperti
     }
+  }
+  // fine del discorso di Ivo (JetTip, 09e): sblocca l'input e parte la boss
+  // fight (volo coi guanti verso il portale celeste, portali rossi, alieni)
+  function startFight() {
+    if (boss.state !== "intro") return;
+    level.transitioning = false;
+    boss.state = "fight";
+    boss.hits = 0;
+    JetFly.setHits(0);
+    debris.safe = DEBRIS_SAFE;         // i detriti scansano ancora per un attimo (poi vanno evitati)
+    redT = 0;
+    swarm.active = true;
+    swarm.timer = 2.5;                 // il primo alieno quando i portali rossi sono aperti
   }
 
   // il punto degli occhi del giocatore (coord. scena), anche in volo
@@ -58753,6 +58999,35 @@ const spaceLevel = (function () {
     AudioFX.playBuzzer();
     Haptics.pulse(320);
   }
+  // a CYAN_LOCK m dal portale celeste: visuale e direzione agganciate al
+  // portale (chiamata dal volo, 09e, a ogni frame in volo). null = libero
+  function flyLock(dt) {
+    if (!cyanLock.on && boss.state === "fight" && cyanOpen && eyePos(_eye).z <= CYAN_C.z + CYAN_LOCK) cyanLock.on = true;
+    if (!cyanLock.on) { cyanLock.k = 0; return null; }
+    cyanLock.k = Math.min(1, cyanLock.k + dt / CYAN_LOCK_IN);
+    const k = cyanLock.k;
+    cyanLock.out.k = k * k * (3 - 2 * k);
+    return cyanLock.out;
+  }
+  // DEV 🔵 (09-input): salta la cutscene del 5° canestro (tutte le fasi al loro
+  // stato finale: pianeti distrutti, portale celeste aperto, si vola) e mette
+  // il giocatore sulla rotta proprio nel punto dell'aggancio al portale celeste
+  function devCyanLockSpawn() {
+    if (boss.state === "won" || boss.state === "broken") return;
+    if (!finale.done) {
+      if (!finale.active) startSpaceFinale();
+      finale.t = T_FIGHT;
+      updateSpaceFinale(0, 0);
+    }
+    startFight();                                    // niente discorso di Ivo: si vola subito
+    const z = CYAN_C.z + CYAN_LOCK;                  // scena (avanti = z che cala)
+    const x = CYAN_C.x, y = lineY(z) - VIEW_EYE_Y;   // occhi sulla rotta partenza → celeste
+    const dx = x - playerSpot.x, dy = y - playerSpot.y, dz = -z - playerSpot.z;
+    setPlayerSpot(x, y, -z, playerSpot.yaw);
+    camTargetCur.x += dx; camTargetCur.y += dy; camTargetCur.z -= dz;
+    game.viewYaw = game.camBaseYaw = 0;
+    game.viewPitch = game.camBasePitch = 0;
+  }
   function updateBreak(dt) {
     if (boss.state !== "broken" || level.transitioning) return;
     boss.breakT -= dt;
@@ -58766,6 +59041,7 @@ const spaceLevel = (function () {
     if (!shotsAreInfinite()) game.shotsAvailable = Math.max(0, game.shotsAvailable - BREAK_SHOTS);
     boss.state = "fight"; boss.hits = 0; boss.breakT = 0;
     JetFly.setHits(0);
+    cyanLock.on = false; cyanLock.k = 0;     // di nuovo all'inizio del volo: libero
     debris.safe = DEBRIS_SAFE; debris.cool = 0;
     Jetpack.repair();
     resetAliens();
@@ -60019,6 +60295,7 @@ const spaceLevel = (function () {
     resetSpaceFinale();
     wideK = 0;                         // visuale di nuovo standard
     window.startSpaceFinale = startSpaceFinale;
+    window.devCyanLockSpawn = devCyanLockSpawn;   // pulsante dev 🔵: in volo al punto dell'aggancio al portale celeste
     // DEV (console, come setBoatDamage nel mare): un colpo d'alieno ai guanti, in volo
     window.spaceGloveHit = () => { if (boss.state === "fight") playerHit(); };
     physWorld.sync();                  // corpi pronti già per il primo tiro
@@ -60038,7 +60315,7 @@ const spaceLevel = (function () {
   function exit() {
     if (world) scene.remove(world);
     // cutscene: se si esce a metà, sblocca l'input e riporta canestro/UFO a posto
-    if (finale.active) level.transitioning = false;
+    if (finale.active || boss.state === "intro") level.transitioning = false;
     resetSpaceFinale();
     hoopGroup.visible = true;           // il canestro poteva essere sparito nella cutscene
     hoopGroup.rotation.set(0, 0, 0);   // canestro di nuovo dritto per gli altri livelli
@@ -60308,6 +60585,10 @@ const spaceLevel = (function () {
                 get walkRail() { return flying() ? null : RAIL; },
                 // guanti a reazione (09e): volante a due dita, zona di volo, collisioni
                 flying, flyBox: FLY_BOX, flyCollide,
+                flyLock,                         // a pochi metri dal portale celeste: visuale e rotta agganciate
+                // discorso di Ivo prima del volo (JetTip, 09e): gioco fermo finché non finisce
+                bossIntro: () => boss.state === "intro", startFight,
+
                 grabDown: JetFly.down, grabMove: JetFly.move, grabUp: JetFly.up, grabHeld: JetFly.held };
   registerLevel(mod);
   return mod;
