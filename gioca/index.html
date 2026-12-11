@@ -28761,9 +28761,9 @@ function slingPitchPoint(p, cx, cy, cz) {
    schivando gli ostacoli: né la visuale né il movimento girano a 360°.
    - VISUALE (FlyCam, qui sotto): finita la cutscene si stringe sulle mani,
      quasi in prima persona ma un filo da dietro e dall'alto, così si vedono
-     il dorso delle mani e i guantini (CAM_*). Il campo visivo NON si stringe
-     (dal 2026-12-10): resta quello largo del finale (+70%, viewZoom del livello).
-     Torna normale a volo finito.
+     il dorso delle mani e i guantini (CAM_*), con lo zoom stretto del 15%
+     (CAM_ZOOM). Dal 2026-12-11 vale SOLO durante il consiglio di Ivo
+     (JetTip): poi torna la visuale larga della cutscene fino a fine livello.
    - DECOLLO (2026-12-06): al primo tocco del volo il pallone SPARISCE e le
      mani si mettono come Superman: pugni chiusi in avanti, vicini, palmo in
      giù (posa "volo_pugno" del glb MetaHuman, FIST_*). Fino al decollo le
@@ -28829,9 +28829,10 @@ const JetFly = (function () {
   const CAM_FWD = 0.55;        // m: la camera si avvicina alle mani (lungo lo sguardo)
   const CAM_UP = 0.10;         // m: e sale un filo, per vederle un po' dall'alto
   const CAM_TILT = 0.50;       // rad (~29°): guarda più in basso, pugni nella metà bassa dello schermo
-  // (2026-12-10, richiesta utente: niente più ingrandimento in volo — il vecchio
-  //  CAM_ZOOM 1.15 stringeva il campo e mangiava la visuale larga del finale
-  //  dello spazio, +70%: in volo il campo visivo resta quello del livello)
+  const CAM_ZOOM = 1.15;       // ingrandimento in più (campo visivo più stretto: tan(fov/2) / 1,15)
+  // (2026-12-11, richiesta utente) la visuale sulle mani vale SOLO mentre Ivo dà
+  // il consiglio del jetpack (JetTip.talking): finito il consiglio torna la
+  // visuale larga della cutscene (+70%, viewZoom del livello) fino a fine livello
   const CAM_IN = 1.2, CAM_OUT = 0.8;   // s per stringersi / tornare
   /* ---- tremito della visuale al colpo (hurt) ---- */
   const QUAKE_T = 0.9;         // s di tremito
@@ -29049,8 +29050,8 @@ const JetFly = (function () {
   }
   function applyCam(dt) {
     if (!mod()) { camK = 0; return; }        // fuori dallo spazio: subito normale
-    camK = on() ? Math.min(1, camK + dt / CAM_IN) : Math.max(0, camK - dt / CAM_OUT);
-    if (camK <= 0) return;
+    camK = (on() && JetTip.talking()) ? Math.min(1, camK + dt / CAM_IN) : Math.max(0, camK - dt / CAM_OUT);
+    if (camK <= 0 && quakeT <= 0) return;   // (il tremito del colpo vale anche a visuale larga)
     saved.set = true;
     saved.pos.copy(camera.position);
     saved.quat.copy(camera.quaternion);
@@ -29069,6 +29070,9 @@ const JetFly = (function () {
       camera.rotateZ(QUAKE_ROLL * quakeK * env * Math.sin(ph * QUAKE_HZ * Math.PI * 2 + s * 0.1) +
                      j * Math.sin(ph * 97 + 5 * s));
     }
+    const D2R = Math.PI / 180;
+    camera.fov = 2 * Math.atan(Math.tan(saved.fov * D2R / 2) / (1 + (CAM_ZOOM - 1) * u)) / D2R;
+    camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
   }
 
@@ -29209,7 +29213,8 @@ const JetTip = (function () {
     if (state === "talk" && (t += dt) >= TIP_MAX) next();
   }
 
-  return { update, used };
+  // Ivo sta parlando (battute a schermo): la visuale si stringe sulle mani
+  return { update, used, talking: () => state === "talk" };
 })();
 /* ============================================================
    FISICA — un passo di integrazione (dt <= SUBSTEP)
@@ -57820,17 +57825,18 @@ const spaceLevel = (function () {
   // coppie di 2 insieme fino alla fine del percorso"). In fila sulla stessa
   // linea, visti dal giocatore, gli specchi si sovrapponevano comunque (uno
   // copre quello dietro). Ora: COPPIE di portali, uno a sinistra e uno a destra
-  // della linea centrale (staccati: FIN_PAIR_X dal centro → 5 m fra i bordi),
-  // in diagonale che si alterna da una coppia all'altra (sinistro giù / destro
-  // su, poi sinistro su / destro giù: FIN_PAIR_Y). I due di una coppia si
+  // della linea centrale (staccati: FIN_PAIR_X dal centro), alla stessa
+  // quota (la diagonale alternata è stata tolta il 2026-12-11). I due di una coppia si
   // aprono INSIEME (pickFinal in 18-level-space_2.js). Fra una coppia e la
   // successiva 13.8 – 18.2 m (irregolare ma fisso), dal primo tratto fino a
   // FIN_END, poco prima del portale celeste.
   const FIN_GAP = [0.9, 1.8, 0.5, 2.4, 1.2, 0.7, 2.0, 1.5, 0.4, 2.6, 1.0, 1.7];
   const FIN_AHEAD = 26;                          // m: a questa distanza davanti a te la prossima coppia si apre
   const FIN_STEP = (i) => 13.0 + 2.0 * FIN_GAP[i % FIN_GAP.length];  // m fra la coppia i e la successiva (13.8 – 18.2)
-  const FIN_PAIR_X = 5.5;                        // m: centro di ogni portale dalla linea centrale (raggio 3 → 5 m fra i bordi)
-  const FIN_PAIR_Y = 2.0;                        // m: uno su e uno giù, alternati da coppia a coppia
+  // 2026-12-11 (richiesta utente: coppie alla STESSA ALTEZZA, un po' distanziate
+  // senza esagerare): niente più diagonale (FIN_PAIR_Y tolto); 5 m dal centro
+  // → 4 m fra i bordi dei due specchi (raggio 3), per le coppie basse e alte
+  const FIN_PAIR_X = 5.0;                        // m: centro di ogni portale dalla linea centrale
   const FIN_Z0 = LAST_RED_Z - FIN_AHEAD - 2;     // la prima coppia: appena oltre la soglia, non già aperta quando si parte
   const FIN_END = CYAN_C.z + 16;                 // ultima coppia al più qui: fino alla fine del percorso
   const lineY = (z) => 1.7 + (CYAN_C.y - 1.7) * (z + 8) / (CYAN_C.z + 8);   // quota della rotta (partenza → celeste)
@@ -57843,13 +57849,11 @@ const spaceLevel = (function () {
   // coppia alta qui ha la stessa casa delle basse (serve solo a sceglierla in
   // ordine, pickFinal) e AL MOMENTO DI APRIRSI si sposta nella parte alta
   // dell'inquadratura vera (placeHigh in 18-level-space_2.js: FIN_HI_*).
-  // La diagonale sinistro/destro si alterna ogni DUE coppie (basse fra loro).
   const finHigh = (pair) => pair % 2 === 1;     // coppie: bassa, ALTA, bassa, ALTA...
   const RED_FINAL = [];
   for (let i = 0, z = FIN_Z0; z >= FIN_END; z -= FIN_STEP(i), i++) {
-    const s = (i >> 1) % 2 ? 1 : -1;             // diagonale alternata (ogni due coppie)
-    RED_FINAL.push([CYAN_C.x - FIN_PAIR_X, lineY(z) + s * FIN_PAIR_Y, z]);
-    RED_FINAL.push([CYAN_C.x + FIN_PAIR_X, lineY(z) - s * FIN_PAIR_Y, z]);
+    RED_FINAL.push([CYAN_C.x - FIN_PAIR_X, lineY(z), z]);   // stessa quota, uno per lato
+    RED_FINAL.push([CYAN_C.x + FIN_PAIR_X, lineY(z), z]);
   }
   const RED_FINAL_N = RED_FINAL.length;
   // appena uno appare ne escono subito FIN_BURST alieni, uno dietro l'altro (FIN_BURST_GAP s)
@@ -58807,14 +58811,21 @@ const spaceLevel = (function () {
   // coppia si sposta, alla sua stessa z, dove la vedi davvero in alto:
   // si lancia un raggio dalla camera DISEGNATA (JetFly.drawnView: visuale
   // sulle mani e sguardo del dito compresi) per il punto dello schermo
-  // (side·FIN_HI_X, FIN_HI_Y ± FIN_HI_DY) e lo si ferma al piano z del portale.
+  // (0, FIN_HI_Y) e lo si ferma al piano z del portale (poi ±FIN_PAIR_X m di lato).
   // Coordinate di schermo −1..+1: y +1 = bordo alto. Con la camera del volo
   // (china di 29°, campo +70%) l'altezza degli OCCHI cade già a ~0.5: per
   // stare davvero SOPRA di te la coppia va a 0.71 – 0.85 (3 – 6 m sopra gli
   // occhi, a 26 m); il raggio del portale (3 m a 26 m) vale ~0.11, quindi il
   // più alto resta tutto dentro lo schermo (bordo a ~0.96). Se guardi molto in
   // su non sale oltre FIN_HI_MAX m sopra gli occhi. Lo specchio si gira verso di te.
-  const FIN_HI_Y = 0.78, FIN_HI_DY = 0.07, FIN_HI_X = 0.15, FIN_HI_MAX = 10;
+  // 2026-12-11 (richiesta utente: "alcune coppie spawnano sovrapposte, devono
+  // essere alla stessa altezza ma un po' distanziate senza esagerare"): prima i
+  // due della coppia alta erano a ±FIN_HI_X dello SCHERMO e sfalsati in quota
+  // (±FIN_HI_DY): su schermo stretto o da vicino gli specchi si coprivano. Ora
+  // il raggio va al CENTRO della coppia (x 0 dello schermo, FIN_HI_Y) e i due
+  // si mettono ai lati in METRI (±FIN_PAIR_X lungo la destra orizzontale della
+  // visuale), stessa quota: stesso distacco delle coppie basse.
+  const FIN_HI_Y = 0.78, FIN_HI_MAX = 10;
   const _hiM = new T.Matrix4(), _hiA = new T.Vector3(), _hiB = new T.Vector3(), _hiN = new T.Vector3();
   function aimRed(r, c, n) {
     r.c.copy(c); r.n.copy(n);
@@ -58826,14 +58837,17 @@ const spaceLevel = (function () {
   function placeHigh(r) {
     if (!JetFly.drawnView) return;
     _hiM.copy(JetFly.drawnView()).invert();
-    const nx = r.side * FIN_HI_X, ny = FIN_HI_Y + r.side * r.s * FIN_HI_DY;
-    _hiA.set(nx, ny, -1).applyMatrix4(_hiM);                 // sul piano vicino
-    _hiB.set(nx, ny, 0.5).applyMatrix4(_hiM).sub(_hiA);      // direzione del raggio
+    _hiA.set(0, FIN_HI_Y, -1).applyMatrix4(_hiM);            // sul piano vicino (centro della coppia)
+    _hiB.set(0, FIN_HI_Y, 0.5).applyMatrix4(_hiM).sub(_hiA); // direzione del raggio
     if (_hiB.z > -1e-4) return;                              // non va avanti: resta a casa
     const k = (r.c.z - _hiA.z) / _hiB.z;
     if (!(k > 0)) return;
     _hiA.addScaledVector(_hiB, k);
     _hiA.y = Math.min(_hiA.y, eyePos(_eye).y + FIN_HI_MAX);
+    // di lato in metri: destra orizzontale della visuale (raggio × su)
+    _hiN.set(-_hiB.z, 0, _hiB.x);
+    if (_hiN.lengthSq() < 1e-8) _hiN.set(1, 0, 0);
+    _hiA.addScaledVector(_hiN.normalize(), r.side * FIN_PAIR_X);
     _hiN.subVectors(_eye, _hiA).normalize();
     aimRed(r, _hiA, _hiN);
   }
@@ -59900,12 +59914,12 @@ const spaceLevel = (function () {
       p.setTear(0, 0, 0, 0, 0);
       p.setReveal(0, 0);
       // finali: coppia "alta" (hi: si sposta in alto all'apertura, placeHigh),
-      // lato nella coppia (side −1 sinistro / +1 destro), diagonale (s) e casa
+      // lato nella coppia (side −1 sinistro / +1 destro) e casa
       // di partenza (c0, n0: ci torna a ogni nuovo tentativo)
       const fi = i - RED_N, pair = fi >> 1;
       reds.push({ p, g, c, n: nrm, u: new T.Vector3(1, 0, 0).applyQuaternion(g.quaternion),
                   v: new T.Vector3(0, 1, 0).applyQuaternion(g.quaternion), k: 0, snd: false, fin,
-                  hi: fin && finHigh(pair), side: fi % 2 ? 1 : -1, s: (pair >> 1) % 2 ? 1 : -1,
+                  hi: fin && finHigh(pair), side: fi % 2 ? 1 : -1,
                   c0: c.clone(), n0: nrm.clone(),
                   at: -1, burst: 0, burstT: 0, ang: Math.atan2(c.y - CYAN_C.y, c.x - CYAN_C.x) });
     }
