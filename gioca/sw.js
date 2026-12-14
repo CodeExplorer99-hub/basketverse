@@ -1,5 +1,5 @@
 /* generato da tools/build.mjs */
-const CACHE = "basketverse-vmxnqqmah";
+const CACHE = "basketverse-vmxnt3rwg";
 const ASSETS = [
   "./index.html",
   "./vendor/three.min.js",
@@ -18,6 +18,8 @@ const ASSETS = [
   "./models/balestra_pelle.glb?h=1b57c99225",
   "./models/braccio_pelle.glb?h=db2840eda5",
   "./models/dominique_pelle.glb?h=fa599f4095",
+  "./models/drago_pelle.glb?h=f28204aa9e",
+  "./models/fuoco_pelle.glb?h=63ca23130a",
   "./models/ivo_pelle.glb?h=b145ca036e",
   "./ui/statscard.jpg?h=347e4b3afb",
   "./ui/minigun-tv.png?h=42a7642d30",
