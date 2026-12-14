@@ -1,5 +1,5 @@
 /* generato da tools/build.mjs */
-const CACHE = "basketverse-vmxjinim1";
+const CACHE = "basketverse-vmxnqqmah";
 const ASSETS = [
   "./index.html",
   "./vendor/three.min.js",
@@ -12,9 +12,10 @@ const ASSETS = [
   "./models/palestra_cotta.glb?h=69862d9ff5",
   "./models/cotta_garage.glb?h=9ae479f422",
   "./models/cotta_secret.glb?h=5893e8814d",
-  "./models/cotta_shop.glb?h=d0837c141d",
+  "./models/cotta_shop.glb?h=f2f3749699",
   "./models/cotta_techno.glb?h=b2d830aa6a",
   "./models/alieno_pelle.glb?h=37ce412953",
+  "./models/balestra_pelle.glb?h=1b57c99225",
   "./models/braccio_pelle.glb?h=db2840eda5",
   "./models/dominique_pelle.glb?h=fa599f4095",
   "./models/ivo_pelle.glb?h=b145ca036e",
@@ -22,7 +23,7 @@ const ASSETS = [
   "./ui/minigun-tv.png?h=42a7642d30",
   "./ui/trunk-tv.png?h=afec283f45",
   "./portali/mare.jpg?h=ddd35c1652",
-  "./portali/spazio.jpg?h=d498710693",
+  "./portali/medioevo.jpg?h=d2d93c0650",
   "./portali/galassia.jpg?h=cd7615ade7",
   "./portali/palestra.jpg?h=3a1009c789",
   "./portali/potenziamenti.jpg?h=e961f74af7"

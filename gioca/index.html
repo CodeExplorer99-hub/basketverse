@@ -9,7 +9,7 @@
 <link rel="apple-touch-icon" href="icon/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
 <script>
-window.__BV_ASSETS={};window.__BV_ASSETS_READY=Promise.all([["mani_metahuman.glb","models/mani_metahuman.glb?h=c1b77793f2"],["palestra_cotta.glb","models/palestra_cotta.glb?h=69862d9ff5"],["cotta_garage.glb","models/cotta_garage.glb?h=9ae479f422"],["cotta_secret.glb","models/cotta_secret.glb?h=5893e8814d"],["cotta_shop.glb","models/cotta_shop.glb?h=d0837c141d"],["cotta_techno.glb","models/cotta_techno.glb?h=b2d830aa6a"],["alieno_pelle.glb","models/alieno_pelle.glb?h=37ce412953"],["braccio_pelle.glb","models/braccio_pelle.glb?h=db2840eda5"],["dominique_pelle.glb","models/dominique_pelle.glb?h=fa599f4095"],["ivo_pelle.glb","models/ivo_pelle.glb?h=b145ca036e"]].map(function(m){
+window.__BV_ASSETS={};window.__BV_ASSETS_READY=Promise.all([["mani_metahuman.glb","models/mani_metahuman.glb?h=c1b77793f2"],["palestra_cotta.glb","models/palestra_cotta.glb?h=69862d9ff5"],["cotta_garage.glb","models/cotta_garage.glb?h=9ae479f422"],["cotta_secret.glb","models/cotta_secret.glb?h=5893e8814d"],["cotta_shop.glb","models/cotta_shop.glb?h=f2f3749699"],["cotta_techno.glb","models/cotta_techno.glb?h=b2d830aa6a"],["alieno_pelle.glb","models/alieno_pelle.glb?h=37ce412953"],["balestra_pelle.glb","models/balestra_pelle.glb?h=1b57c99225"],["braccio_pelle.glb","models/braccio_pelle.glb?h=db2840eda5"],["dominique_pelle.glb","models/dominique_pelle.glb?h=fa599f4095"],["ivo_pelle.glb","models/ivo_pelle.glb?h=b145ca036e"]].map(function(m){
 return fetch(m[1]).then(function(r){if(!r.ok)throw new Error(m[0]+" "+r.status);return r.arrayBuffer();})
 .then(function(b){window.__BV_ASSETS[m[0]]=new Uint8Array(b);});}));
 </script>
@@ -442,6 +442,8 @@ return fetch(m[1]).then(function(r){if(!r.ok)throw new Error(m[0]+" "+r.status);
   #devjump button:active { transform: scale(.9); }
   /* scritta piccola al posto dell'icona (START = prologo nel giardino) */
   #devjump button.dj-text { font-size: 8.5px; font-weight: 800; letter-spacing: .4px; font-family: inherit; }
+  /* drago ROSSO: l'emoji è verde su ogni sistema, il filtro la ricolora */
+  #devjump-dragon span { filter: brightness(.75) grayscale(1) sepia(1) saturate(7) hue-rotate(-45deg); pointer-events: none; }
   /* immagine al posto dell'emoji (Dominique, disegnata da 10d) */
   #devjump button.dj-img img { width: 30px; height: 30px; pointer-events: none; }
   #devjump button.dj-img img:not([src]) { visibility: hidden; }
@@ -713,6 +715,8 @@ return fetch(m[1]).then(function(r){if(!r.ok)throw new Error(m[0]+" "+r.status);
   }
   #devbuy button:hover { background: rgba(60,40,20,.85); }
   #devbuy button:active { transform: scale(.9); }
+  /* tasto $: fa comparire il portale dello shop (13-portal) */
+  #devbuy #devbuy-portal { color: #35ff7a; font-size: 21px; font-weight: 700; }
   /* tasto PALLA NERA (08k2): l'immagine della palla, acceso = palla nera in gioco */
   #devbuy button.db-img img { width: 30px; height: 30px; pointer-events: none; }
   #devbuy button.db-img img:not([src]) { visibility: hidden; }
@@ -2927,6 +2931,16 @@ function returnStolenShot() {
   game.shotsAvailable += 1;
 }
 
+/* TIRO PERSO PER UN COLPO — boss dello spazio: ogni alieno che colpisce il
+   giocatore toglie UN tiro dal pool (fino a 0, dove scatta il game over
+   standard). Ritorna true se il tiro è stato davvero tolto: solo allora il
+   contatore mostra il "-1" (ShotCounter.minusOne, 11). */
+function loseShot() {
+  if (shotsAreInfinite() || game.shotsAvailable <= 0) return false;
+  game.shotsAvailable -= 1;
+  return true;
+}
+
 /* ============================================================
    STATISTICHE DEL TIRO — potenza, gittata, arco, tocco, precisione, oscillazione
    (PRECISIONE: quanta linea di mira si vede sul tiro normale, da 2 trattini
@@ -2990,6 +3004,9 @@ const Stats = {
   //   speed = 3.5 + power * launchGain()  →  10.0 (lv0) … 13.5 (lv5)
   //   Vale sia per il tiro normale sia per la mazzafionda (pool condiviso).
   launchGain() { return 10.0 + statT("potenza") * 3.5; },
+  //   Vale anche per i guanti a reazione nel finale dello spazio (JetFly, 09e):
+  //   spinta ×1.0 (lv0) … ×1.15 (lv5), +3% a livello (2026-12-14, richiesta utente).
+  jetThrust() { return 1 + statT("potenza") * 0.15; },
 
   // GITTATA (tiro TESO) → verticalità leggera e progressiva: un bias d'elevazione
   //   aggiunto all'arco base del tiro normale (computeLaunch), così il teso lofta
@@ -3028,6 +3045,8 @@ const Stats = {
   //   della visuale mentre si tiene/prepara il tiro (12-loop). Le mani più ferme
   //   fanno tremare meno la palla sotto il mirino. ×1.0 (lv0) … ×0.2 (lv5), così a
   //   livello 0 l'ondeggio resta identico a prima (nessuna regressione).
+  //   Smorza allo stesso modo l'oscillazione della BALESTRA mentre si mira (boss del
+  //   medioevo, updateSway in 20b-medieval-boss_4).
   handSway() { return 1 - statT("oscillazione") * 0.8; },
 };
 
@@ -6817,11 +6836,16 @@ const Contour = (function () {
     const flipped = loop.map(p => [p[0], H - p[1]]);   // canvas giù -> mondo su
     return dedupe(chaikin(simplifyClosed(flipped, 1.1), 2));
   }
+  // come refine ma con gli SPIGOLI VIVI: niente arrotondamento (insegna del camerino,
+  // 16-shop-fitting). Serve una maschera grande: le curve restano spezzate fini.
+  function refineSharp(loop, H) {
+    return dedupe(simplifyClosed(loop.map(p => [p[0], H - p[1]]), 0.75));
+  }
   function ensureWinding(pts, wantPositive) {
     if ((shoelaceOpen(pts) > 0) !== wantPositive) pts.reverse();
     return pts;
   }
-  return { marchingSquares, classify, refine, ensureWinding };
+  return { marchingSquares, classify, refine, refineSharp, ensureWinding };
 })();
 /* ============================================================
    TESTO SDF (Signed Distance Field) — scritte nitide su mobile
@@ -11516,7 +11540,7 @@ const Remaster = (function () {
    - TUTTO IL RESTO si somma sopra come prima: luce emisferica, riflessi,
      lampi speculari, luci dinamiche (palla, portale, potenziamenti, neon che
      sfarfalla, effetti);
-   - Baked.shade(oggetto): oggetti fissi del codice (bancone, vetrina, casse)
+   - Baked.shade(oggetto): oggetti fissi del codice (bancone, camerino, casse)
      che in Unreal fanno solo OMBRA sulle superfici cotte; restano dal codice;
    - collisioni, groundAt e fisica non si toccano (sono analitiche).
    Sicurezze: interruttore spento, glb assente/illeggibile o geometria del
@@ -11904,7 +11928,7 @@ const Baked = (function () {
    Dentro ogni portale (makeRiftPortal, 21-hub-9) si vede la "fotografia"
    del livello di arrivo. Prima il gioco la scattava a ogni avvio: per il
    portale del mare costruiva l'intero mondo del mare (balena, polpo,
-   Kraken…), per quello del techno l'intero spazio, solo per disegnarlo una
+   Kraken…), per quello del techno l'intero livello di arrivo, solo per disegnarlo una
    volta in una texture. Secondi di schermo nero sul telefono.
 
    REGOLA (vale per ogni portale, anche i prossimi): la foto è un asset
@@ -11922,7 +11946,8 @@ const Baked = (function () {
      + view: () => PortalPhotos.texture("<nome>") nel suo makeRiftPortal.
 
      mare      hub → mare               (boatLevel.portalPhoto, 15f)
-     spazio    techno → spazio          (spaceLevel.portalPhoto, 18)
+     medioevo  techno → medioevo        (medievalLevel.portalPhoto, 20c)
+     spazio    pronta ma oggi senza portale: non è in SRC né nel build (spaceLevel.portalPhoto, 18)
      galassia  prologo: portale nel cielo (gardenLevel.portalPhoto, 20y)
      palestra  finale del prologo → palestra (hubLevel.portalPhoto, 21)
      potenziamenti  portale dell'abilità della palla: i 5 anelli (BallUltimate.portalPhoto, 10c)
@@ -11933,7 +11958,7 @@ const Baked = (function () {
 const PortalPhotos = (function () {
   const SRC = {
     mare: "portali/mare.jpg?h=ddd35c1652",
-    spazio: "portali/spazio.jpg?h=d498710693",
+    medioevo: "portali/medioevo.jpg?h=d2d93c0650",
     galassia: "portali/galassia.jpg?h=cd7615ade7",
     palestra: "portali/palestra.jpg?h=3a1009c789",
     potenziamenti: "portali/potenziamenti.jpg?h=e961f74af7"
@@ -13837,10 +13862,12 @@ const AlienSlime = (function () {
   return { attach, detach, update };
 })();
 /* ============================================================
-   PELLE COTTA IN UNREAL (alieno 05j, braccio del vortice 05f, palle Ivo 08k e Dominique 08k2)
+   PELLE COTTA IN UNREAL (alieno 05j, braccio del vortice 05f, palle Ivo 08k e Dominique 08k2,
+   balestra 05r)
    ------------------------------------------------------------
    assets/da-unreal/modelli/<nome>_pelle.glb: un glb con le sole IMMAGINI
-   (nessuna mesh) scritto da BasketVerse_Lab/Script/alieni/decodifica.py:
+   (nessuna mesh, tranne la balestra) scritto da BasketVerse_Lab/Script/alieni/decodifica.py
+   (balestra: Script/balestra/modella.py + dipingi.py):
      "colore"   albedo sRGB dell'atlante
      "normali"  normal map in spazio tangente (tangenti di three)
      "orm"      R = occlusione (AO), G = ruvidità, B = 0
@@ -13852,6 +13879,10 @@ const AlienSlime = (function () {
    PelleCotta.get("alieno")  → { map, normal, orm } oppure null
    PelleCotta.get("braccio") → { avambraccio: {…}, dita: {…} }: immagini con
                                suffisso "_<set>" (tessere delle squame, ripetute)
+   PelleCotta.get("balestra") → { map, normal, orm, corda: {…} }: l'unica col
+                               metallo (orm.B) e con le MESH nel file
+   PelleCotta.mesh("balestra") → { teniere, arco, sacca }: BufferGeometry modellate
+                               in Unreal (posizione, normale, tangente, UV)
    AlienSkin.get()           → la pelle dell'alieno (scorciatoia)
    Le texture esistono subito (colore neutro, normale piatta): l'immagine
    vera arriva appena decodificata (stesso oggetto texture, nessuno shader
@@ -13862,11 +13893,13 @@ const PelleCotta = (function () {
     alieno: "bvasset:alieno_pelle.glb",
     braccio: "bvasset:braccio_pelle.glb",
     ivo: "bvasset:ivo_pelle.glb",              // compagno celeste (08k)
-    dominique: "bvasset:dominique_pelle.glb"   // palla nera (08k2)
+    dominique: "bvasset:dominique_pelle.glb",  // palla nera (08k2)
+    balestra: "bvasset:balestra_pelle.glb"     // balestra a pallone (05r): qui ci sono anche le mesh
   };
   const cache = new Map();
   const NEUTRO = { colore: "#8a8c78", normali: "#8080ff", orm: "#ff9900" };
   const REPEAT = { braccio: true };        // tessere che si ripetono sulla mesh (non un atlante)
+  const REPEAT_SET = { corda: true };      // idem, ma solo questo set del file
 
   function texture(name, blob, repeat) {
     const c = makeCanvas(1, 1), g = c.getContext("2d");
@@ -13908,27 +13941,57 @@ const PelleCotta = (function () {
     return tex;
   }
 
+  // glb → { J: il JSON, bin: i byte, bo: dove comincia il blocco binario }
+  function parse(uri) {
+    const bin = dataUriBytes(uri);
+    const jl = new DataView(bin.buffer, bin.byteOffset, bin.byteLength).getUint32(12, true);
+    return { J: JSON.parse(new TextDecoder().decode(bin.subarray(20, 20 + jl))), bin, bo: 20 + jl + 8 };
+  }
+
+  // mesh del file come BufferGeometry, per nome (si rifanno a ogni chiamata: chi le usa le tiene)
+  const ATTR = { POSITION: "position", NORMAL: "normal", TANGENT: "tangent", TEXCOORD_0: "uv" };
+  const TIPI = { 5120: Int8Array, 5123: Uint16Array, 5126: Float32Array };
+  const DIM = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
+  function mesh(id) {
+    const { J, bin, bo } = parse(SRC[id]);
+    const attr = (i) => {
+      const a = J.accessors[i], K = TIPI[a.componentType], o = bo + J.bufferViews[a.bufferView].byteOffset;
+      // copia: i byte nel file non sono allineati al tipo
+      const arr = new K(bin.slice(o, o + a.count * DIM[a.type] * K.BYTES_PER_ELEMENT).buffer);
+      return new T.BufferAttribute(arr, DIM[a.type], !!a.normalized);
+    };
+    const out = {};
+    for (const m of J.meshes) {
+      const g = new T.BufferGeometry(), p = m.primitives[0];
+      for (const k of Object.keys(p.attributes)) g.setAttribute(ATTR[k], attr(p.attributes[k]));
+      g.setIndex(attr(p.indices));
+      g.computeBoundingSphere();
+      out[m.name] = g;
+    }
+    return out;
+  }
+
   function get(id) {
     if (cache.has(id)) return cache.get(id);
     let out = null;
     const uri = SRC[id];
     if (uri && embeddedModel(uri)) {
       try {
-        const bin = dataUriBytes(uri);
-        const dv = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
-        const jl = dv.getUint32(12, true);
-        const J = JSON.parse(new TextDecoder().decode(bin.subarray(20, 20 + jl)));
-        const bo = 20 + jl + 8;
+        const { J, bin, bo } = parse(uri);
         const img = {};
         for (const im of J.images || []) {
           const v = J.bufferViews[im.bufferView], o = bo + (v.byteOffset || 0);
           img[im.name] = new Blob([bin.slice(o, o + v.byteLength)], { type: im.mimeType });
         }
-        const set = (sfx) => (img["colore" + sfx] && img["normali" + sfx] && img["orm" + sfx]) ? {
-          map: texture("colore", img["colore" + sfx], REPEAT[id]),
-          normal: texture("normali", img["normali" + sfx], REPEAT[id]),
-          orm: texture("orm", img["orm" + sfx], REPEAT[id])
-        } : null;
+        const set = (sfx) => {
+          if (!img["colore" + sfx] || !img["normali" + sfx] || !img["orm" + sfx]) return null;
+          const rep = REPEAT[id] || REPEAT_SET[sfx.slice(1)];
+          return {
+            map: texture("colore", img["colore" + sfx], rep),
+            normal: texture("normali", img["normali" + sfx], rep),
+            orm: texture("orm", img["orm" + sfx], rep)
+          };
+        };
         out = set("");
         for (const n of Object.keys(img)) {
           const m = /^colore_([a-z0-9]+)$/.exec(n);
@@ -13941,7 +14004,7 @@ const PelleCotta = (function () {
     return out;
   }
 
-  return { get };
+  return { get, mesh };
 })();
 const AlienSkin = { get: () => PelleCotta.get("alieno") };
 /* ============================================================
@@ -17025,23 +17088,27 @@ const DragonModel = (function () {
 /* =========================================================
    BALESTRA A PALLONE — modello condiviso (livello MEDIOEVO, boss fight)
    ---------------------------------------------------------
-   Ripresa da BOSSFIGHT MEDIOEVO.jpg ma massiccia e funzionante: è
-   una balestra "a pallottola" (come le stonebow medievali) che
-   lancia il PALLONE.
-   - TENIERE di legno largo e sagomato: muso che regge l'arco, astina
-     dove la mano sinistra lo impugna, collo e calcio che scendono;
-     sul dorso due BINARI di ferro dove il pallone scorre, lamine e
-     fasce di ferro inchiodate, nottolino, leva di scatto, staffa;
-   - ARCO di ferro piatto e ricurvo che passa nel muso, legato con la
-     corda, puntali con anello: si FLETTE quando si tende;
-   - due coppie di ELASTICI (fasci di nervo ritorto) dalle punte alla
-     SACCA di cuoio che abbraccia il pallone da dietro, col CAVICCHIO
-     verticale che il pugno stringe e tira: in tensione si allungano, si assottigliano e
-     le spire del ritorto si allargano; dopo il tiro vibrano.
+   Ripresa da BOSSFIGHT MEDIOEVO.jpg. Dal 2026-12-14 il modello è fatto in
+   UNREAL (BasketVerse_Lab/Script/balestra): modella.py scolpisce ogni pezzo
+   ad alta risoluzione (ferro martellato, legno consumato, cuoio cucito), ne
+   cuoce normali, occlusione e curvatura sulla mesh leggera, dipingi.py dipinge
+   i materiali e scrive assets/da-unreal/modelli/balestra_pelle.glb (mesh +
+   immagini, lette da PelleCotta, 05j3). Qui restano solo le parti che si
+   MUOVONO e le misure che servono alle mani. Tre mesh dal file:
+   - "teniere": legno, binari, asta, nottolino, codolo, fasce, staffa, leva;
+   - "arco": ferro battuto coi rocchetti sulle punte; si FLETTE quando si tende
+     (vertici piegati qui, le punte girano rigide);
+   - "sacca": cuoio cucito che abbraccia il pallone da dietro, col CAVICCHIO
+     verticale che il pugno stringe e tira; scorre lungo i binari.
+   Più due coppie di ELASTICI (nervo ritorto, geometria di questo file) dalle
+   gole dei rocchetti agli anelli della sacca: in tensione si allungano, si
+   assottigliano e le spire si allargano; dopo il tiro vibrano.
    Riferimento locale: origine = centro del pallone in sede (sacca a
    riposo), +Y su, +Z verso chi tira (il pallone si tende verso +Z
    lungo i binari), −Z verso il bersaglio.
 
+   CrossbowModel.preload(): legge il file e carica le texture (all'ingresso
+     del livello, a schermo coperto)
    CrossbowModel.build() → THREE.Group (userData.crossbow = stato)
    CrossbowModel.pose(group, pz, vib, t): sacca tirata indietro di pz
      metri (arco flesso di conseguenza; pz < 0 = sacca scattata oltre
@@ -17050,171 +17117,44 @@ const DragonModel = (function () {
    CrossbowModel.DRAW_LEN (corsa a tiro pieno), TAB (cavicchio a
    riposo), stockSdf(p) / toggleSdf(p) (distanza dal teniere e dal
    cavicchio a riposo: ci si chiudono le dita, 05s-glove-hand.js).
+   Le misure STOCK, PROD_X, CUP, TAB sono le stesse di modella.py (in cm).
    ========================================================= */
 const CrossbowModel = (function () {
   const R = 0.121;                                   // raggio del pallone (ball.r)
   const DRAW_LEN = 0.40;                             // m di corsa della sacca a tiro pieno
-  const COL = { wood: 0x8a5a36, woodDk: 0x553519, iron: 0x3b3a37, ironLt: 0x76736d,
-                cord: 0xa88d5e, leather: 0x6b4526, leatherDk: 0x3f2716 };
   // sacca: sfera attorno al pallone, aperta davanti; gli elastici la prendono sul bordo
   const CUP = R + 0.007, CUP_A = 1.05;
   const ATT_X = CUP * Math.sin(CUP_A), ATT_Z = CUP * Math.cos(CUP_A);
   const TAB = new T.Vector3(0, 0, CUP + 0.042);      // cavicchio della sacca a riposo
   const TOG_R = 0.0115, TOG_H = 0.037;               // cavicchio verticale: raggio, mezza lunghezza
-  // arco (metà destra, x z): dal centro nel muso alla punta piegata all'indietro
-  const PROD_PTS = [[0, -0.205], [0.12, -0.198], [0.25, -0.172], [0.36, -0.118], [0.43, -0.045], [0.462, 0.035], [0.468, 0.085]];
-  const PROD_X = 0.468;
-  const prodY = (ax) => -0.152 + 0.05 * ax * ax;     // ax = |x| / PROD_X: le punte salgono appena
-  const FLEX = [-0.034, 0.062];                      // spostamento (x, z) della punta a tiro pieno
+  // arco: centro del rocchetto destro a riposo; piega della tensione
+  const TIP = new T.Vector3(0.468, -0.102, 0.085), PROD_X = 0.468;
+  const CORD_Y = 0.013;                              // le due gole del rocchetto, sopra e sotto il centro
+  const FLEX = [-0.020, 0.062];                      // spostamento (x, z) della punta a tiro pieno
+  const RIGID_X = 0.43, RIGID_Z = -0.045;            // da qui in fuori la punta gira tutta intera
   // teniere: stazioni [z, sopra, sotto, mezza larghezza]
   const STOCK = [[-0.322, -0.15, -0.19, 0.016], [-0.312, -0.128, -0.21, 0.042], [-0.285, -0.123, -0.232, 0.060],
                  [-0.11, -0.122, -0.236, 0.066], [-0.03, -0.122, -0.214, 0.058], [0.30, -0.122, -0.205, 0.054],
                  [0.56, -0.122, -0.212, 0.056], [0.68, -0.13, -0.248, 0.054], [0.80, -0.16, -0.288, 0.047],
                  [0.95, -0.19, -0.36, 0.058], [1.10, -0.208, -0.418, 0.066], [1.185, -0.214, -0.43, 0.064],
                  [1.198, -0.24, -0.40, 0.04]];
-  const RAIL_X = 0.046;                              // binari: il pallone li tocca a y −0,112
-  let mats = null;
+  let mats = null, GEO = null;
 
-  /* ---------- texture ---------- */
-  function grainTexture() {
-    const c = makeCanvas(128, 512), g = c.getContext("2d");
-    g.fillStyle = "#8f6040"; g.fillRect(0, 0, 128, 512);
-    for (let i = 0; i < 90; i++) {
-      const x = Math.random() * 128, w = 0.6 + Math.random() * 2.6, ph = Math.random() * 6;
-      g.strokeStyle = `rgba(${45 + Math.random() * 35 | 0},${24 + Math.random() * 18 | 0},10,${0.16 + Math.random() * 0.32})`;
-      g.lineWidth = w;
-      g.beginPath(); g.moveTo(x, 0);
-      for (let y = 0; y <= 512; y += 16) g.lineTo(x + Math.sin(y * 0.03 + ph) * 3 + Math.sin(y * 0.11 + i) * 0.8, y);
-      g.stroke();
-    }
-    // nodi: anelli scuri con la venatura che ci gira attorno
-    for (let k = 0; k < 3; k++) {
-      const x = 20 + Math.random() * 88, y = 60 + k * 150 + Math.random() * 60;
-      for (let r = 9; r > 1; r -= 2) {
-        g.strokeStyle = `rgba(40,20,8,${0.12 + (9 - r) * 0.05})`;
-        g.lineWidth = 1.6;
-        g.beginPath(); g.ellipse(x, y, r * 0.8, r * 2.2, 0, 0, Math.PI * 2); g.stroke();
-      }
-    }
-    // graffi e usura chiara
-    for (let i = 0; i < 40; i++) {
-      g.strokeStyle = `rgba(220,180,130,${0.05 + Math.random() * 0.08})`;
-      g.lineWidth = 0.7;
-      const x = Math.random() * 128, y = Math.random() * 512;
-      g.beginPath(); g.moveTo(x, y); g.lineTo(x + (Math.random() - 0.5) * 14, y + 4 + Math.random() * 18); g.stroke();
-    }
-    const t = canvasTexture(c, true);
-    t.wrapS = t.wrapT = T.RepeatWrapping;
-    return t;
-  }
-  // ferro battuto: macchie, segni di martello e ruggine sul fondo grigio
-  function ironTexture() {
-    const c = makeCanvas(128, 128), g = c.getContext("2d");
-    g.fillStyle = "#b4b3b0"; g.fillRect(0, 0, 128, 128);
-    for (let i = 0; i < 160; i++) {
-      const x = Math.random() * 128, y = Math.random() * 128, r = 1 + Math.random() * 6, v = 130 + Math.random() * 100 | 0;
-      g.fillStyle = `rgba(${v},${v - 4},${v - 10},0.18)`;
-      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
-    }
-    for (let i = 0; i < 26; i++) {
-      g.fillStyle = `rgba(${120 + Math.random() * 40 | 0},${60 + Math.random() * 20 | 0},30,0.22)`;
-      g.beginPath(); g.arc(Math.random() * 128, Math.random() * 128, 2 + Math.random() * 5, 0, Math.PI * 2); g.fill();
-    }
-    const t = canvasTexture(c, true);
-    t.wrapS = t.wrapT = T.RepeatWrapping;
-    return t;
-  }
-  // nervo ritorto: spire diagonali (v lungo l'elastico: tirandolo si allargano)
-  function twistTexture() {
-    const c = makeCanvas(32, 64), g = c.getContext("2d");
-    g.fillStyle = "#2c221a"; g.fillRect(0, 0, 32, 64);
-    for (let k = -4; k < 12; k++) {
-      g.strokeStyle = k % 2 ? "rgba(120,92,60,0.85)" : "rgba(80,60,40,0.8)";
-      g.lineWidth = 3;
-      g.beginPath(); g.moveTo(0, k * 8); g.lineTo(32, k * 8 + 16); g.stroke();
-    }
-    const t = canvasTexture(c, true);
-    t.wrapS = t.wrapT = T.RepeatWrapping;
-    return t;
-  }
-
-  function initMats() {
-    if (mats) return;
-    const grain = grainTexture(), iron = ironTexture();
-    mats = {
-      wood: new T.MeshStandardMaterial({ map: grain, bumpMap: grain, bumpScale: 0.0025, vertexColors: true, roughness: 0.74, metalness: 0 }),
-      iron: new T.MeshStandardMaterial({ map: iron, bumpMap: iron, bumpScale: 0.0015, vertexColors: true, roughness: 0.48, metalness: 0.72 }),
-      cord: new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 }),
-      leather: GloveHand.leatherMaterial(),
-      elastic: new T.MeshStandardMaterial({ map: twistTexture(), roughness: 0.62, metalness: 0, side: T.DoubleSide })
-    };
-  }
-
-  /* ---------- geometria lungo un percorso (loft) ---------- */
-  // profilo a rettangolo arrotondato (superellisse), N punti, giro completo
-  function roundRect(N, e) {
-    const P = [];
-    for (let i = 0; i < N; i++) {
-      const a = i / N * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
-      P.push([Math.sign(c) * Math.pow(Math.abs(c), e), Math.sign(s) * Math.pow(Math.abs(s), e)]);
-    }
-    return P;
-  }
-  // stazioni { p centro, s asse di larghezza, u asse d'altezza, w h semi-misure }
-  function loftPositions(pos, st, prof) {
-    const N = prof.length;
-    let o = 0;
-    for (const k of st) {
-      for (let j = 0; j <= N; j++) {
-        const q = prof[j % N];
-        pos[o++] = k.p.x + k.s.x * q[0] * k.w + k.u.x * q[1] * k.h;
-        pos[o++] = k.p.y + k.s.y * q[0] * k.w + k.u.y * q[1] * k.h;
-        pos[o++] = k.p.z + k.s.z * q[0] * k.w + k.u.z * q[1] * k.h;
-      }
-    }
-  }
-  function loft(st, prof, vLen) {
-    const N = prof.length, M = st.length;
-    const pos = new Float32Array(M * (N + 1) * 3), uv = new Float32Array(M * (N + 1) * 2), idx = [];
-    loftPositions(pos, st, prof);
-    let len = 0;
-    for (let i = 0; i < M; i++) {
-      if (i) len += st[i].p.distanceTo(st[i - 1].p);
-      for (let j = 0; j <= N; j++) { uv[(i * (N + 1) + j) * 2] = j / N; uv[(i * (N + 1) + j) * 2 + 1] = len / vLen; }
-    }
-    for (let i = 0; i < M - 1; i++) {
-      for (let j = 0; j < N; j++) {
-        const a = i * (N + 1) + j, b = a + 1, c = a + N + 1, d = c + 1;
-        idx.push(a, b, c, b, d, c);
-      }
-    }
-    // verso dei triangoli: la normale del primo deve uscire dal centro della stazione
-    const A = new T.Vector3().fromArray(pos, idx[0] * 3), B = new T.Vector3().fromArray(pos, idx[1] * 3),
-          C = new T.Vector3().fromArray(pos, idx[2] * 3);
-    const n = B.clone().sub(A).cross(C.clone().sub(A));
-    if (n.dot(A.clone().sub(st[0].p)) < 0) for (let t = 0; t < idx.length; t += 3) { const x = idx[t + 1]; idx[t + 1] = idx[t + 2]; idx[t + 2] = x; }
-    const g = new T.BufferGeometry();
-    g.setAttribute("position", new T.BufferAttribute(pos, 3));
-    g.setAttribute("uv", new T.BufferAttribute(uv, 2));
-    g.setIndex(idx);
-    g.computeVertexNormals();
-    return g;
+  // legge il modello fatto in Unreal (una volta sola); le texture arrivano da sole
+  function preload() {
+    if (GEO) return;
+    GEO = PelleCotta.mesh("balestra");
+    const S = PelleCotta.get("balestra");
+    const mat = (k) => new T.MeshStandardMaterial({ map: k.map, normalMap: k.normal, aoMap: k.orm,
+      roughnessMap: k.orm, metalnessMap: k.orm, roughness: 1, metalness: 1 });
+    mats = { skin: mat(S), elastic: mat(S.corda) };
+    mats.elastic.metalness = 0;
   }
 
   const V = (x, y, z) => new T.Vector3(x, y, z);
-  const X1 = V(1, 0, 0), Y1 = V(0, 1, 0);
-  const _q = new T.Quaternion(), _d = new T.Vector3();
-  // geometria lungo il segmento p→q (asse y della geometria allineato al segmento)
-  function along(geo, p, q) {
-    _d.subVectors(q, p);
-    const len = _d.length();
-    geo.scale(1, len, 1);
-    geo.applyQuaternion(_q.setFromUnitVectors(Y1, _d.normalize()));
-    geo.translate((p.x + q.x) / 2, (p.y + q.y) / 2, (p.z + q.z) / 2);
-    return geo;
-  }
+  const Y1 = V(0, 1, 0);
 
-  /* ---------- teniere ---------- */
+  /* ---------- misure per le mani ---------- */
   function section(z) {
     const S = STOCK, n = S.length;
     if (z <= S[0][0]) return S[0];
@@ -17223,15 +17163,6 @@ const CrossbowModel = (function () {
     while (S[i + 1][0] < z) i++;
     const a = S[i], b = S[i + 1], f = (z - a[0]) / (b[0] - a[0]), e = f * f * (3 - 2 * f);
     return [z, a[1] + (b[1] - a[1]) * e, a[2] + (b[2] - a[2]) * e, a[3] + (b[3] - a[3]) * e];
-  }
-  // stazioni del teniere da z0 a z1, gonfiate di `grow` (per le fasce di ferro)
-  function stockStations(z0, z1, n, grow) {
-    const st = [];
-    for (let i = 0; i <= n; i++) {
-      const z = z0 + (z1 - z0) * i / n, s = section(z);
-      st.push({ p: V(0, (s[1] + s[2]) / 2, z), s: X1, u: Y1, w: s[3] + grow, h: (s[1] - s[2]) / 2 + grow });
-    }
-    return st;
   }
   // distanza (con segno) di un punto locale dalla superficie del teniere
   function stockSdf(p) {
@@ -17248,34 +17179,43 @@ const CrossbowModel = (function () {
   }
 
   /* ---------- arco (flessibile) ---------- */
-  const PROF_PROD = roundRect(LOW ? 10 : 14, 0.42);
-  const PROD_SEG = LOW ? 28 : 44;
-  // punto dell'arco piegato dalla tensione k (−: scattato in avanti)
-  function prodPoint(x, z, k, out) {
-    const ax = Math.abs(x) / PROD_X, w = ax * ax;
-    return out.set(x + Math.sign(x) * FLEX[0] * k * w, prodY(ax), z + FLEX[1] * k * w);
-  }
-  function prodStations(k, st) {
-    const pts = [];
-    for (let i = PROD_PTS.length - 1; i > 0; i--) pts.push(prodPoint(-PROD_PTS[i][0], PROD_PTS[i][1], k, V()));
-    for (const p of PROD_PTS) pts.push(prodPoint(p[0], p[1], k, V()));
-    const curve = new T.CatmullRomCurve3(pts);
-    const out = st || [];
-    for (let i = 0; i <= PROD_SEG; i++) {
-      const t = i / PROD_SEG, p = curve.getPoint(t), tg = curve.getTangent(t);
-      const ax = Math.min(1, Math.abs(p.x) / PROD_X);
-      const s = tg.clone().cross(Y1).normalize();           // spessore: orizzontale, ⟂ all'arco
-      const k2 = out[i] || (out[i] = { p: V(), s: V(), u: Y1, w: 0, h: 0 });
-      k2.p.copy(p); k2.s.copy(s);
-      k2.w = 0.0118 - 0.0048 * ax;                          // si assottiglia verso le punte
-      k2.h = 0.026 - 0.010 * ax;
+  // piega di un punto a distanza ax dal centro con la tensione k (−: scattato in
+  // avanti): spostamento lungo x e z e angolo; oltre RIGID_X la punta gira intera
+  const _bd = { x: 0, z: 0, s: 0, c: 1 };
+  function bend(x, z, k) {
+    const sg = Math.sign(x), ax = Math.min(Math.abs(x), RIGID_X) / PROD_X;
+    const th = sg * Math.atan(FLEX[1] * k * 2 * ax / PROD_X), s = Math.sin(th), c = Math.cos(th);
+    _bd.x = x + sg * FLEX[0] * k * ax * ax; _bd.z = z + FLEX[1] * k * ax * ax;
+    if (Math.abs(x) > RIGID_X) {
+      const dx = x - sg * RIGID_X, dz = z - RIGID_Z;
+      _bd.x += dx * c - dz * s - dx; _bd.z += dz * c + dx * s - dz;
     }
-    return out;
+    _bd.s = s; _bd.c = c;
+    return _bd;
+  }
+  function bendProd(C, k) {
+    const A = C.prod.geometry.attributes, p0 = GEO.arco.attributes.position.array, p = A.position.array;
+    for (let i = 0; i < p.length; i += 3) {
+      const b = bend(p0[i], p0[i + 2], k);
+      p[i] = b.x; p[i + 2] = b.z;
+      // normale e tangente girano con la piega
+      for (const n of ["normal", "tangent"]) {
+        const a0 = GEO.arco.attributes[n].array, a = A[n].array, j = i / 3 * 4;
+        a[j] = a0[j] * b.c - a0[j + 2] * b.s;
+        a[j + 2] = a0[j + 2] * b.c + a0[j] * b.s;
+      }
+    }
+    A.position.needsUpdate = A.normal.needsUpdate = A.tangent.needsUpdate = true;
+    for (let i = 0; i < 2; i++) {
+      const b = bend(i ? TIP.x : -TIP.x, TIP.z, k);
+      C.tips[i].set(b.x, TIP.y, b.z);
+    }
   }
 
   /* ---------- elastici (una sola geometria, rifatta a ogni posa) ---------- */
   const ES = LOW ? 6 : 9, ER = LOW ? 5 : 7;             // segmenti lungo l'elastico, lati del tubo
   const ELASTIC_R = 0.0072;
+  const REST = TIP.distanceTo(new T.Vector3(ATT_X, 0, ATT_Z));   // lunghezza a riposo (per l'assottigliamento)
   function buildElastics() {
     const n = 4 * (ES + 1) * (ER + 1);
     const g = new T.BufferGeometry();
@@ -17287,7 +17227,7 @@ const CrossbowModel = (function () {
       for (let i = 0; i <= ES; i++) {
         for (let j = 0; j <= ER; j++) {
           const v = o + i * (ER + 1) + j;
-          uv[v * 2] = j / ER; uv[v * 2 + 1] = i / ES * 3.5;      // spire fisse: tirando si allargano
+          uv[v * 2] = j / ER; uv[v * 2 + 1] = i / ES * 9;        // spire fisse: tirando si allargano
           if (i < ES && j < ER) { const a = v, b = v + 1, c = v + ER + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
         }
       }
@@ -17304,9 +17244,9 @@ const CrossbowModel = (function () {
     let o = 0;
     for (let s = 0; s < 4; s++) {
       const side = s < 2 ? -1 : 1, lay = s % 2 ? 1 : -1;
-      _A.copy(C.tips[side < 0 ? 0 : 1].position); _A.y += lay * 0.014;
+      _A.copy(C.tips[side < 0 ? 0 : 1]); _A.y += lay * CORD_Y;
       _B.set(side * ATT_X, lay * 0.013, ATT_Z + pz);
-      const L = _A.distanceTo(_B), L0 = C.rest[s];
+      const L = _A.distanceTo(_B), L0 = REST;
       const r = ELASTIC_R / Math.sqrt(Math.max(0.85, L / L0));   // gomma: più lunga = più sottile
       // vibrazione: il centro dell'elastico oscilla in su/giù e di fianco
       _M.addVectors(_A, _B).multiplyScalar(0.5);
@@ -17337,141 +17277,24 @@ const CrossbowModel = (function () {
 
   /* ---------- modello ---------- */
   function build() {
-    initMats();
+    preload();
     const root = new T.Group();
-    const wood = [], iron = [], cord = [];
-    const PROF = roundRect(LOW ? 12 : 18, 0.36);
-
-    // teniere sagomato + scanalatura scura fra i binari
-    wood.push({ g: loft(stockStations(STOCK[0][0], STOCK[STOCK.length - 1][0], LOW ? 30 : 52, 0), PROF, 0.45), c: COL.wood });
-    wood.push({ g: new T.BoxGeometry(0.062, 0.004, 0.9).translate(0, -0.1215, 0.18), c: COL.woodDk });
-    // calciolo di ferro
-    iron.push({ g: loft(stockStations(1.168, 1.192, 2, 0.004), PROF, 0.3), c: COL.iron });
-
-    // binari e lamine del dorso, con i chiodi
-    for (const s of [-1, 1]) {
-      iron.push({ g: new T.BoxGeometry(0.014, 0.012, 0.92).translate(s * RAIL_X, -0.1175, 0.18), c: COL.ironLt });
-      iron.push({ g: new T.BoxGeometry(0.004, 0.032, 0.62).translate(s * 0.0565, -0.142, 0.27), c: COL.iron });
-      for (let z = -0.24; z <= 0.62; z += 0.11) {
-        iron.push({ g: new T.SphereGeometry(0.0055, 6, 4).scale(1, 0.6, 1).translate(s * RAIL_X, -0.111, z), c: COL.iron });
-      }
-      for (let z = 0.0; z <= 0.56; z += 0.14) {
-        iron.push({ g: new T.SphereGeometry(0.0052, 6, 4).scale(0.6, 1, 1).translate(s * 0.059, -0.142, z), c: COL.ironLt });
-      }
-    }
-    // fasce di ferro attorno al teniere (con due chiodi per lato)
-    for (const zb of [-0.268, -0.075, 0.24, 0.62, 0.87]) {
-      iron.push({ g: loft(stockStations(zb - 0.014, zb + 0.014, 2, 0.0045), PROF, 0.3), c: COL.iron });
-      const s0 = section(zb);
-      for (const s of [-1, 1]) {
-        iron.push({ g: new T.SphereGeometry(0.0058, 6, 4).scale(0.5, 1, 1).translate(s * (s0[3] + 0.005), (s0[1] + s0[2]) / 2, zb), c: COL.ironLt });
-      }
-    }
-    // nottolino dietro la corsa della sacca, con i denti
-    iron.push({ g: new T.BoxGeometry(0.056, 0.032, 0.07).translate(0, -0.106, 0.655), c: COL.iron });
-    for (const s of [-1, 1]) iron.push({ g: new T.BoxGeometry(0.012, 0.026, 0.02).translate(s * 0.018, -0.082, 0.628), c: COL.ironLt });
-    iron.push({ g: new T.CylinderGeometry(0.008, 0.008, 0.08, 8).rotateZ(Math.PI / 2).translate(0, -0.12, 0.69), c: COL.ironLt });
-    // leva di scatto lunga sotto il teniere, col perno
-    iron.push({ g: along(new T.BoxGeometry(0.018, 1, 0.012), V(0, -0.23, 0.64), V(0, -0.33, 0.97)), c: COL.iron });
-    iron.push({ g: new T.CylinderGeometry(0.011, 0.011, 0.074, 10).rotateZ(Math.PI / 2).translate(0, -0.226, 0.64), c: COL.ironLt });
-    // staffa davanti al muso (ci si mette il piede per armarla)
-    iron.push({ g: new T.TorusGeometry(0.072, 0.0105, 8, 22, Math.PI).rotateX(-Math.PI / 2 - 0.35).translate(0, -0.172, -0.3), c: COL.iron });
-    // briglia di ferro che serra l'arco nel muso
-    for (const s of [-1, 1]) iron.push({ g: new T.BoxGeometry(0.006, 0.124, 0.05).translate(s * 0.069, -0.178, -0.205), c: COL.iron });
-    iron.push({ g: new T.BoxGeometry(0.144, 0.008, 0.05).translate(0, -0.238, -0.205), c: COL.iron });
-    // legature di corda dell'arco ai lati del muso
-    for (const s of [-1, 1]) {
-      for (let i = 0; i < 5; i++) {
-        const x = s * (0.078 + i * 0.011), p = prodPoint(x, -0.203 + Math.abs(x) * 0.04, 0, V());
-        cord.push({ g: new T.TorusGeometry(0.031, 0.0055, 6, 14).rotateY(Math.PI / 2).scale(1, 1, 0.52).translate(p.x, p.y, p.z), c: i % 2 ? COL.cord : 0x8a7048 });
-      }
-    }
-
-    const add = (list, mat) => {
-      const m = new T.Mesh(HumanKit.mergeParts(list), mat);
+    const add = (geo, mat) => {
+      const m = new T.Mesh(geo, mat);
       m.castShadow = true;
       root.add(m);
       return m;
     };
-    add(wood, mats.wood);
-    add(iron, mats.iron);
-    add(cord, mats.cord);
-
-    // arco: geometria propria, rifatta quando si flette
-    const prodSt = prodStations(0);
-    const prod = new T.Mesh(loft(prodSt, PROF_PROD, 0.4), new T.MeshStandardMaterial({
-      map: mats.iron.map, bumpMap: mats.iron.map, bumpScale: 0.0015, color: COL.iron, roughness: 0.42, metalness: 0.78 }));
-    prod.castShadow = true;
-    root.add(prod);
-
-    // puntali alle punte dell'arco (seguono la flessione)
-    const tipParts = [
-      { g: new T.CylinderGeometry(0.017, 0.019, 0.072, 12), c: COL.iron },
-      { g: new T.TorusGeometry(0.019, 0.0045, 6, 14).rotateX(Math.PI / 2).translate(0, 0.024, 0), c: COL.ironLt },
-      { g: new T.TorusGeometry(0.019, 0.0045, 6, 14).rotateX(Math.PI / 2).translate(0, -0.024, 0), c: COL.ironLt },
-      { g: new T.SphereGeometry(0.017, 10, 6).translate(0, 0.04, 0), c: COL.ironLt },
-      { g: new T.SphereGeometry(0.015, 10, 6).translate(0, -0.04, 0), c: COL.iron },
-      { g: new T.TorusGeometry(0.026, 0.006, 6, 16).translate(0, 0, 0.022), c: COL.iron }   // anello come nella foto
-    ];
-    const tipGeo = HumanKit.mergeParts(tipParts);
-    const tips = [-1, 1].map(() => {
-      const m = new T.Mesh(tipGeo, mats.iron);
-      m.castShadow = true;
-      root.add(m);
-      return m;
-    });
-
-    // sacca di cuoio col cavicchio (scorre lungo i binari)
-    const pouch = new T.Group();
-    const lp = [
-      { g: new T.SphereGeometry(CUP, LOW ? 16 : 24, LOW ? 6 : 9, 0, Math.PI * 2, 0, CUP_A).rotateX(Math.PI / 2), c: COL.leather },
-      { g: new T.SphereGeometry(CUP - 0.0035, LOW ? 16 : 24, LOW ? 6 : 9, 0, Math.PI * 2, 0, CUP_A).rotateX(Math.PI / 2), c: COL.leatherDk },
-      { g: new T.TorusGeometry(ATT_X, 0.0058, 6, LOW ? 22 : 32).translate(0, 0, ATT_Z), c: COL.leatherDk },
-      { g: new T.BoxGeometry(0.036, 0.007, 0.055).translate(0, 0, CUP + 0.018), c: COL.leatherDk }
-    ];
-    for (const s of [-1, 1]) for (const l of [-1, 1]) {
-      lp.push({ g: new T.TorusGeometry(0.0085, 0.003, 5, 10).rotateY(Math.PI / 2).translate(s * ATT_X, l * 0.013, ATT_Z), c: COL.iron });
-    }
-    // il secondo guscio va rivolto all'interno (si vede dall'apertura)
-    const inner = lp[1].g, ix = inner.index.array;
-    for (let t = 0; t < ix.length; t += 3) { const x = ix[t + 1]; ix[t + 1] = ix[t + 2]; ix[t + 2] = x; }
-    const pn = inner.attributes.normal.array;
-    for (let i = 0; i < pn.length; i++) pn[i] = -pn[i];
-    const pm = new T.Mesh(HumanKit.mergeParts(lp), mats.leather);
-    pm.castShadow = true;
-    pouch.add(pm);
-    const toggle = new T.Mesh(HumanKit.mergeParts([
-      { g: new T.CylinderGeometry(TOG_R, TOG_R, TOG_H * 2, 10).translate(TAB.x, TAB.y, TAB.z), c: COL.woodDk },
-      { g: new T.SphereGeometry(0.013, 8, 6).translate(TAB.x, TAB.y - TOG_H - 0.002, TAB.z), c: COL.woodDk },
-      { g: new T.SphereGeometry(0.013, 8, 6).translate(TAB.x, TAB.y + TOG_H + 0.002, TAB.z), c: COL.woodDk }
-    ]), mats.wood);
-    pouch.add(toggle);
-    root.add(pouch);
-
-    // elastici
-    const elastic = new T.Mesh(buildElastics(), mats.elastic);
+    add(GEO.teniere, mats.skin);
+    const prod = add(GEO.arco.clone(), mats.skin);     // copia propria: si flette
+    const pouch = add(GEO.sacca, mats.skin);           // scorre lungo i binari
+    const elastic = add(buildElastics(), mats.elastic);
+    elastic.castShadow = false;
     elastic.frustumCulled = false;
-    root.add(elastic);
 
-    const C = root.userData.crossbow = { prod, prodSt, tips, pouch, elastic, rest: [], k: null };
-    // lunghezze a riposo degli elastici (per l'assottigliamento)
-    poseTips(C, 0);
-    for (let s = 0; s < 4; s++) {
-      const side = s < 2 ? -1 : 1, lay = s % 2 ? 1 : -1;
-      C.rest[s] = C.tips[side < 0 ? 0 : 1].position.clone().setY(C.tips[side < 0 ? 0 : 1].position.y + lay * 0.014)
-        .distanceTo(V(side * ATT_X, lay * 0.013, ATT_Z));
-    }
+    const C = root.userData.crossbow = { prod, tips: [V(0, 0, 0), V(0, 0, 0)], pouch, elastic, k: null };
     pose(root, 0, 0, 0);
     return root;
-  }
-
-  function poseTips(C, k) {
-    const last = PROD_PTS[PROD_PTS.length - 1];
-    for (let i = 0; i < 2; i++) {
-      const s = i ? 1 : -1;
-      prodPoint(s * last[0], last[1], k, C.tips[i].position);
-      C.tips[i].rotation.set(0, s * (0.35 + 0.5 * k), 0);
-    }
   }
 
   // sacca tirata di pz (m), arco flesso, elastici tesi (vib = vibrazione, t = tempo)
@@ -17480,17 +17303,13 @@ const CrossbowModel = (function () {
     const k = pz / DRAW_LEN;
     if (C.k === null || Math.abs(k - C.k) > 1e-4) {
       C.k = k;
-      prodStations(k, C.prodSt);
-      loftPositions(C.prod.geometry.attributes.position.array, C.prodSt, PROF_PROD);
-      C.prod.geometry.attributes.position.needsUpdate = true;
-      C.prod.geometry.computeVertexNormals();
-      poseTips(C, k);
+      bendProd(C, k);
     }
     C.pouch.position.set(0, 0, pz);
     poseElastics(C, pz, vib, t);
   }
 
-  return { build, pose, stockSdf, toggleSdf, DRAW_LEN, TAB, R };
+  return { preload, build, pose, stockSdf, toggleSdf, DRAW_LEN, TAB, R };
 })();
 /* =========================================================
    MANO GUANTATA ARTICOLATA (prima persona) — modulo condiviso
@@ -17562,7 +17381,6 @@ const GloveHand = (function () {
     cuffMat = new T.MeshStandardMaterial(Object.assign({ vertexColors: true, side: T.DoubleSide }, o));
     sleeveMat = new T.MeshStandardMaterial(Object.assign({ color: COL.sleeve, side: T.DoubleSide }, o, { roughness: 0.8 }));
   }
-  function leatherMaterial() { initMats(); return leatherMat; }
 
   /* ---------- pose ---------- */
   // f = pieghe [3] per dito (indice → mignolo), t = pollice { abd, opp, c[3] }, spread = ventaglio
@@ -17739,7 +17557,7 @@ const GloveHand = (function () {
     H.sleeve.scale.set(1, Math.max(0.01, len - 0.1), 1);
   }
 
-  return { create, set, wrap, pose, copy, lerp, leatherMaterial };
+  return { create, set, wrap, pose, copy, lerp };
 })();
 /* =========================================================
    STREGONE — modello condiviso (livello MEDIOEVO, dono dell'incantesimo)
@@ -25494,7 +25312,7 @@ const BlackBallSplit = (function () {
    - 1° fuliggine (pelle, alluminio e nastro anneriti); 2° propulsori storti
      e salta la fibbia della mano sinistra; 3° comincia il FUMO grigio dai
      propulsori; 4° fumo nero e fitto, salta l'altra fibbia, scintille che
-     crepitano; 5° (shatter) i propulsori SALTANO in pezzi in una nuvola nera.
+     crepitano (e così fino al 6°); 7° (shatter) i propulsori SALTANO in pezzi in una nuvola nera.
    - repair: tutto di nuovo intero (ripartenza della boss, ingresso).
 
    AGGANCI: si costruisce nell'enter dello spazio (Jetpack.attach: texture,
@@ -26650,7 +26468,7 @@ const Jetpack = (function () {
   function gloveWorld(s, out) {
     return (s.nz.pod.visible ? s.nz.pod : s.group).getWorldPosition(out);
   }
-  // colpo n (1…5): lampo rosso delle mani, scintille e schegge, fase di danno
+  // colpo n (1…7, le fasi di danno si fermano alla 4ª): lampo rosso delle mani, scintille e schegge, fase di danno
   function hit(n) {
     wear.flash = FLASH_T;
     if (!built || !attached) { wear.lv = n; return; }
@@ -26670,7 +26488,7 @@ const Jetpack = (function () {
       if (n >= 3) for (let k = 0; k < 4; k++) puff(_w, (Math.random() - 0.5) * 0.3, (Math.random() - 0.3) * 0.3, (Math.random() - 0.5) * 0.3, 0.02, 0.10, 0.4, 1.4);
     }
   }
-  // 5° colpo: i propulsori saltano in pezzi, nuvola nera; restano i guantini bruciati
+  // ultimo colpo (7°): i propulsori saltano in pezzi, nuvola nera; restano i guantini bruciati
   function shatter() {
     wear.flash = FLASH_T;
     wear.broken = true;
@@ -27177,6 +26995,26 @@ if (devMedievalEl) devMedievalEl.addEventListener("click", (e) => {
   if (level.transitioning || !medieval || level.current === medieval) return;
   runTransition(() => switchLevel(medieval), "MEDIOEVO");
 });
+/* DEV 🐉 (rosso): entra nel MEDIOEVO e parte SUBITO il combattimento col drago, balestra
+   in mano e palloni già elettrificati (niente soldati, scala, dono né stregone:
+   devMedievalBoss, 20b). Già nel medioevo: parte subito, anche a metà di una scena.
+   Si aspetta che sparisca il VORTICE e non level.transitioning, che l'intro dei
+   soldati tiene acceso per tutta la sua durata. */
+const devDragonEl = document.getElementById("devjump-dragon");
+if (devDragonEl) devDragonEl.addEventListener("click", (e) => {
+  e.stopPropagation();
+  const medieval = level.list.find((m) => m.id === "medieval");
+  const covered = () => !!portalFx && portalFx.classList.contains("on");
+  if (!medieval || covered()) return;
+  if (level.current === medieval) { window.devMedievalBoss(true); return; }
+  if (level.transitioning) return;
+  runTransition(() => switchLevel(medieval), "DRAGO");
+  const poll = setInterval(() => {
+    if (covered()) return;
+    clearInterval(poll);
+    if (level.current === medieval) window.devMedievalBoss(true);
+  }, 100);
+});
 const devPointsEl = document.getElementById("devjump-points");
 if (devPointsEl) devPointsEl.addEventListener("click", (e) => {
   e.stopPropagation();
@@ -27210,6 +27048,23 @@ if (devBuyOpenEl) devBuyOpenEl.addEventListener("click", (e) => {
   _devEnsureShop(() => {
     if (level.current && level.current.devOpenPurchase) level.current.devOpenPurchase();
   });
+});
+/* DEV $: fa comparire SUBITO il portale $ dello shop davanti al giocatore
+   (openShopPortal, 13-portal.js), nel livello in cui sei. Dove adesso non può
+   stare (negozio, covo, boss, prologo: shopPortalHere) prima porta nell'hub
+   (come 🌀), poi lo apre appena l'hub è libero da transizione, menù e tutorial. */
+const devBuyPortalEl = document.getElementById("devbuy-portal");
+let devPortalPoll = 0;
+if (devBuyPortalEl) devBuyPortalEl.addEventListener("click", (e) => {
+  e.stopPropagation();
+  if (level.transitioning || devPortalPoll) return;
+  if (shopPortalHere()) { openShopPortal(); return; }
+  if (level.current !== hubLevel) runTransition(exitLevel, "HUB");
+  devPortalPoll = setInterval(() => {
+    if (shopPortalHere()) openShopPortal();
+    else if (level.transitioning || level.current === hubLevel) return;   // ancora in arrivo, o hub occupato
+    clearInterval(devPortalPoll); devPortalPoll = 0;                      // aperto, o andati altrove
+  }, 200);
 });
 if (devBuyStoneEl) devBuyStoneEl.addEventListener("click", (e) => {
   e.stopPropagation();
@@ -28619,6 +28474,10 @@ function mobileCamUpdate(dt) {
    - Si resta dove si è: a casa si torna solo con Substitution.snapHome
      (cambio livello, slot, menù); l'hub poi rimette il giocatore sul binario.
 
+   - Un livello può mettere sul binario un suo `tap(p)`: riceve per primo il
+     doppio tocco (true = consumato) e muove il giocatore fuori dal binario con
+     walkTo (il camerino del negozio, 16-shop-fitting.js).
+
    Dove vale: ogni livello che dichiara walkRail (hub, negozio, covo,
    garage, medioevo, spazio, techno, sfida 1vs1). ECCEZIONE: il MARE non ha
    binario, la barca si guida col timone (15f-boat-end.js). Un
@@ -28712,7 +28571,7 @@ const FloorMove = (function () {
   }
 
   /* ---- camminata ---- */
-  const walk = { on: false, t: 0, dur: 1, sx: 0, sz: 0, dx: 0, dz: 0, len: 0,
+  const walk = { on: false, t: 0, dur: 1, sx: 0, sz: 0, dx: 0, dz: 0,
                  yaw0: 0, yaw1: 0, turn: false, pitch0: 0, lvl: null,
                  hs: 0, hu: 0,
                  lx: 0, ly: 0, lz: 0, lyaw: 0 };
@@ -28726,6 +28585,7 @@ const FloorMove = (function () {
 
   function goTo(p) {
     const a = area();
+    if (a && a.tap && a.tap(p)) return true;           // il livello ha un posto suo dove andare
     const hit = a && floorPoint(p);
     if (!hit) return false;
     // il punto del binario più vicino al clic, girati verso face (o il canestro)
@@ -28736,10 +28596,25 @@ const FloorMove = (function () {
     const face = F ? Math.atan2(-(F.x - q.x), F.z - q.z) : null;
     const g = groundInfo(q.x, q.z);
     if (!g || g.water || g.y < -5) return false;
+    if (Math.hypot(q.x - playerSpot.x, q.z - playerSpot.z) < 0.15) return true;   // già lì: tocco consumato, niente da fare
+    begin(q.x, q.z, face);
+    return true;
+  }
+
+  /* Camminata decisa dal livello, anche fuori dal binario (stessi blocchi del
+     doppio tocco): fino a (x, z) girandosi verso face. Da fermi gira sul posto
+     in `dur` secondi. false = adesso non si può. */
+  function walkTo(x, z, face, dur) {
+    if (!area() || blocked() || drag.active) return false;
+    begin(x, z, face, dur);
+    return true;
+  }
+
+  // face = direzione da prendere camminando (rad), null = la visuale resta dov'è
+  function begin(x, z, face, dur) {
     // si riparte dalla posizione vera (anche a metà di una camminata), senza il passo
     const sx = playerSpot.x, sz = playerSpot.z;
-    const len = Math.hypot(q.x - sx, q.z - sz);
-    if (len < 0.15) return true;                       // già lì: tocco consumato, niente da fare
+    const len = Math.hypot(x - sx, z - sz);
 
     // la visuale girata diventa la direzione della postazione (stessa inquadratura)
     const look = playerSpot.yaw + (game.viewYaw || 0);
@@ -28749,12 +28624,11 @@ const FloorMove = (function () {
     walk.yaw1 = walk.turn ? look + angDiff(look, face) : look;
     walk.pitch0 = game.viewPitch || 0;
     if (walk.turn) game.camBasePitch = 0;
-    walk.sx = sx; walk.sz = sz; walk.dx = q.x; walk.dz = q.z; walk.len = len;
-    walk.t = 0; walk.dur = 0.25 + len / WALK_SPEED;
+    walk.sx = sx; walk.sz = sz; walk.dx = x; walk.dz = z;
+    walk.t = 0; walk.dur = dur || 0.25 + len / WALK_SPEED;
     walk.lvl = level.current;
     walk.on = true;
     place(sx, sz, groundY(sx, sz), look);
-    return true;
   }
 
   // posa la postazione e trascina con sé il bersaglio della camera (niente ritardi del lerp)
@@ -28794,9 +28668,7 @@ const FloorMove = (function () {
     walk.t += dt;
     const k = Math.min(1, walk.t / walk.dur);
     const e = k * k * (3 - 2 * k);
-    const ux = (walk.dx - walk.sx) / walk.len, uz = (walk.dz - walk.sz) / walk.len;
-    const dist = walk.len * e;
-    let x = walk.sx + ux * dist, z = walk.sz + uz * dist;
+    const x = walk.sx + (walk.dx - walk.sx) * e, z = walk.sz + (walk.dz - walk.sz) * e;
     let y = groundY(x, z);
     // passi: un passo = mezzo giro di fase; tutto morbido e nullo a inizio e fine
     const env = Math.sin(Math.PI * k);
@@ -28826,7 +28698,7 @@ const FloorMove = (function () {
     return _hand;
   }
 
-  return { rail, tryDown, noteUp, update, handSway, walking: () => walk.on };
+  return { rail, tryDown, walkTo, noteUp, update, handSway, walking: () => walk.on };
 })();
 /* ============================================================
    MIRA DELLA MAZZAFIONDA — il mirino segue SEMPRE e SOLO la visuale.
@@ -28958,6 +28830,9 @@ function slingPitchPoint(p, cx, cy, cz) {
      più aumentano velocità e fiamma (fino a BOOST_MAX in BOOST_T s); appena
      la spinta si spegne (dito staccato, contraccolpo) si ricomincia da capo.
      La fiamma legge boost() (08l).
+   - STAT POWER (2026-12-14, richiesta utente): la spinta cresce col livello
+     della stat, +15% al massimo (Stats.jetThrust, 01b). Gli alieni NON si
+     adattano: la loro mira legge velocityNoPower(), il volo senza la stat.
    - PC (mouse): tasto sinistro tenuto = il dito; trascinando si sterza.
    - NIENTE TIRI in questa fase: in volo ogni tocco è del volo (grabDown li
      prende tutti, anche quelli sulla palla).
@@ -29190,7 +29065,7 @@ const JetFly = (function () {
     boostK = boostT / BOOST_T;
     const cp = Math.cos(headP);
     _d.set(-Math.sin(headH) * cp, Math.sin(headP), -Math.cos(headH) * cp)
-      .multiplyScalar(live ? SPEED * speedK() * (1 + (BOOST_MAX - 1) * boostK) : 0);
+      .multiplyScalar(live ? SPEED * Stats.jetThrust() * speedK() * (1 + (BOOST_MAX - 1) * boostK) : 0);
     vel.lerp(_d, 1 - Math.exp(-(live ? ACCEL : GLIDE) * dt));
     kick.multiplyScalar(Math.exp(-KICK_DAMP * dt));
     if (vel.lengthSq() < 1e-6 && kick.lengthSq() < 1e-6) { vel.set(0, 0, 0); kick.set(0, 0, 0); return; }
@@ -29339,6 +29214,8 @@ const JetFly = (function () {
 
   return { on, down, move, up, held, update, setHits, hurt, knock, camApply, camUnapply, poseHands,
            thrust: () => push, boost: () => boostK, velocity: () => _out.copy(vel).add(kick),
+           // il volo come sarebbe con POWER a 0: lo legge la mira degli alieni (18-level-space_3)
+           velocityNoPower: () => _out.copy(vel).divideScalar(Stats.jetThrust()).add(kick),
            drawnView: () => _pvDrawn,
            // direzione in cui spingono i guantini (versore, coord. scena): dove si va
            heading: () => { const cp = Math.cos(headP); return _hd.set(-Math.sin(headH) * cp, Math.sin(headP), -Math.cos(headH) * cp); },
@@ -33476,10 +33353,28 @@ function updateHUD(dt) {
      pulseBall()     → si gonfia leggermente per mezzo secondo e torna
      blinkBall(sec)  → lampeggia per sec secondi (0 = smette subito):
                        invulnerabilità dopo un furto dei soldati (medioevo)
+     minusOne()      → TIRO SCALATO (boss dello spazio): un "-1" sbuca sotto
+                       il numero, scende e svanisce; il numero sobbalza e la
+                       palla si gonfia. Più colpi ravvicinati = più "-1"
    ============================================================ */
 const SC_PULSE = 0.5;       // durata del "gonfiarsi" della palla (s)
 const SC_PULSE_K = 0.22;    // quanto si gonfia al massimo (+22%)
 const SC_BLINK_HZ = 4;      // lampeggi al secondo della palla invulnerabile
+/* "-1" del tiro scalato: u = 0..1 della sua vita → scala (sbuca con un
+   rimbalzo), discesa (0..1) e opacità (svanisce nell'ultimo tratto) */
+const SC_MINUS = 1.1;       // durata del "-1" (s)
+const SC_MINUS_N = 4;       // quanti "-1" insieme al massimo
+const SC_BUMP = 0.35;       // durata del sobbalzo del numero (s)
+const SC_BUMP_K = 0.30;     // quanto si gonfia il numero (+30%)
+const _scM = { s: 0, y: 0, a: 0 };
+function scMinusPose(u) {
+  const p = Math.min(1, u / 0.18), q = p - 1;
+  _scM.s = Math.max(0.001, 1 + 2.7 * q * q * q + 1.7 * q * q);   // easeOutBack
+  _scM.y = u * u;
+  _scM.a = 1 - Math.max(0, (u - 0.6) / 0.4);
+  return _scM;
+}
+const scBump = (bumpT) => 1 + SC_BUMP_K * Math.sin(Math.PI * (1 - bumpT / SC_BUMP));
 // fase "spenta" del lampeggio (t = secondi di lampeggio rimasti)
 const scBlinkOff = (t) => t > 0 && Math.floor(t * SC_BLINK_HZ * 2) % 2 === 1;
 /* Su mobile il contatore 3D (scena propria con luci, camera, testo estruso
@@ -33501,10 +33396,41 @@ const ShotCounter = LOW ? (function () {
   bEl.textContent = "🏀";
   bEl.style.cssText = "display:inline-block;transform-origin:50% 50%;";
   el.appendChild(txt);
+  // "-1" del tiro scalato: ancora larga zero subito dopo il numero, coi "-1"
+  // appesi sotto (posizione assoluta: il contatore non si sposta)
+  const mAnc = document.createElement("span");
+  mAnc.style.cssText = "display:inline-block;position:relative;width:0;height:0;";
+  const minus = [];
+  for (let i = 0; i < SC_MINUS_N; i++) {
+    const m = document.createElement("span");
+    m.textContent = "-1";
+    m.style.cssText = "position:absolute;right:0;top:.2em;font-size:1.25em;line-height:1;" +
+      "color:#ff3b30;visibility:hidden;transform-origin:50% 0;will-change:transform,opacity;";
+    mAnc.appendChild(m);
+    minus.push({ el: m, t: -1 });
+  }
+  el.appendChild(mAnc);
   el.appendChild(document.createTextNode("  "));
   el.appendChild(bEl);
   document.body.appendChild(el);
   let lastVal = null, hideT = 0, pulseT = 0, blinkT = 0, lastVis = true, lastK = 1;
+  let bumpT = 0;
+  function drawMinus(dt) {
+    for (const m of minus) {
+      if (m.t < 0) continue;
+      m.t += dt;
+      if (m.t >= SC_MINUS) { m.t = -1; m.el.style.visibility = "hidden"; continue; }
+      const p = scMinusPose(m.t / SC_MINUS);
+      m.el.style.visibility = "visible";
+      m.el.style.opacity = p.a.toFixed(3);
+      m.el.style.transform = "translateY(" + (p.y * 1.5).toFixed(3) + "em) scale(" + p.s.toFixed(3) + ")";
+    }
+    // il numero qui è testo unico con l'etichetta: sobbalza tutta la scritta
+    if (bumpT > 0) {
+      bumpT = Math.max(0, bumpT - dt);
+      el.style.transform = "translateX(-50%)" + (bumpT > 0 ? " scale(" + (1 + (scBump(bumpT) - 1) * 0.4).toFixed(3) + ")" : "");
+    }
+  }
   function draw(t, dt) {
     dt = dt || 0;
     if (hideT > 0) hideT = Math.max(0, hideT - dt);
@@ -33517,6 +33443,7 @@ const ShotCounter = LOW ? (function () {
     const vis = hideT <= 0 && !scBlinkOff(blinkT);
     if (vis !== lastVis) { bEl.style.visibility = vis ? "visible" : "hidden"; lastVis = vis; }
     if (k !== lastK) { bEl.style.transform = k === 1 ? "" : "scale(" + k.toFixed(3) + ")"; lastK = k; }
+    drawMinus(dt);
     // Nei frangenti a tiri infiniti (oggi il negozio) mostra ∞ invece del
     // numero; fuori torna il totale che il giocatore aveva.
     const inf = shotsAreInfinite();
@@ -33540,7 +33467,12 @@ const ShotCounter = LOW ? (function () {
     hideBall(sec) { hideT = Math.max(hideT, sec); },
     showBall() { hideT = 0; },
     pulseBall() { pulseT = SC_PULSE; },
-    blinkBall(sec) { blinkT = Math.max(0, sec); }
+    blinkBall(sec) { blinkT = Math.max(0, sec); },
+    minusOne() {
+      // il primo libero, altrimenti quello più avanti
+      const m = minus.find((q) => q.t < 0) || minus.reduce((a, b) => (b.t > a.t ? b : a));
+      m.t = 0; bumpT = SC_BUMP; pulseT = SC_PULSE;
+    }
   };
 })() : (function () {
   // mondo overlay: mezza altezza visibile = 1 (alto y=+1, basso y=-1),
@@ -33666,6 +33598,24 @@ const ShotCounter = LOW ? (function () {
     return _digitPool[i];
   }
 
+  // "-1" del tiro scalato: estruso una volta sola come le cifre; ognuno ha il
+  // suo materiale (svaniscono ciascuno per conto suo), più acceso delle lettere.
+  const minus = [];
+  {
+    const b = buildLetters("-1");
+    for (let i = 0; i < SC_MINUS_N; i++) {
+      const mat = letterMat.clone();
+      mat.color.setHex(0xff2a1c);
+      mat.emissive.setHex(0xb01008);
+      mat.transparent = true;
+      const m = new T.Mesh(b.geom, mat);
+      m.visible = false;
+      m.renderOrder = 5;
+      group.add(m);
+      minus.push({ m, mat, t: -1, s: b.scale * 1.25 });
+    }
+  }
+
   // Glifo ∞ (tiri infiniti) — NON preso dal font (il ∞ estruso veniva un 8
   // coricato). È la lemniscata fatta di DUE anelli che si INTRECCIANO: due
   // geometrie separate (così earcut tiene i fori: sono anelli, non palle) con
@@ -33780,6 +33730,7 @@ const ShotCounter = LOW ? (function () {
   let numberW = 0, ballDia = 0, groupScale = 1, ballBaseS = 1;
   let hideT = 0, pulseT = 0;      // palla nascosta (s rimasti) / palla che si gonfia (s rimasti)
   let blinkT = 0;                 // palla lampeggiante (s rimasti)
+  let bumpT = 0, numX = 0;        // sobbalzo del numero (s rimasti) / sua x a riposo
   const LABEL_GAP = CAP_H * 0.55;   // spazio fra etichetta e numero
   const DIGIT_GAP = CAP_H * 0.10;   // spazietto fra due cifre
 
@@ -33818,7 +33769,8 @@ const ShotCounter = LOW ? (function () {
     const startX = -total / 2;
 
     labelMesh.position.set(startX + labelW / 2, 0, 0);
-    numGroup.position.set(startX + labelW + LABEL_GAP, 0, 0);
+    numX = startX + labelW + LABEL_GAP;
+    numGroup.position.set(numX, 0, 0);
     ballObj.position.x = startX + labelW + LABEL_GAP + numberW + gap + ballDia / 2;
     ballBaseS = (ballDia / 2) / ball.r;
     ballObj.scale.setScalar(ballBaseS);
@@ -33859,6 +33811,27 @@ const ShotCounter = LOW ? (function () {
      Non disegna nulla: nessun effetto sull'aspetto. */
   try { renderer.compile(ovScene, cam); } catch (e) { /* bundle senza compile: pazienza */ }
 
+  // tiro scalato: i "-1" scendono da sotto il numero e svaniscono, il numero
+  // sobbalza attorno al suo centro
+  function drawMinus(dt) {
+    for (const q of minus) {
+      if (q.t < 0) continue;
+      q.t += dt;
+      if (q.t >= SC_MINUS) { q.t = -1; q.m.visible = false; continue; }
+      const p = scMinusPose(q.t / SC_MINUS);
+      q.m.visible = true;
+      q.mat.opacity = p.a;
+      q.m.scale.setScalar(q.s * p.s);
+      q.m.position.set(numX + numberW / 2, -CAP_H * (1.55 + 1.5 * p.y), 0.02);
+    }
+    if (bumpT > 0) {
+      bumpT = Math.max(0, bumpT - dt);
+      const k = bumpT > 0 ? scBump(bumpT) : 1;
+      numGroup.scale.setScalar(k);
+      numGroup.position.x = numX - (numberW / 2) * (k - 1);
+    }
+  }
+
   function draw(t, dt) {
     dt = dt || 0;
     refreshValue();
@@ -33874,6 +33847,7 @@ const ShotCounter = LOW ? (function () {
       k = 1 + SC_PULSE_K * Math.sin(Math.PI * (1 - pulseT / SC_PULSE));
     }
     ballObj.scale.setScalar(ballBaseS * k);
+    drawMinus(dt);
 
     const prevAuto = renderer.autoClear;
     renderer.autoClear = false;
@@ -33901,7 +33875,12 @@ const ShotCounter = LOW ? (function () {
     hideBall(sec) { hideT = Math.max(hideT, sec); },
     showBall() { hideT = 0; },
     pulseBall() { pulseT = SC_PULSE; },
-    blinkBall(sec) { blinkT = Math.max(0, sec); }
+    blinkBall(sec) { blinkT = Math.max(0, sec); },
+    minusOne() {
+      // il primo libero, altrimenti quello più avanti
+      const q = minus.find((a) => a.t < 0) || minus.reduce((a, b) => (b.t > a.t ? b : a));
+      q.t = 0; bumpT = SC_BUMP; pulseT = SC_PULSE;
+    }
   };
 })();
 
@@ -35148,9 +35127,9 @@ const SaveSlots = (function () {
 
   /* Livello in cui riprendere la run salvata (null = resta nell'hub).
      Livello già vinto (salvataggio caduto durante l'uscita da campione): si va
-     dove porta la vittoria — mare → techno → spazio (15e-boat-kraken, 20x);
-     dall'hub techno e spazio non si raggiungono. */
-  const WIN_NEXT = { whale: "techno", techno: "space" };
+     dove porta la vittoria — mare → techno → medioevo (15e-boat-kraken, 20x);
+     dall'hub techno e medioevo non si raggiungono. */
+  const WIN_NEXT = { whale: "techno", techno: "medieval" };
   function resumeLevel(r) {
     let id = r && typeof r.levelId === "string" ? r.levelId : "";
     while (completedLevels.has(id) && WIN_NEXT[id]) id = WIN_NEXT[id];
@@ -37203,7 +37182,7 @@ function loop(now) {
   BallUltimate.update(dt, t);   // abilità della palla: occhi socchiusi, portale dei potenziamenti (10c)
   BallDrop.update(dt, t);       // palla nera: sospesa, gonfia, precipita (10d)
   BlackHole.update(dt, t);      // palla nera: il buco nero che risucchia i nemici (10d)
-  updateShopPortal(dt, t);   // portale $ dell'hub (13-portal)
+  updateShopPortal(dt, t);   // portale $ dello shop, in ogni livello (13-portal)
   Substitution.update(dt, t);   // mini-portale sulla palla, fumo, tronco
 
   /* ---- camera: handheld + inseguimento della palla ---- */
@@ -37389,11 +37368,17 @@ window.__game = { ball, game, hoop, FX, scene, camera, renderer,
 /* ============================================================
    PORTALE NEGOZIO ($) — accesso unico allo shop
    ------------------------------------------------------------
-   Compare DA SOLO nell'hub a intervalli casuali
-   (SHOP_PORTAL.spawnMin..spawnMax secondi passati nell'hub) e resta
-   aperto PORTAL.life secondi, con un lampeggio prima di sparire:
+   Compare DA SOLO in OGNI livello (2026-12-12, utente; prima solo nell'hub)
+   a intervalli casuali (SHOP_PORTAL.spawnMin..spawnMax secondi passati nel
+   livello) e resta aperto PORTAL.life secondi, con un tremolio prima di
+   sparire. Cambiando livello il conto riparte. Un livello nuovo lo riceve
+   gratis; i casi in cui aspetta stanno in shopPortalHere():
      · la palla lo colpisce → si entra nel negozio;
      · scade → sparisce e il conto alla rovescia riparte da capo.
+   Grafica (2026-12-12, utente): è lo STESSO portale dei viaggi (makeRiftPortal,
+   21-hub-9: specchio d'acqua, contorno etereo azzurro, squarcio d'apertura),
+   in piccolo; nello specchio c'è solo un $ verde (shopPortalView). Il vecchio
+   vortice verde è in archivio/portale-shop/.
    portalGroup e portalLight li riusa il garage (17-level-garage).
    ============================================================ */
 
@@ -37404,9 +37389,10 @@ const PORTAL = {
 };
 
 const SHOP_PORTAL = {
-  spawnMin: 45,    // secondi (nell'hub) minimi prima che compaia
-  spawnMax: 120,   // ...e massimi
-  y: 3.2, z: 6.0,        // davanti al giocatore (z = metri in avanti), sopra il campo dell'hub
+  // 45..120 s divisi per 1,2 = portale +20% più frequente (2026-12-12)
+  spawnMin: 37.5,  // secondi (nel livello) minimi prima che compaia
+  spawnMax: 100,   // ...e massimi
+  y: 3.2, z: 6.0,        // davanti al giocatore (z = metri in avanti), sopra il campo
   side: 3.5              // metri di lato, fuori dalla linea di tiro verso il canestro
 };
 
@@ -37415,90 +37401,45 @@ const shopPortal = {
   x: 0, y: 0, z: 0, rotY: 0,
   age: 0, open: 0,
   timer: SHOP_PORTAL.spawnMin + Math.random() * (SHOP_PORTAL.spawnMax - SHOP_PORTAL.spawnMin),
-  away: false                     // true mentre si è fuori dall'hub
+  realm: null                     // livello in cui scorre il conto alla rovescia
 };
 
-/* ---- CORPO del portale DOLLARO: vortice verde-denaro con profondità ----
-   occhio scuro al centro → energia smeraldo/oro che rientra → bordo tipo
-   moneta. Ruota dietro al simbolo $ (che resta fermo e leggibile). */
-function drawDollarBody(c) {
-  const g = c.getContext("2d");
-  const W = c.width, H = c.height, cx = W / 2, cy = H / 2;
-  const Rmax = W * 0.5;
-  g.clearRect(0, 0, W, H);
-
-  // corpo: buco scuro centrale → verde denaro → verde-lime verso il bordo.
-  // OPACO fino all'orlo (alpha 1) e riempito a tutto canvas: nessun contorno
-  // semi-trasparente, non traspare la palestra.
-  const body = g.createRadialGradient(cx, cy, 0, cx, cy, Rmax);
-  body.addColorStop(0.00, "rgba(0,14,5,1.0)");     // occhio del portale
-  body.addColorStop(0.16, "rgba(3,42,14,1.0)");
-  body.addColorStop(0.42, "rgba(12,140,48,1.0)");
-  body.addColorStop(0.70, "rgba(36,210,86,1.0)");
-  body.addColorStop(0.90, "rgba(150,240,110,1.0)");
-  body.addColorStop(1.00, "rgba(120,215,90,1.0)"); // bordo pieno
-  g.fillStyle = body;
-  g.fillRect(0, 0, W, H);
-
-  // bracci a spirale che convergono nel buco
-  g.globalCompositeOperation = "lighter";
-  const arms = 6;
-  for (let a = 0; a < arms; a++) {
-    for (let i = 1; i <= 220; i++) {
-      const f = i / 220;
-      const ang = a / arms * Math.PI * 2 + f * Math.PI * 3.2;
-      const rad = 0.07 * Rmax + f * 0.88 * Rmax;
-      const x = cx + Math.cos(ang) * rad;
-      const y = cy + Math.sin(ang) * rad;
-      const px = cx + Math.cos(ang - 0.03) * (rad - Rmax * 0.88 / 220);
-      const py = cy + Math.sin(ang - 0.03) * (rad - Rmax * 0.88 / 220);
-      const col = a % 2 === 0 ? "rgba(90,255,120," : "rgba(230,255,120,";
-      g.strokeStyle = col + (0.10 + 0.5 * f) + ")";
-      g.lineWidth = 2 + 11 * f;
-      g.beginPath(); g.moveTo(px, py); g.lineTo(x, y); g.stroke();
-    }
-  }
-  g.globalCompositeOperation = "source-over";
-
-  // bordo tipo moneta (anello dorato-verde)
-  g.lineWidth = 12;
-  g.strokeStyle = "rgba(210,255,150,0.9)";
-  g.shadowColor = "rgba(120,255,90,0.95)";
-  g.shadowBlur = 26;
-  g.beginPath(); g.arc(cx, cy, Rmax * 0.9, 0, Math.PI * 2); g.stroke();
-
-  // scintille di denaro
-  g.shadowBlur = 8;
-  for (let s = 0; s < 55; s++) {
-    const ang = Math.random() * Math.PI * 2;
-    const rad = (0.22 + Math.random() * 0.68) * Rmax;
-    const x = cx + Math.cos(ang) * rad, y = cy + Math.sin(ang) * rad;
-    g.fillStyle = Math.random() < 0.5 ? "rgba(200,255,150,0.9)" : "rgba(120,255,90,0.85)";
-    g.beginPath(); g.arc(x, y, 1 + Math.random() * 2.2, 0, Math.PI * 2); g.fill();
-  }
+/* ---- VEDUTA nello specchio: un $ verde su fondo scuro, e basta ----
+   Disegnato a tratti (non con un font: su Android cambierebbe forma). */
+function shopPortalView() {
+  const S = LOW ? 512 : 1024;
+  const c = makeCanvas(S, S), g = c.getContext("2d");
+  g.fillStyle = "#04080a";
+  g.fillRect(0, 0, S, S);
+  const H = S * 0.50;                       // altezza della S (lo specchio mostra ~82% della veduta)
+  g.translate(S / 2, S / 2);
+  g.scale(H, H);
+  const green = g.createLinearGradient(0, -0.56, 0, 0.56);
+  green.addColorStop(0, "#5dff8f");
+  green.addColorStop(0.5, "#1fdc5c");
+  green.addColorStop(1, "#0ca63e");
+  g.strokeStyle = green;
+  g.lineCap = "butt";
+  g.lineJoin = "round";
+  const bar = () => { g.lineWidth = 0.085; g.beginPath(); g.moveTo(0, -0.58); g.lineTo(0, 0.58); g.stroke(); };
+  const ess = () => {
+    g.lineWidth = 0.16;
+    g.beginPath();
+    g.moveTo(0.275, -0.20);
+    g.bezierCurveTo(0.25, -0.33, 0.14, -0.40, 0, -0.40);
+    g.bezierCurveTo(-0.16, -0.40, -0.27, -0.32, -0.27, -0.205);
+    g.bezierCurveTo(-0.27, -0.07, -0.13, -0.035, 0, 0);
+    g.bezierCurveTo(0.13, 0.035, 0.27, 0.07, 0.27, 0.205);
+    g.bezierCurveTo(0.27, 0.32, 0.16, 0.40, 0, 0.40);
+    g.bezierCurveTo(-0.14, 0.40, -0.25, 0.33, -0.275, 0.20);
+    g.stroke();
+  };
+  g.shadowColor = "rgba(40,255,110,0.75)";  // luce propria attorno al simbolo
+  g.shadowBlur = S * 0.05;
+  bar(); ess();
   g.shadowBlur = 0;
-}
-
-/* ---- GLIFO $ : simbolo dollaro luminoso su fondo trasparente ----
-   sta davanti al vortice, fermo e ben leggibile. */
-function drawDollarGlyph(c) {
-  const g = c.getContext("2d");
-  const W = c.width, H = c.height, cx = W / 2, cy = H / 2;
-  g.clearRect(0, 0, W, H);
-  g.textAlign = "center";
-  g.textBaseline = "middle";
-  // alone del simbolo
-  g.font = `bold ${W * 0.66}px 'Arial Black', Arial`;
-  g.shadowColor = "#00ff55";
-  g.shadowBlur = 46;
-  g.fillStyle = "#00e844";
-  g.fillText("$", cx, cy + W * 0.02);
-  // strato luminoso interno
-  g.shadowBlur = 22;
-  g.fillStyle = "#d6ffcc";
-  g.font = `bold ${W * 0.55}px 'Arial Black', Arial`;
-  g.fillText("$", cx, cy + W * 0.02);
-  g.shadowBlur = 0;
+  bar(); ess();                             // ripasso netto sopra l'alone
+  return canvasTexture(c, true);
 }
 
 /* ---- texture del vortice: wormhole cosmico blu/viola/magenta ----
@@ -37647,61 +37588,29 @@ portalGroup.add(portalHalo);
 
 scene.add(portalGroup);
 
-/* ---- portale NEGOZIO ($): più grande, verde soldi, simbolo dollaro ---- */
-const SHOP_R = PORTAL.R;   // stessa dimensione del portale normale
-const shopPortalGroup = new T.Group();
-shopPortalGroup.visible = false;
-shopPortalGroup.renderOrder = 7;
-
-// corpo-energia: vortice verde-denaro con profondità (blending normale → buco vero)
-const shopBodyCanvas = makeCanvas(512, 512);
-drawDollarBody(shopBodyCanvas);
-const shopBodyTex = canvasTexture(shopBodyCanvas, true);
-const shopPortalBody = new T.Mesh(
-  new T.CircleGeometry(SHOP_R, 64),
-  new T.MeshBasicMaterial({
-    map: shopBodyTex, transparent: true, opacity: 1.0,
-    depthWrite: false, toneMapped: false, side: T.DoubleSide
-  })
-);
-shopPortalGroup.add(shopPortalBody);
-
-// glifo $ luminoso, fermo e leggibile, davanti al vortice
-const shopGlyphCanvas = makeCanvas(512, 512);
-drawDollarGlyph(shopGlyphCanvas);
-const shopGlyphTex = canvasTexture(shopGlyphCanvas, true);
-const shopPortalDisc = new T.Mesh(
-  new T.CircleGeometry(SHOP_R, 64),
-  new T.MeshBasicMaterial({
-    map: shopGlyphTex, transparent: true, opacity: 0.98,
-    blending: T.AdditiveBlending, depthWrite: false,
-    toneMapped: false, side: T.DoubleSide
-  })
-);
-shopPortalDisc.position.z = 0.02;
-shopPortalGroup.add(shopPortalDisc);
-
-// anello dorato/verde denaro
-const shopRingMat = new T.MeshBasicMaterial({
-  color: 0x00dd44, transparent: true, opacity: 0.95,
-  blending: T.AdditiveBlending, depthWrite: false, toneMapped: false, side: T.DoubleSide
+/* ---- portale NEGOZIO ($): lo stesso portale dei viaggi (21-hub-9), in piccolo ----
+   Stesse misure di quello della palestra (R 3.2) e poi tutto il gruppo scalato:
+   onde, fascia e veli restano in proporzione. SHOP_K porta lo specchio d'acqua
+   (R - 0.42 di fascia) al raggio del vecchio disco, PORTAL.R. */
+const SHOP_RIFT_R = 3.2;
+const SHOP_K = PORTAL.R / (SHOP_RIFT_R - 0.42);
+const SHOP_OPEN = { tear: 0.15, at: 0.5, dur: 0.7, close: 0.6 };   // s: squarcio, apertura, chiusura (come il portale della palla, 10c)
+const shopRift = makeRiftPortal({
+  dim: { H: 40, HX: 0, HZ: 0, CH: 0, RIFT: { x: 0, z: 0, y: 0, R: SHOP_RIFT_R } }, id: "shop",
+  view: shopPortalView
 });
-const shopPortalRing = new T.Mesh(new T.TorusGeometry(SHOP_R, 0.10, 16, 64), shopRingMat);
-shopPortalGroup.add(shopPortalRing);
-
-// alone verde denaro: bagliore radiale morbido che sfuma a zero (nessun bordo
-// netto né contorno translucido), tinto verde soldi.
-const shopPortalHalo = new T.Mesh(
-  new T.PlaneGeometry(SHOP_R * 3.4, SHOP_R * 3.4),
-  new T.MeshBasicMaterial({
-    map: glowTex, color: 0x00ff44, transparent: true, opacity: 0.26,
-    blending: T.AdditiveBlending, depthWrite: false, toneMapped: false
-  })
-);
-shopPortalHalo.position.z = -0.05;
-shopPortalGroup.add(shopPortalHalo);
-
+const shopPortalGroup = new T.Group();
+shopPortalGroup.name = "shop-portal";
+shopPortalGroup.visible = false;
+shopPortalGroup.scale.setScalar(SHOP_K);
 scene.add(shopPortalGroup);
+shopRift.build(shopPortalGroup, () => true);
+shopRift.enter();
+shopRift.setTear(0, 0, 0, 0, 0);
+shopRift.setReveal(0, 0);
+// shader e texture pronti sotto al menù, non alla prima comparsa (la prova generale di 12-loop copre il resto)
+ShaderWarm.warm([shopPortalGroup]);
+ShaderWarm.textures([shopPortalGroup]);
 
 // luce del portale (blu-viola) che tinge l'ambiente
 const portalLight = new T.PointLight(0x6c7bff, 0, 12, 2);
@@ -37713,16 +37622,35 @@ function scheduleShopPortal() {
     + Math.random() * (SHOP_PORTAL.spawnMax - SHOP_PORTAL.spawnMin);
 }
 
+/* Può comparire QUI e ORA? Ovunque tranne nel negozio e nel covo (ci si è già).
+   Aspetta (e se è aperto si chiude) finché la palla non si può tirare: menù,
+   game over, cannone/balestra (cannonMode), tratti senza tiro dichiarati dal
+   livello (powerupsBlocked: cutscene e boss di spazio e medioevo, prologo, sfida
+   online; cutscene(): il varco di hub e techno), dialogo d'entrata e tutorial. */
+function shopPortalHere() {
+  const mod = level.current;
+  if (!mod || level.transitioning || mod.id === "shop" || mod.id === "secret") return false;
+  if (game.menuOpen || game.gameOver || game.cannonMode || HubTutorial.quiet()) return false;
+  return !(mod.powerupsBlocked && mod.powerupsBlocked()) && !(mod.cutscene && mod.cutscene());
+}
+
 function openShopPortal() {
-  if (shopPortal.alive || level.current !== hubLevel || level.transitioning) return;
-  // davanti al giocatore (che nell'hub sta sul binario della linea gialla e guarda
-  // il canestro), spostato di lato verso le gradinate per non stare sulla traiettoria
-  // dei tiri; se di lì non c'è posto, dall'altro lato.
+  if (shopPortal.alive || !shopPortalHere()) return;
+  // davanti al giocatore, spostato di lato per non stare sulla traiettoria dei
+  // tiri: a sinistra, oppure a destra se a sinistra non c'è posto (zona del parquet
+  // dell'hub, shopPortalX = pareti del livello) o ci passa la linea verso il canestro.
   const yaw = playerSpot.yaw, fx = -Math.sin(yaw), fz = Math.cos(yaw);   // avanti (fisica)
   const lx = -fz, lz = fx;                                               // sinistra
-  // a sinistra se lì resta dentro la zona del parquet, altrimenti a destra
-  const W = HubGym.DIM.WALK, tx = playerSpot.x + lx * SHOP_PORTAL.side, tz = playerSpot.z + lz * SHOP_PORTAL.side;
-  const side = tx >= W[0] && tx <= W[1] && tz >= W[2] && tz <= W[3] ? 1 : -1;
+  const inHub = level.current === hubLevel, XB = level.current.shopPortalX;
+  const px = (sd) => playerSpot.x + lx * SHOP_PORTAL.side * sd, pz = (sd) => playerSpot.z + lz * SHOP_PORTAL.side * sd;
+  const room = (sd) => {
+    if (inHub) { const W = HubGym.DIM.WALK; return px(sd) >= W[0] && px(sd) <= W[1] && pz(sd) >= W[2] && pz(sd) <= W[3]; }
+    return !XB || (px(sd) >= XB[0] && px(sd) <= XB[1]);
+  };
+  const hx = hoop.x - playerSpot.x, hz = hoop.z - playerSpot.z, ahead = hx * fx + hz * fz;
+  const aim = hoop.y > -50 && ahead > 1 ? (hx * lx + hz * lz) * SHOP_PORTAL.z / ahead : 0;   // dove passa il tiro, di lato
+  const clear = (sd) => inHub || Math.abs(aim - SHOP_PORTAL.side * sd) > 2.2;
+  const side = [1, -1].find((sd) => room(sd) && clear(sd)) || (room(1) ? 1 : -1);
   shopPortal.x = playerSpot.x + fx * SHOP_PORTAL.z + lx * SHOP_PORTAL.side * side;
   shopPortal.y = SHOP_PORTAL.y + playerSpot.y;
   shopPortal.z = playerSpot.z + fz * SHOP_PORTAL.z + lz * SHOP_PORTAL.side * side;
@@ -37731,8 +37659,16 @@ function openShopPortal() {
   shopPortal.age = 0; shopPortal.open = 0;
   shopPortal.alive = true; shopPortal.taken = false;
 
+  shopPortalGroup.position.set(shopPortal.x, shopPortal.y, -shopPortal.z);
+  shopPortalGroup.rotation.y = shopPortal.rotY;
+  shopRift.setTear(0, 0, 0, 0, 0);
+  shopRift.setReveal(0, 0);
   shopPortalGroup.visible = true;
-  portalLight.color.setHex(0x00dd44);   // luce verde denaro
+  shopPortal.lit = inHub;                // portalLight è accesa solo nell'hub (nel garage è della sua uscita)
+  if (inHub) {
+    portalLight.color.setHex(0x1aa8d8);  // la luce della fascia
+    portalLight.position.set(shopPortal.x, shopPortal.y, -shopPortal.z);
+  }
   showMessage("$ SHOP PORTAL!", "#35ff7a");
   game.subMessage = "Hit the $ portal to enter the shop!";
   game.subTimer = 3.0;
@@ -37745,7 +37681,7 @@ function closeShopPortal(vanish) {
   if (!shopPortal.alive) return;
   shopPortal.alive = false;
   shopPortalGroup.visible = false;
-  portalLight.intensity = 0;
+  if (shopPortal.lit) portalLight.intensity = 0;
   scheduleShopPortal();
   if (vanish) {
     spawnSparks(shopPortal.x, shopPortal.y, shopPortal.z, 18, false);
@@ -37754,6 +37690,7 @@ function closeShopPortal(vanish) {
   }
 }
 
+const _shopV = new T.Vector3();
 function takeShopPortal() {
   if (shopPortal.taken) return;
   shopPortal.taken = true;
@@ -37762,59 +37699,54 @@ function takeShopPortal() {
   game.fovKick = 1.2;
   AudioFX.playSwish();
   AudioFX.playCheer(0.9);
-  closeShopPortal(false);
+  // anello nell'acqua dove entra la palla; il portale resta finché il vortice
+  // del viaggio copre lo schermo (lo chiude updateShopPortal a livello cambiato)
+  _shopV.set(ball.x, ball.y, -ball.z);
+  shopPortalGroup.worldToLocal(_shopV);
+  shopRift.splash(_shopV.x, _shopV.y, 0, 1);
   startShopTeleport();             // → negozio (16a-shop-teleport.js)
 }
 
 function updateShopPortal(dt, t) {
-  // fuori dall'hub (livelli, negozio, cutscene) il $ non esiste; al ritorno
-  // il conto alla rovescia riparte da capo
-  if (level.current !== hubLevel || level.transitioning) {
-    closeShopPortal(false);
-    shopPortal.away = true;
+  // appena preso: resta visibile finché il viaggio non cambia livello
+  if (shopPortal.alive && shopPortal.taken && level.transitioning && level.current === shopPortal.realm) {
+    shopRift.update(dt, t);
     return;
   }
-  if (shopPortal.away) { shopPortal.away = false; scheduleShopPortal(); }
-  if (game.menuOpen) { closeShopPortal(false); return; }
-  // dialogo d'entrata + tutorial delle regole (21-hub-9e): il $ aspetta e il suo tempo non scorre
-  if (HubTutorial.quiet()) { closeShopPortal(false); return; }
+  // livello nuovo: via quello di prima, e il conto alla rovescia riparte da capo
+  if (level.current !== shopPortal.realm) {
+    closeShopPortal(false);
+    shopPortal.realm = level.current;
+    scheduleShopPortal();
+  }
+  // qui adesso non può stare: se è aperto si chiude, e il suo tempo non scorre
+  if (!shopPortalHere()) { closeShopPortal(false); return; }
 
   if (!shopPortal.alive) {
     // il tempo non scorre a palla in volo: non deve comparire addosso a un tiro già partito
-    if (ball.state === "flying") return;
+    if (ball.state === "flying" || DialogCam.busy()) return;
     shopPortal.timer -= dt;
     if (shopPortal.timer <= 0) openShopPortal();
     return;
   }
 
   shopPortal.age += dt;
-  shopPortal.open = Math.min(1, shopPortal.open + dt * 2.6);
-  const s = shopPortal.open;
-
-  const bob = Math.sin(t * 1.6) * 0.05;
-
-  // fluttua lentamente; il vortice-energia gira, il simbolo $ resta fermo e leggibile
-  shopPortalGroup.position.set(shopPortal.x, shopPortal.y + bob * 0.7, -shopPortal.z);
-  shopPortalGroup.rotation.y = shopPortal.rotY;
-  shopPortalGroup.rotation.z = Math.sin(t * 0.4) * 0.05;
-  // lampeggio d'avviso prima della chiusura
-  let scale = s;
-  if (PORTAL.life - shopPortal.age < 2.5) {
-    scale *= Math.sin(shopPortal.age * 16) > -0.3 ? 1 : 0.55;
-  }
-  shopPortalGroup.scale.setScalar(Math.max(0.001, scale));
-  shopPortalBody.rotation.z = t * 0.5;
-  shopBodyTex.center.set(0.5, 0.5);
-  shopBodyTex.rotation = -t * 0.35;
-  shopPortalRing.scale.setScalar(1 + 0.06 * Math.sin(t * 3.5));
-  shopPortalHalo.material.opacity = 0.15 + 0.10 * Math.sin(t * 3);
-
-  portalLight.color.setHex(0x00dd44);
-  portalLight.position.set(shopPortal.x, shopPortal.y, -shopPortal.z);
-  portalLight.intensity = (1.8 + 0.6 * Math.sin(t * 5)) * s;
+  shopRift.update(dt, t);
+  const clamp01 = (x) => Math.max(0, Math.min(1, x)), smooth = (x) => x * x * (3 - 2 * x);
+  const age = shopPortal.age, left = PORTAL.life - age, O = SHOP_OPEN;
+  const a = clamp01((age - O.tear) / 0.4);          // fessura di luce → cerchio
+  const k = clamp01((age - O.at) / O.dur);          // il portale cresce e si apre
+  const c = smooth(clamp01(1 - left / O.close));    // si richiude
+  // ultimi secondi: trema, per avvisare che sta per sparire
+  const shiver = left < 2.5 ? 1 - 0.05 * (0.5 + 0.5 * Math.sin(age * 16)) : 1;
+  const s = shopPortal.open = (1 - Math.pow(1 - k, 3)) * (1 - c);
+  shopRift.setTear(smooth(a), a > 0 ? 1.2 * (1 - k) : 0, a > 0 ? 0.9 * (1 - k) : 0,
+    k > 0 && k < 1 ? k : 0, a > 0 ? Math.max(0, 1 - Math.abs(age - 0.55) * 3) : 0);
+  shopRift.setReveal((s + 0.12 * Math.sin(Math.PI * k) * (1 - c)) * shiver, smooth(clamp01(k * 1.3)) * (1 - c));
+  if (shopPortal.lit) portalLight.intensity = (1.8 + 0.3 * Math.sin(t * 1.3)) * s;
 
   // presa: la palla in volo entra nella bocca del $
-  if (ball.state === "flying" && !shopPortal.taken) {
+  if (ball.state === "flying" && !shopPortal.taken && s > 0.3) {
     const d = Math.hypot(ball.x - shopPortal.x, ball.y - shopPortal.y, ball.z - shopPortal.z);
     if (d < PORTAL.hitR * (0.6 + 0.4 * s)) { takeShopPortal(); return; }
   }
@@ -38429,6 +38361,7 @@ const HOME_KEEP = new Set([
   puGroup, puFireGroup, puMagGroup, puWideGroup, puTriGroup,
   puShell.light, puFireShell.light, puMagShell.light, puWideShell.light, puTriShell.light,
   puFireEmbers.points,
+  shopPortalGroup,   // il portale $ dello shop (13-portal): compare in ogni livello, visibilità propria
   Companion.group    // il compagno di viaggio (08k): accanto al giocatore in ogni mondo
 ]);
 
@@ -38505,9 +38438,11 @@ function markLevelCompleted(id) {
 // DEV: ripesca da capo tutti i livelli (console) senza riavviare il gioco.
 window.resetCompletedLevels = function () { completedLevels.clear(); };
 
-/* ingresso in un livello specifico (usato dall'hub e dal salto di debug) */
-function enterLevel(mod) {
+/* ingresso in un livello specifico (usato dall'hub e dal salto di debug).
+   makes = canestri già fatti lì (solo al rientro dal negozio, exitShopLevel) */
+function enterLevel(mod, makes) {
   if (!mod) return;
+  if (mod.id !== "shop") shopReturn.mod = null;   // in un livello vero: nessun ritorno dal negozio in sospeso
   Subtitles.clear();                   // nessuna battuta si porta dietro nel mondo nuovo
   DialogCam.reset();                   // ...né il primo piano del dialogo (05p2)
 
@@ -38525,7 +38460,7 @@ function enterLevel(mod) {
   // 2) attiva lo stato del livello
   level.active = true;
   level.current = mod;
-  level.makes = 0;
+  level.makes = makes || 0;
 
   // 3) resetta la visuale: si entra in ogni livello guardando avanti
   game.viewYaw   = 0;
@@ -38609,9 +38544,9 @@ function leaveLevel() {
 }
 
 // passa direttamente a un altro mondo (usato da hub, negozio, sfida e debug)
-function switchLevel(mod) {
+function switchLevel(mod, makes) {
   if (level.active) leaveLevel();
-  enterLevel(mod);
+  enterLevel(mod, makes);
 }
 
 /* ritorno all'hub: da ogni livello finito, perso o abbandonato */
@@ -38628,9 +38563,35 @@ function completeLevel() {
   runTransition(exitLevel, "RETURNING…");
 }
 
-/* ---------- uscita dal negozio ---------- */
+/* ---------- NEGOZIO: andata e ritorno ----------
+   Il portale $ compare in ogni livello (13-portal): uscendo dal negozio (o dal
+   covo) si torna nel livello da cui si è entrati, coi canestri fatti lì
+   (utente, 2026-12-12; prima si tornava sempre nell'hub). Il livello riparte
+   dal suo ingresso; se ha altro da ritrovare lo dichiara nel modulo:
+     shopSave()      → stato da tenere (techno: portale del medioevo aperto; sfida: la partita)
+     shopRestore(st) → lo rimette, dopo enter()
+   Obiettivo già raggiunto (boss in corso, Kraken) → la boss riparte da capo.
+   finish = livello a cui dare il via quando il viaggio è finito (updateLevel). */
+const shopReturn = { mod: null, makes: 0, state: null, finish: null };
+
+function enterShopLevel() {
+  const mod = level.current;
+  if (mod && mod.id !== "shop" && mod.id !== "secret") {
+    const back = { mod, makes: level.makes, state: mod.shopSave ? mod.shopSave() : null };
+    switchLevel(shopLevel);
+    Object.assign(shopReturn, back);
+  } else switchLevel(shopLevel);
+}
+
 function exitShopLevel() {
-  runTransition(exitLevel, "GOODBYE!");
+  runTransition(() => {
+    const { mod, makes, state } = shopReturn;
+    if (!mod) { exitLevel(); return; }
+    switchLevel(mod, makes);
+    if (state && mod.shopRestore) mod.shopRestore(state);
+    updateScoreboards();
+    if (level.makes >= level.goalMakes) shopReturn.finish = mod;
+  }, "GOODBYE!");
 }
 
 /* Salto di debug a un livello preciso: window.jumpLevel("whale") o per
@@ -38707,6 +38668,11 @@ function onLevelBasket() {
 function updateLevel(dt, t) {
   const mod = level.current;
   if (!mod) return;
+  if (shopReturn.finish && !level.transitioning) {      // rientro dal negozio a obiettivo già raggiunto
+    const back = shopReturn.finish;
+    shopReturn.finish = null;
+    if (back === mod && !(mod.onComplete && mod.onComplete())) completeLevel();
+  }
   if (mod.update) mod.update(dt, t);
 }
 /* ============================================================
@@ -43463,7 +43429,7 @@ const boatLevel = (function () {
 
     // reset stato dinamico
     resetFinale();          // barile integro, polpo nel barile, gigante nascosto
-    drawBanner(0);
+    drawBanner(level.makes);   // 0, o i canestri già fatti al rientro dal negozio
     showIntroTitle();       // "SEA" + sottotitolo dorato, compare e poi sfuma
   }
 
@@ -49723,13 +49689,14 @@ registerLevel(boatLevel);
    LIVELLO: IL NEGOZIO (shop)
    ------------------------------------------------------------
    Accessibile tramite il portale-dollaro, che compare da solo
-   a caso in palestra (13-portal.js, SHOP_PORTAL).
+   a caso in ogni livello (13-portal.js, SHOP_PORTAL).
    Non è un livello di gioco: non ha canestri
    né obiettivi. Il giocatore vede:
      - scaffali di legno vuoti (slot per oggetti futuri)
      - TV-inventario curvo gigante sulla parete sinistra, sopra la
        porta (punti totali, statistiche, oggetti posseduti)
      - porta d'uscita di emergenza sulla parete sinistra
+     - camerino con la tenda accanto al bancone: ci si entra
 
    La porta si apre con fisica realistica quando la palla la
    colpisce: due ante incernierate ai lati, l'apertura dipende
@@ -49757,10 +49724,10 @@ const shopLevel = (function () {
      Posizione e quota del piano usate da buildCheckout e dalla camera di
      presentazione dell'acquisto. Dal 2026-11-25 il commerciante sta AL CENTRO
      del muro di fondo, con un bancone più grande (SHOP_COUNTER_L × SHOP_COUNTER_D)
-     e alle spalle la VETRINA delle palle (16-shop-showcase.js). Il covo segreto
+     e accanto, a destra, il CAMERINO (16-shop-fitting.js). Il covo segreto
      usa lo stesso buildCheckout con le misure di prima (COUNTER_L × COUNTER_D). */
   const COUNTER_X     = 0.0;               // centro bancone: al centro della stanza
-  const COUNTER_Z     = -SHOP_D + 2.30;    // staccato dal muro: dietro c'è il cassiere e poi la vetrina
+  const COUNTER_Z     = -SHOP_D + 2.30;    // staccato dal muro: dietro c'è il cassiere
   const COUNTER_H     = 0.95;              // altezza del corpo
   const COUNTER_L     = 3.4;               // lunghezza standard (covo segreto)
   const COUNTER_D     = 0.90;              // profondità standard (covo segreto)
@@ -50115,9 +50082,8 @@ const shopLevel = (function () {
     useStall(shopStall);
     counterIconBaseY = CASHIER_HEAD_Y + 0.55;   // quota delle icone d'acquisto sopra la testa
 
-    /* ---- VETRINA DELLE PALLE alle spalle del commerciante ---- */
-    Baked.shade(buildShowcase(world));       // in Unreal fa ombra sul muro e sul pavimento
-    for (const b of showcaseBalls) Baked.shade(b, false);   // le palle dietro il vetro no
+    /* ---- CAMERINO "WARDROBE" accanto al bancone (16-shop-fitting.js) ---- */
+    buildFittingRoom(world);
 
     /* ---- CANESTRO-PREMIO (ferro basso + vetro, in fondo al corridoio) ---- */
     buildRewardBasket(world);
@@ -52080,304 +52046,503 @@ function buildShopkeeper(opts) {
   return { group: man, armPivot, elbowPivot, hand, ember, cigTip, mouth };
 }
   /* =========================================================
-     VETRINA DELLE PALLE (negozio, alle spalle del commerciante)
+     CAMERINO "WARDROBE" (negozio, accanto al bancone)
      ---------------------------------------------------------
-     Mobile-vetrina da negozio di lusso appoggiato al MURO DI FONDO, centrato
-     dietro il bancone (2026-11-25). Dal basso in alto:
-       - ZOCCOLO chiuso in noce con 3 ante riquadrate e maniglie in ottone;
-       - VANO A VETRI diviso in 3 campate da montanti di legno, con 4 file:
-         la prima poggia sul piano dello zoccolo, le altre su ripiani di
-         CRISTALLO (bordo verde come il vetro vero) retti da reggimensole
-         cromate; sotto ogni ripiano e sotto la cornice corre un profilo LED;
-       - fondo in feltro scuro con le "pozze" di luce dei LED dietro ogni palla
-         (emissiveMap dipinta: nessuna luce vera in più, costo quasi zero);
-       - ante di vetro frontali con telaio in alluminio e riflessi obliqui
-         (piano additivo) che fanno leggere il cristallo;
-       - CORNICE superiore in noce con filo d'ottone.
-     Ogni palla sta su un anellino cromato con un'ombra di contatto morbida.
+     Cabina di legno appoggiata al MURO DI FONDO, a destra del bancone e sotto
+     il canestro di vetro (2026-12-14, al posto della vecchia vetrina delle
+     palle): fianchi, schienale, facciata col vano d'ingresso, tetto. Nel vano
+     una TENDA di velluto appesa agli anelli di un bastone d'ottone. Dentro è
+     vuoto. Proprio sopra la tenda la facciata sale oltre il tetto con una
+     FASCIA di legno che porta l'INSEGNA "WARDROBE": lettere scatolate da
+     negozio (buildSign), non la scritta rossa standard 05d (richiesta utente,
+     2026-12-14).
 
-     Le palle sono il pallone del gioco (stessa geometria e materiale di
-     ballMesh), una mesh ciascuna in showcaseBalls[] (userData: bay/row/slot):
-     così in futuro ognuna potrà indossare la sua SKIN cambiando il materiale.
-     Solo estetica: nessuna collisione (come il bancone).
+     SI ENTRA col movimento di sempre (doppio tocco, 09c), ma sul camerino: il
+     giocatore lascia il binario, si ferma davanti, la tenda si apre, entra, si
+     gira verso la sala e la tenda si chiude. Da dentro un altro doppio tocco
+     (ovunque) la riapre: esce, torna sul binario e la tenda si richiude.
+     Le misure vengono dalla palla in mano, che sta 1,25 m davanti agli occhi
+     (BALL_HOME.z): la cabina è larga e profonda abbastanza perché girandosi
+     palla e mani non passino mai attraverso pareti o tenda.
+
+     Pareti, tetto, tenda e insegna sono SOLIDI per la palla (collideFitting).
      ========================================================= */
-  const SC_W      = 5.8;                 // larghezza totale (x)
-  const SC_D      = 0.56;                // profondità (z)
-  const SC_BASE_H = 0.50;                // altezza dello zoccolo chiuso
-  const SC_GLASS_TOP = 2.95;             // quota del cielo del vano a vetri
-  const SC_CROWN_H = 0.30;               // altezza della cornice superiore
-  const SC_BAYS   = 3;                   // campate
-  const SC_ROWS   = 4;                   // file di palle
-  const SC_PER_BAY = 3;                  // palle per campata per fila
-  const SC_SIDE_T = 0.06;                // spessore fianchi esterni
-  const SC_MULL_T = 0.05;                // spessore montanti fra le campate
-  const SC_SHELF_T = 0.012;              // spessore ripiani di cristallo
-  const SC_STAND_H = 0.028;              // altezza dell'anellino porta-palla
-  const showcaseBalls = [];              // le palle esposte (per le skin future)
+  const FR_X     = 4.5;                  // centro (x)
+  const FR_HW    = 1.5;                  // mezza larghezza interna
+  const FR_T     = 0.07;                 // spessore delle pareti
+  const FR_FRONT = 5.50;                 // filo della facciata (z fisica = -three)
+  const FR_H     = 2.62;                 // altezza delle pareti
+  const FR_TOP   = 2.73;                 // sopra del tetto
+  const FR_DOOR_HW = 0.80;               // mezza luce del vano
+  const FR_DOOR_H  = 2.32;               // altezza della luce del vano
+  const FR_STOP_Z  = 3.85;               // dove ci si ferma davanti alla tenda (z fisica)
+  const FR_IN_Z    = 7.25;               // dove si sta dentro (z fisica)
 
-  function buildShowcase(parent) {
-    const g = new T.Group();
-    const zBack  = -SHOP_D + 0.01;                 // a filo del muro di fondo
-    const zFront = zBack + SC_D;                   // faccia verso la sala
-    const zMid   = (zBack + zFront) / 2;
-    const xL = -SC_W / 2, xR = SC_W / 2;
-    const innerW = SC_W - 2 * SC_SIDE_T;
-    const bayW = (innerW - (SC_BAYS - 1) * SC_MULL_T) / SC_BAYS;
-    const bayX = (b) => xL + SC_SIDE_T + bayW / 2 + b * (bayW + SC_MULL_T);
-    const rowH = (SC_GLASS_TOP - SC_BASE_H) / SC_ROWS;
-    const shelfY = (r) => SC_BASE_H + r * rowH;    // piano d'appoggio della fila r
-    const R = ball.r;
+  /* ---- tenda ----
+     Un telo solo, più largo del vano, che scorre tutto a sinistra. La stoffa
+     non si allunga: chiudendosi in meno spazio le pieghe si fanno più fonde. */
+  const CU_W   = 1.90;                   // larghezza chiusa
+  const CU_XL  = FR_X - CU_W / 2;        // bordo fisso (sinistra)
+  const CU_Z   = 5.66;                   // piano della tenda (z fisica), dietro la facciata
+  const CU_TOP = 2.40, CU_BOT = 0.03;    // orli
+  const CU_FOLDS  = 9;                   // pieghe
+  const CU_CLOTH  = CU_W * 1.35;         // stoffa vera, stesa
+  const CU_PACKED = 0.19;                // larghezza da aperta (quota di quella chiusa)
+  const CU_NX = LOW ? 72 : 126, CU_NY = LOW ? 8 : 14;
 
-    /* ---------- materiali ---------- */
-    const wood = shelfWoodTexture();
-    wood.map.repeat.set(2, 1); wood.normal.repeat.set(2, 1);
-    const walnut = new T.MeshPhysicalMaterial({
-      map: wood.map, normalMap: wood.normal, normalScale: new T.Vector2(0.6, 0.6),
-      color: 0x5a3820, roughness: 0.42, metalness: 0.0,
-      clearcoat: 0.55, clearcoatRoughness: 0.32
-    });
-    const walnutDark = walnut.clone();
-    walnutDark.color = new T.Color(0x3a2414);
-    const brass = new T.MeshStandardMaterial({ color: 0xc9a046, roughness: 0.28, metalness: 0.9 });
-    const chrome = new T.MeshStandardMaterial({ color: 0xdfe3e8, roughness: 0.16, metalness: 1.0, envMapIntensity: 1.4 });
-    const alu = new T.MeshStandardMaterial({ color: 0xaab0b6, roughness: 0.38, metalness: 0.85 });
-    const ledMat = new T.MeshBasicMaterial({ color: 0xfff1d6, toneMapped: false });
-    const shelfGlass = new T.MeshPhysicalMaterial({
-      color: 0xdff2ea, transparent: true, opacity: 0.32,
-      roughness: 0.04, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.05,
-      depthWrite: false
-    });
-    const glassEdge = new T.MeshStandardMaterial({
-      color: 0x7fc4a8, transparent: true, opacity: 0.75, roughness: 0.1, metalness: 0.1
-    });
-    const frontGlass = new T.MeshPhysicalMaterial({
-      color: 0xeaf6ff, transparent: true, opacity: 0.09,
-      roughness: 0.02, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.03,
-      side: T.DoubleSide, depthWrite: false
-    });
-    const box = (w, h, d, mat, x, y, z) => {
-      const m = new T.Mesh(new T.BoxGeometry(w, h, d), mat);
-      m.position.set(x, y, z);
-      g.add(m);
-      return m;
+  const curtain = {
+    open: 0, vel: 0,                     // apertura 0..1 (molla smorzata)
+    lag: 0, lagV: 0,                     // l'orlo in basso resta indietro e dondola (m)
+    kick: 0, kickV: 0, kx: FR_X, ky: 1.2, // colpo della palla: la stoffa si gonfia lì (m)
+    rest: false, geo: null, rings: null
+  };
+  /* out → approach → opening → entering → turning → in → unveil → leaving → home → out */
+  const fit = { phase: "out", t: 0 };
+  const fitSolids = [];                  // scatole solide { x0, x1, y0, y1, z0, z1 } in coord. fisiche
+
+  /* ---- fascia e insegna ----
+     La fascia parte sopra i riquadri della facciata e sporge davanti alla
+     cimasa del tetto. È una mesh a parte, FUORI dagli oggetti d'ombra della
+     luce cotta: la cabina resta quella esportata in Unreal (05h3). */
+  const FA_Y0 = 2.50, FA_Y1 = 3.06;      // quota sotto / sopra
+  const FA_Z  = 5.40;                    // faccia davanti (z fisica)
+  const SG_W = 2.50;                     // larghezza della scritta (m)
+  const SG_Y = 2.77;                     // quota del centro, a metà fra le due cornici
+  const SG_D = 0.05;                     // spessore delle lettere (sporgenza dal legno)
+  const SG_H = 0.37;                     // altezza occupata dalle lettere (solo per la palla)
+
+  function buildFittingRoom(parent) {
+    const grp = new T.Group();
+    const wood = [], brass = [];
+    const OUT = 0x9c7458, IN = 0x4d3a2c, TRIM = 0x5f4130, GOLD = 0xc9a046;
+    const _c = new T.Color();
+
+    /* scatola di legno x0..x1, y0..y1, z0..z1 (z FISICHE); `inner` = indici
+       delle facce verso l'interno (0 +x, 1 -x, 2 +y, 3 -y, 4 +z, 5 -z three):
+       più scure, dentro la luce dei plafoni non arriva */
+    const box = (x0, x1, y0, y1, z0, z1, color, inner, solid) => {
+      const g = new T.BoxGeometry(x1 - x0, y1 - y0, z1 - z0);
+      g.translate((x0 + x1) / 2, (y0 + y1) / 2, -(z0 + z1) / 2);
+      Remaster.uvBox(g, 2);              // perline da 2 m, come le pareti del negozio
+      const col = new Float32Array(g.attributes.position.count * 3);
+      for (let i = 0; i < col.length / 3; i++) {       // 4 vertici per faccia
+        _c.set(inner && inner.includes(i >> 2) ? IN : color).toArray(col, i * 3);
+      }
+      g.setAttribute("color", new T.BufferAttribute(col, 3));
+      wood.push({ g, c: null });
+      if (solid) fitSolids.push({ x0, x1, y0, y1, z0, z1 });
+    };
+    const L = FR_X - FR_HW, R = FR_X + FR_HW;            // fili interni dei fianchi
+    const zb = SHOP_D - 0.005;                           // fondo: a un soffio dal muro
+    const zf = FR_FRONT + 0.015;                         // facciata, un filo dietro le teste dei fianchi
+    const dl = FR_X - FR_DOOR_HW, dr = FR_X + FR_DOOR_HW;
+
+    // fianchi, facciata (due pannelli + architrave), tetto con la sua cimasa
+    box(L - FR_T, L, 0, FR_H, FR_FRONT, zb, OUT, [0], true);
+    box(R, R + FR_T, 0, FR_H, FR_FRONT, zb, OUT, [1], true);
+    box(L - 0.02, dl - 0.03, 0, FR_H, zf, zf + FR_T, OUT, [5], true);
+    box(dr + 0.03, R + 0.02, 0, FR_H, zf, zf + FR_T, OUT, [5], true);
+    box(dl - 0.03, dr + 0.03, FR_DOOR_H + 0.03, FR_H, zf, zf + FR_T, OUT, [5], true);
+    box(L - FR_T - 0.03, R + FR_T + 0.03, FR_H - 0.01, FR_TOP - 0.04, FR_FRONT - 0.03, zb - 0.002, TRIM, [3], true);
+    box(L - FR_T - 0.06, R + FR_T + 0.06, FR_TOP - 0.05, FR_TOP, FR_FRONT - 0.06, zb - 0.004, TRIM, null, true);
+
+    // schienale: senza, in Unreal la luce zenitale entrava da dietro il muro
+    box(L - 0.02, R + 0.02, 0, FR_H - 0.005, zb - 0.035, zb - 0.006, IN, null, true);
+
+    // mostra del vano: due stipiti e il traverso, che sporge 4 mm di più
+    box(dl - 0.09, dl, 0, FR_DOOR_H + 0.02, FR_FRONT - 0.015, zf + FR_T + 0.012, TRIM, [5]);
+    box(dr, dr + 0.09, 0, FR_DOOR_H + 0.02, FR_FRONT - 0.015, zf + FR_T + 0.012, TRIM, [5]);
+    box(dl - 0.11, dr + 0.11, FR_DOOR_H, FR_DOOR_H + 0.10, FR_FRONT - 0.019, zf + FR_T + 0.016, TRIM, [5]);
+
+    // battiscopa e riquadri in rilievo (falegnameria, come il bancone)
+    const rim = 0.045;
+    const frameZ = (x0, x1, y0, y1) => {                 // riquadro sulla facciata
+      const a = zf - 0.014, b = zf + 0.004;
+      box(x0, x1, y1 - rim, y1, a, b, TRIM);
+      box(x0, x1, y0, y0 + rim, a, b, TRIM);
+      box(x0, x0 + rim, y0 + rim, y1 - rim, a, b, TRIM);
+      box(x1 - rim, x1, y0 + rim, y1 - rim, a, b, TRIM);
+    };
+    for (const [a, b] of [[L, dl - 0.09], [dr + 0.09, R]]) {
+      box(a - 0.005, b + 0.005, 0, 0.12, zf - 0.02, zf + 0.004, TRIM);
+      frameZ(a + 0.07, b - 0.07, 0.22, 1.10);
+      frameZ(a + 0.07, b - 0.07, 1.20, 2.48);
+    }
+    const frameX = (x, s, z0, z1, y0, y1) => {           // riquadro su un fianco (s = lato esterno)
+      const a = Math.min(x - s * 0.004, x + s * 0.014), b = Math.max(x - s * 0.004, x + s * 0.014);
+      box(a, b, y1 - rim, y1, z0, z1, TRIM);
+      box(a, b, y0, y0 + rim, z0, z1, TRIM);
+      box(a, b, y0 + rim, y1 - rim, z0, z0 + rim, TRIM);
+      box(a, b, y0 + rim, y1 - rim, z1 - rim, z1, TRIM);
+    };
+    for (const s of [-1, 1]) {
+      const x = FR_X + s * (FR_HW + FR_T);
+      box(Math.min(x - s * 0.004, x + s * 0.02), Math.max(x - s * 0.004, x + s * 0.02), 0, 0.12, FR_FRONT + 0.002, zb - 0.002, TRIM);
+      const half = (zb - FR_FRONT) / 2;
+      for (const k of [0, 1]) {
+        const z0 = FR_FRONT + k * half + 0.10, z1 = FR_FRONT + (k + 1) * half - 0.10;
+        frameX(x, s, z0, z1, 0.22, 1.10);
+        frameX(x, s, z0, z1, 1.20, 2.48);
+      }
+    }
+
+    const woodMat = Remaster.material("shopPanel", { vertexColors: true, envMapIntensity: 0.45 }, 0.8);
+    woodMat.name = "camerinoLegno";                      // NON "shp…": non si cuoce, resta dal codice
+    const cabin = new T.Mesh(HumanKit.mergeParts(wood), woodMat);
+    grp.add(Baked.shade(cabin));                         // in Unreal fa ombra su muro e pavimento (05h3)
+
+    // fascia dell'insegna: tavola larga quanto il tetto, con una cornice sopra e una sotto
+    wood.length = 0;
+    const fl = L - FR_T - 0.08, fr = R + FR_T + 0.08;
+    box(fl, fr, FA_Y0 + 0.01, FA_Y1 - 0.01, FA_Z, 5.58, OUT, null, true);
+    box(fl - 0.012, fr + 0.012, FA_Y0, FA_Y0 + 0.04, FA_Z - 0.012, 5.572, TRIM);
+    box(fl - 0.025, fr + 0.025, FA_Y1 - 0.06, FA_Y1, FA_Z - 0.025, 5.588, TRIM);
+    grp.add(new T.Mesh(HumanKit.mergeParts(wood), woodMat));
+
+    // bastone d'ottone coi pomelli, dietro l'architrave
+    const ROD_Y = CU_TOP + 0.045;
+    HumanKit.putPart(brass, new T.CylinderGeometry(0.014, 0.014, CU_W + 0.16, 14), GOLD, FR_X, ROD_Y, -CU_Z, 0, 0, Math.PI / 2);
+    for (const s of [-1, 1]) {
+      HumanKit.putPart(brass, new T.SphereGeometry(0.026, 14, 10), GOLD, FR_X + s * (CU_W / 2 + 0.09), ROD_Y, -CU_Z);
+      // reggibastone: dalla facciata al bastone
+      HumanKit.putPart(brass, new T.CylinderGeometry(0.009, 0.009, CU_Z - zf - FR_T + 0.01, 8), GOLD,
+                       FR_X + s * (CU_W / 2 + 0.05), ROD_Y, -(CU_Z + zf + FR_T - 0.01) / 2, Math.PI / 2);
+    }
+    const brassMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.9 });
+    grp.add(new T.Mesh(HumanKit.mergeParts(brass), brassMat));
+
+    buildCurtain(grp, ROD_Y);
+
+    buildSign(grp, "WARDROBE");
+
+    parent.add(grp);
+  }
+
+  /* INSEGNA: lettere scatolate come quelle dei negozi, attaccate alla fascia
+     di legno. Ogni lettera è una scatola d'ottone (fianchi e bordo) con la
+     faccia di acrilico avorio accesa da dentro; attorno, un velo di luce calda
+     sul legno. Sagome ricavate dal canvas come tutte le lettere 3D (05b). */
+  function buildSign(parent, text) {
+    const FS = 200, CAP = FS * 0.716, SQ = 0.76;          // px; SQ = lettere strette, da insegna
+    const TRACK = FS * 0.05, PAD = Math.round(FS * 0.16);   // PAD: il velo di luce resta dentro la fascia
+    const FONT = "900 " + FS + 'px "Arial Black","Segoe UI",Impact,sans-serif';
+    const m = makeCanvas(8, 8).getContext("2d");
+    m.font = FONT;
+    // posizione di ogni lettera (con la crenatura della coppia: "WA" non si apre)
+    const pens = [];
+    let pen = 0;
+    for (let i = 0; i < text.length; i++) {
+      pens.push(pen);
+      const next = text[i + 1] || "";
+      pen += (m.measureText(text[i] + next).width - (next ? m.measureText(next).width : 0)) * SQ + (next ? TRACK : 0);
+    }
+    const W = Math.ceil(pen) + PAD * 2, H = Math.ceil(CAP) + PAD * 2;
+
+    const draw = (g, each) => {
+      g.font = FONT; g.textAlign = "left"; g.textBaseline = "alphabetic";
+      for (let i = 0; i < text.length; i++) {
+        g.save();
+        g.translate(PAD + pens[i], PAD + CAP);
+        g.scale(SQ, 1);
+        each(g, text[i]);
+        g.restore();
+      }
+    };
+    // sagome delle lettere, ristrette di `inset` px (la faccia dentro il bordo)
+    const shapesOf = (inset) => {
+      const g = makeCanvas(W, H).getContext("2d");
+      g.fillStyle = "#fff";
+      draw(g, (q, ch) => q.fillText(ch, 0, 0));
+      if (inset) {
+        g.globalCompositeOperation = "destination-out";
+        g.lineWidth = inset * 2; g.lineJoin = "miter"; g.miterLimit = 3;
+        draw(g, (q, ch) => q.strokeText(ch, 0, 0));
+      }
+      const data = g.getImageData(0, 0, W, H).data;
+      const vec = (loop, ccw) => Contour.ensureWinding(Contour.refineSharp(loop, H), ccw).map((p) => new T.Vector2(p[0], p[1]));
+      return Contour.classify(Contour.marchingSquares((x, y) => data[(y * W + x) * 4 + 3] > 128 ? 1 : 0, W, H)).map((l) => {
+        const shape = new T.Shape(vec(l.loop, true));
+        for (const h of l.holes) shape.holes.push(new T.Path(vec(h, false)));
+        return shape;
+      });
     };
 
-    /* ---------- fondo in feltro con le pozze di luce ---------- */
-    {
-      const innerH = SC_GLASS_TOP - SC_BASE_H;
-      const CW = LOW ? 512 : 1024, CH = Math.round(CW * innerH / innerW);
-      // feltro: grigio-antracite caldo con grana fine
-      const fc = makeCanvas(CW, CH), fg = fc.getContext("2d");
-      fg.fillStyle = "#2a2522"; fg.fillRect(0, 0, CW, CH);
-      for (let i = 0; i < (LOW ? 5000 : 16000); i++) {
-        fg.fillStyle = Math.random() < 0.5 ? "rgba(0,0,0,0.10)" : "rgba(255,240,220,0.035)";
-        fg.fillRect(Math.random() * CW, Math.random() * CH, 1 + Math.random() * 1.5, 1 + Math.random() * 1.5);
-      }
-      // luce: fascia calda in cima a ogni fila (il LED sta sotto il ripiano
-      // sopra) + un alone tondo dietro ogni palla
-      const ec = makeCanvas(CW, CH), eg = ec.getContext("2d");
-      eg.fillStyle = "#000"; eg.fillRect(0, 0, CW, CH);
-      const sx = CW / innerW, sy = CH / innerH;
-      const toPx = (x, y) => [(x - (xL + SC_SIDE_T)) * sx, CH - (y - SC_BASE_H) * sy];
-      for (let r = 0; r < SC_ROWS; r++) {
-        const yTop = shelfY(r + 1), yBot = shelfY(r);
-        const [, pyTop] = toPx(0, yTop), [, pyBot] = toPx(0, yBot);
-        const lg = eg.createLinearGradient(0, pyTop, 0, pyBot);
-        lg.addColorStop(0.00, "rgba(255,236,205,0.55)");
-        lg.addColorStop(0.35, "rgba(255,226,190,0.16)");
-        lg.addColorStop(1.00, "rgba(255,220,180,0.02)");
-        eg.fillStyle = lg; eg.fillRect(0, pyTop, CW, pyBot - pyTop);
-        for (let b = 0; b < SC_BAYS; b++) for (let k = 0; k < SC_PER_BAY; k++) {
-          const bx = bayX(b) + (k - (SC_PER_BAY - 1) / 2) * (bayW / SC_PER_BAY);
-          const [px, py] = toPx(bx, yBot + SC_STAND_H + R * 1.15);
-          const rad = R * 2.6 * sx;
-          const rg = eg.createRadialGradient(px, py, 0, px, py, rad);
-          rg.addColorStop(0, "rgba(255,232,200,0.50)");
-          rg.addColorStop(0.5, "rgba(255,222,185,0.18)");
-          rg.addColorStop(1, "rgba(255,215,175,0)");
-          eg.fillStyle = rg; eg.fillRect(px - rad, py - rad, rad * 2, rad * 2);
-        }
-      }
-      const back = new T.Mesh(
-        new T.PlaneGeometry(innerW, innerH),
-        new T.MeshStandardMaterial({
-          map: canvasTexture(fc, true), roughness: 0.95, metalness: 0,
-          emissive: 0xffffff, emissiveMap: canvasTexture(ec, true), emissiveIntensity: 0.85
-        })
-      );
-      back.position.set(0, (SC_BASE_H + SC_GLASS_TOP) / 2, zBack + 0.025);
-      g.add(back);
-    }
+    const k = SG_W / Math.max(1, pen);                    // px → metri
+    const body = new T.ExtrudeGeometry(shapesOf(0), { depth: SG_D / k, bevelEnabled: false });
+    const face = new T.ExtrudeGeometry(shapesOf(CAP * 0.045), { depth: 0.006 / k, bevelEnabled: false });
+    body.computeBoundingBox();
+    const bb = body.boundingBox, ok = isFinite(bb.min.x);
+    const cx = ok ? (bb.min.x + bb.max.x) / 2 : W / 2, cy = ok ? (bb.min.y + bb.max.y) / 2 : H / 2;
+    const place = (g, z) => g.translate(-cx, -cy, 0).scale(k, k, k).translate(FR_X, SG_Y, z);
+    const z0 = -FA_Z + 0.004;
+    place(body, z0);
+    place(face, z0 + SG_D);                               // sporge 6 mm: il bordo d'ottone la incornicia
 
-    /* ---------- carcassa in noce ---------- */
-    const fullH = SC_GLASS_TOP + SC_CROWN_H;
-    // fianchi esterni (tutta altezza)
-    for (const sxSide of [-1, 1]) {
-      box(SC_SIDE_T, fullH, SC_D, walnut, sxSide * (SC_W / 2 - SC_SIDE_T / 2), fullH / 2, zMid);
-    }
-    // schienale dietro il feltro (chiude il mobile); 1 cm più stretto per lato: le
-    // teste finiscono dentro i fianchi, non a filo della loro faccia esterna (z-fighting)
-    box(SC_W - 0.02, fullH, 0.02, walnutDark, 0, fullH / 2, zBack + 0.01);
-    // montanti fra le campate (solo vano a vetri)
-    for (let b = 0; b < SC_BAYS - 1; b++) {
-      const mx = bayX(b) + bayW / 2 + SC_MULL_T / 2;
-      box(SC_MULL_T, SC_GLASS_TOP - SC_BASE_H, SC_D - 0.04, walnut, mx, (SC_BASE_H + SC_GLASS_TOP) / 2, zMid - 0.02);
-    }
-
-    /* ---------- zoccolo chiuso con ante ---------- */
-    box(SC_W - 0.02, 0.07, SC_D - 0.02, new T.MeshStandardMaterial({ color: 0x15100c, roughness: 0.6 }),
-        0, 0.035, zMid - 0.02);                                   // battiscopa scuro arretrato (teste dentro i fianchi)
-    // il mobile sta FRA i fianchi e finisce 4 mm sotto il piano dello zoccolo: la sua
-    // faccia davanti e quella di sopra non stanno sullo stesso piano di fianchi e piano (z-fighting)
-    box(innerW, SC_BASE_H - 0.074, SC_D, walnut, 0, 0.07 + (SC_BASE_H - 0.074) / 2, zMid);
-    box(SC_W + 0.04, 0.035, SC_D + 0.03, walnutDark, 0, SC_BASE_H - 0.0175, zMid + 0.005);   // piano dello zoccolo
-    for (let b = 0; b < SC_BAYS; b++) {
-      const cx = bayX(b);
-      // anta riquadrata: pannello leggermente rientrato + cornice in rilievo
-      const doorH = SC_BASE_H - 0.07 - 0.08, doorY = 0.07 + 0.04 + doorH / 2;
-      // pannello 2 mm dentro la cornice su ogni lato: niente facce a filo con la cornice (z-fighting)
-      box(bayW - 0.064, doorH - 0.004, 0.012, walnutDark, cx, doorY, zFront + 0.004);
-      const fr = 0.035;
-      box(bayW - 0.06, fr, 0.022, walnut, cx, doorY + doorH / 2 - fr / 2, zFront + 0.01);
-      box(bayW - 0.06, fr, 0.022, walnut, cx, doorY - doorH / 2 + fr / 2, zFront + 0.01);
-      box(fr, doorH, 0.022, walnut, cx - (bayW - 0.06) / 2 + fr / 2, doorY, zFront + 0.01);
-      box(fr, doorH, 0.022, walnut, cx + (bayW - 0.06) / 2 - fr / 2, doorY, zFront + 0.01);
-      // maniglia a barra in ottone con due piedini
-      const hy = doorY + doorH * 0.18;
-      const bar = new T.Mesh(new T.CylinderGeometry(0.009, 0.009, 0.26, 12), brass);
-      bar.rotation.z = Math.PI / 2; bar.position.set(cx, hy, zFront + 0.05); g.add(bar);
-      for (const s of [-1, 1]) {
-        const foot = new T.Mesh(new T.CylinderGeometry(0.006, 0.006, 0.04, 8), brass);
-        foot.rotation.x = Math.PI / 2; foot.position.set(cx + s * 0.11, hy, zFront + 0.03); g.add(foot);
-      }
-    }
-
-    /* ---------- cielo del vano + cornice superiore ---------- */
-    box(SC_W - 0.01, 0.03, SC_D - 0.02, walnutDark, 0, SC_GLASS_TOP + 0.015, zMid - 0.01);
-    box(SC_W + 0.06, SC_CROWN_H - 0.06, SC_D + 0.04, walnut, 0, SC_GLASS_TOP + 0.03 + (SC_CROWN_H - 0.06) / 2, zMid + 0.01);
-    box(SC_W + 0.14, 0.035, SC_D + 0.09, walnutDark, 0, fullH - 0.0175, zMid + 0.03);           // cimasa sporgente
-    box(SC_W + 0.08, 0.012, 0.006, brass, 0, SC_GLASS_TOP + 0.09, zFront + 0.034);               // filo d'ottone
-
-    /* ---------- ripiani di cristallo, reggimensole, LED ---------- */
-    const shelfD = SC_D - 0.08;
-    const shelfZ = zBack + 0.04 + shelfD / 2;
-    for (let r = 1; r < SC_ROWS; r++) {
-      const y = shelfY(r);
-      for (let b = 0; b < SC_BAYS; b++) {
-        const cx = bayX(b);
-        const sh = box(bayW - 0.01, SC_SHELF_T, shelfD, shelfGlass, cx, y - SC_SHELF_T / 2, shelfZ);
-        sh.renderOrder = 3;
-        // bordo frontale verde del cristallo
-        box(bayW - 0.01, SC_SHELF_T, 0.004, glassEdge, cx, y - SC_SHELF_T / 2, shelfZ + shelfD / 2 + 0.002);
-        // reggimensole cromati (4 per ripiano)
-        for (const sx of [-1, 1]) for (const fz of [0.2, 0.8]) {
-          const peg = new T.Mesh(new T.CylinderGeometry(0.006, 0.006, 0.03, 8), chrome);
-          peg.rotation.z = Math.PI / 2;
-          peg.position.set(cx + sx * (bayW / 2 - 0.012), y - SC_SHELF_T - 0.006, zBack + 0.04 + shelfD * fz);
-          g.add(peg);
-        }
-      }
-    }
-    // profilo LED: sotto ogni ripiano e sotto il cielo, sul filo anteriore
-    for (let r = 1; r <= SC_ROWS; r++) {
-      const y = r === SC_ROWS ? SC_GLASS_TOP : shelfY(r) - SC_SHELF_T;
-      for (let b = 0; b < SC_BAYS; b++) {
-        const cx = bayX(b);
-        box(bayW - 0.04, 0.012, 0.022, alu, cx, y - 0.006, zFront - 0.07);
-        box(bayW - 0.06, 0.003, 0.014, ledMat, cx, y - 0.0135, zFront - 0.07);
-      }
-    }
-
-    /* ---------- palle esposte + anellini + ombre di contatto ---------- */
-    const total = SC_BAYS * SC_ROWS * SC_PER_BAY;
-    const ballMat = _ballNormalMat.clone();          // un solo materiale per ora: le skin dopo
-    const ringGeo = new T.TorusGeometry(R * 0.42, 0.0055, 8, 28);
-    const stands = new T.InstancedMesh(ringGeo, chrome, total);
-    const stemGeo = new T.CylinderGeometry(R * 0.42, R * 0.46, SC_STAND_H - 0.006, 24, 1, true);
-    const stems = new T.InstancedMesh(stemGeo, new T.MeshPhysicalMaterial({
-      color: 0xf2f6fa, transparent: true, opacity: 0.35, roughness: 0.08, clearcoat: 1, depthWrite: false
-    }), total);
-    // ombra di contatto: disco con sfumatura radiale scura
-    const shc = makeCanvas(128, 128), shg = shc.getContext("2d");
-    const srg = shg.createRadialGradient(64, 64, 0, 64, 64, 64);
-    srg.addColorStop(0, "rgba(0,0,0,0.55)"); srg.addColorStop(0.45, "rgba(0,0,0,0.25)"); srg.addColorStop(1, "rgba(0,0,0,0)");
-    shg.fillStyle = srg; shg.fillRect(0, 0, 128, 128);
-    const shadows = new T.InstancedMesh(
-      new T.PlaneGeometry(R * 2.4, R * 2.4).rotateX(-Math.PI / 2),
-      new T.MeshBasicMaterial({ map: canvasTexture(shc, false), transparent: true, depthWrite: false }),
-      total
+    parent.add(
+      new T.Mesh(body, new T.MeshStandardMaterial({ color: 0xb58a3a, roughness: 0.32, metalness: 0.85 })),
+      new T.Mesh(face, new T.MeshStandardMaterial({
+        color: 0xfff1da, roughness: 0.4, metalness: 0, envMapIntensity: 0.3,
+        emissive: 0xffdcaa, emissiveIntensity: 0.6
+      }))
     );
-    shadows.renderOrder = 1;
-    const m4 = new T.Matrix4(), q = new T.Quaternion(), one = new T.Vector3(1, 1, 1), p = new T.Vector3();
-    const qRing = new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), Math.PI / 2);
-    let n = 0;
-    const ballZ = shelfZ + 0.01;
-    for (let r = 0; r < SC_ROWS; r++) {
-      const y0 = shelfY(r);
-      for (let b = 0; b < SC_BAYS; b++) {
-        for (let k = 0; k < SC_PER_BAY; k++) {
-          const x = bayX(b) + (k - (SC_PER_BAY - 1) / 2) * (bayW / SC_PER_BAY);
-          // palla: rotazione a caso (cuciture tutte diverse, come in un vero negozio)
-          const bm = new T.Mesh(ballMesh.geometry, ballMat);
-          bm.position.set(x, y0 + SC_STAND_H + R * 0.92, ballZ);
-          bm.rotation.set(Math.random() * Math.PI * 2, Math.random() * Math.PI * 2, Math.random() * Math.PI * 2);
-          bm.userData = { bay: b, row: r, slot: k };
-          g.add(bm);
-          showcaseBalls.push(bm);
-          // anellino cromato + colletto trasparente
-          p.set(x, y0 + SC_STAND_H, ballZ);
-          stands.setMatrixAt(n, m4.compose(p, qRing, one));
-          p.set(x, y0 + (SC_STAND_H - 0.006) / 2, ballZ);
-          stems.setMatrixAt(n, m4.compose(p, q.identity(), one));
-          p.set(x, y0 + 0.0015, ballZ);
-          shadows.setMatrixAt(n, m4.compose(p, q.identity(), one));
-          n++;
-        }
+
+    // velo di luce sulla fascia: la scritta sfocata, sommata al legno
+    const q = LOW ? 0.25 : 0.5, gc = makeCanvas(Math.ceil(W * q), Math.ceil(H * q)), g = gc.getContext("2d");
+    g.fillStyle = "#000"; g.fillRect(0, 0, gc.width, gc.height);
+    g.shadowColor = "#ffc27a"; g.shadowBlur = PAD * 0.62 * q;
+    g.shadowOffsetX = gc.width * 2;                       // si disegna fuori dal foglio: resta solo l'alone
+    g.setTransform(q, 0, 0, q, -gc.width * 2, 0);
+    g.fillStyle = "#fff";
+    draw(g, (p, ch) => p.fillText(ch, 0, 0));
+    const glow = new T.Mesh(new T.PlaneGeometry(W * k, H * k), new T.MeshBasicMaterial({
+      map: canvasTexture(gc, true), color: 0x8c8c8c, transparent: true, blending: T.AdditiveBlending, depthWrite: false
+    }));
+    glow.position.set(FR_X + (W / 2 - cx) * k, SG_Y + (H / 2 - cy) * k, z0 - 0.002);
+    parent.add(glow);
+
+    // lettere solide per la palla: una lastra sola, spessa quanto loro
+    fitSolids.push({ x0: FR_X - SG_W / 2, x1: FR_X + SG_W / 2, y0: SG_Y - SG_H / 2, y1: SG_Y + SG_H / 2,
+                     z0: FA_Z - SG_D, z1: FA_Z });
+  }
+
+  /* velluto: trama fitta + pelo irregolare; il colore lo dà il materiale */
+  function velvetTextures() {
+    const S = LOW ? 128 : 256, c = makeCanvas(S, S), g = c.getContext("2d");
+    g.fillStyle = "#c8c8c8"; g.fillRect(0, 0, S, S);
+    for (let y = 0; y < S; y += 2) for (let x = (y >> 1) % 2; x < S; x += 2) {
+      const v = 165 + Math.random() * 80 | 0;
+      g.fillStyle = "rgb(" + v + "," + v + "," + v + ")";
+      g.fillRect(x, y, 1, 2);
+    }
+    const out = [canvasTexture(c, true), heightToNormal(c, 0.8)];
+    for (const t of out) t.wrapS = t.wrapT = T.RepeatWrapping;
+    return out;
+  }
+
+  function buildCurtain(grp, rodY) {
+    const geo = new T.PlaneGeometry(1, 1, CU_NX, CU_NY);      // u da sinistra, righe dall'alto
+    const uv = geo.attributes.uv, n = uv.count, hgt = CU_TOP - CU_BOT;
+    // fondo delle pieghe in ombra: visto da fuori sono le valli, da dentro le creste
+    const colF = new Float32Array(n * 3), colB = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      const u = uv.getX(i), s = Math.sin(u * CU_FOLDS * Math.PI * 2);
+      for (let k = 0; k < 3; k++) { colF[i * 3 + k] = 0.66 + 0.34 * s; colB[i * 3 + k] = 0.5 - 0.22 * s; }
+      uv.setXY(i, u * CU_CLOTH / 0.35, uv.getY(i) * hgt / 0.35);
+    }
+    geo.attributes.position.setUsage(T.DynamicDrawUsage);
+    geo.attributes.normal.setUsage(T.DynamicDrawUsage);
+    geo.setAttribute("color", new T.BufferAttribute(colF, 3));
+    // il telo cambia forma ma sta sempre qui dentro: niente ricalcoli per il culling
+    geo.boundingSphere = new T.Sphere(new T.Vector3(FR_X, (CU_TOP + CU_BOT) / 2, -CU_Z), 1.9);
+    const back = new T.BufferGeometry();                      // stessi vertici, ombre del rovescio
+    back.setIndex(geo.index);
+    for (const k of ["position", "normal", "uv"]) back.setAttribute(k, geo.attributes[k]);
+    back.setAttribute("color", new T.BufferAttribute(colB, 3));
+    back.boundingSphere = geo.boundingSphere;
+
+    const [map, normalMap] = velvetTextures();
+    const cloth = (side) => new T.MeshPhysicalMaterial({
+      map, normalMap, color: 0x7d1420, vertexColors: true, side,
+      roughness: 0.95, metalness: 0, envMapIntensity: 0.35,
+      sheen: 0.6, sheenRoughness: 0.45, sheenColor: new T.Color(0xc04a52)
+    });
+    grp.add(new T.Mesh(geo, cloth(T.FrontSide)), new T.Mesh(back, cloth(T.BackSide)));
+    curtain.geo = geo;
+
+    // un anello per piega, infilato nel bastone
+    curtain.rings = new T.InstancedMesh(new T.TorusGeometry(0.026, 0.005, 8, 20).rotateY(Math.PI / 2),
+      new T.MeshStandardMaterial({ color: 0xc9a046, roughness: 0.28, metalness: 0.9 }), CU_FOLDS);
+    curtain.rings.frustumCulled = false;
+    curtain.rings.userData.y = rodY - 0.012;
+    grp.add(curtain.rings);
+    poseCurtain();
+  }
+
+  // larghezza occupata dalla tenda a questa apertura
+  const curtainSpan = () => CU_W * (1 - (1 - CU_PACKED) * curtain.open);
+
+  const _cuM = new T.Matrix4();
+  function poseCurtain() {
+    const C = curtain, P = C.geo.attributes.position, N = C.geo.attributes.normal;
+    const pa = P.array, na = N.array, span = curtainSpan();
+    // piega a zig-zag: mezza piega di stoffa su mezza piega di spazio → profondità
+    const half = span / (2 * CU_FOLDS), cloth = CU_CLOTH / (2 * CU_FOLDS);
+    const A = 0.5 * Math.sqrt(Math.max(0, cloth * cloth - half * half));
+    const w = CU_FOLDS * Math.PI * 2;
+    let i = 0;
+    for (let j = 0; j <= CU_NY; j++) {
+      const v = j / CU_NY, y = CU_TOP + (CU_BOT - CU_TOP) * v;
+      const amp = A * (0.8 + 0.2 * v), sway = C.lag * v * v, hang = Math.sqrt(v);
+      for (let k = 0; k <= CU_NX; k++, i += 3) {
+        const u = k / CU_NX;
+        const x = CU_XL + u * span + sway * (0.25 + 0.75 * u);
+        const ex = (x - C.kx) / 0.42, ey = (y - C.ky) / 0.55;
+        const bulge = C.kick ? C.kick * hang * Math.exp(-ex * ex - ey * ey) : 0;
+        pa[i] = x; pa[i + 1] = y; pa[i + 2] = -CU_Z + amp * Math.sin(u * w) + bulge;
+        // normale = perpendicolare alla piega (+ il rigonfiamento del colpo)
+        const dz = amp * w * Math.cos(u * w) / span - bulge * 2 * ex / 0.42;
+        const dy = -bulge * 2 * ey / 0.55;
+        const l = 1 / Math.hypot(dz, dy, 1);
+        na[i] = -dz * l; na[i + 1] = -dy * l; na[i + 2] = l;
       }
     }
-    for (const im of [stands, stems, shadows]) { im.instanceMatrix.needsUpdate = true; g.add(im); }
-
-    /* ---------- ante di vetro frontali ---------- */
-    // riflessi obliqui (piano additivo): due bande morbide per campata
-    const rc = makeCanvas(256, 512), rg2 = rc.getContext("2d");
-    rg2.clearRect(0, 0, 256, 512);
-    const band = (x0, w, a) => {
-      const lg = rg2.createLinearGradient(x0, 0, x0 + w, 0);
-      lg.addColorStop(0, "rgba(255,255,255,0)");
-      lg.addColorStop(0.5, "rgba(255,255,255," + a + ")");
-      lg.addColorStop(1, "rgba(255,255,255,0)");
-      rg2.save(); rg2.translate(128, 256); rg2.transform(1, 0, -0.45, 1, 0, 0); rg2.translate(-128, -256);
-      rg2.fillStyle = lg; rg2.fillRect(x0, -200, w, 912); rg2.restore();
-    };
-    band(40, 70, 0.55); band(130, 26, 0.35);
-    const reflTex = canvasTexture(rc, false);
-    const glassH = SC_GLASS_TOP - SC_BASE_H;
-    for (let b = 0; b < SC_BAYS; b++) {
-      const cx = bayX(b);
-      const pane = new T.Mesh(new T.PlaneGeometry(bayW, glassH), frontGlass);
-      pane.position.set(cx, SC_BASE_H + glassH / 2, zFront - 0.012);
-      pane.renderOrder = 4;
-      g.add(pane);
-      const refl = new T.Mesh(new T.PlaneGeometry(bayW, glassH), new T.MeshBasicMaterial({
-        map: reflTex, transparent: true, opacity: 0.16, blending: T.AdditiveBlending,
-        depthWrite: false, toneMapped: false
-      }));
-      refl.position.set(cx, SC_BASE_H + glassH / 2, zFront - 0.010);
-      refl.renderOrder = 5;
-      if (b % 2) refl.scale.x = -1;                // le campate non si ripetono identiche
-      g.add(refl);
-      // telaio in alluminio dell'anta (traversi e montanti sottili)
-      box(bayW, 0.025, 0.02, alu, cx, SC_BASE_H + 0.0125, zFront - 0.012);
-      box(bayW, 0.025, 0.02, alu, cx, SC_GLASS_TOP - 0.0125, zFront - 0.012);
-      for (const s of [-1, 1]) box(0.018, glassH, 0.02, alu, cx + s * (bayW / 2 - 0.009), SC_BASE_H + glassH / 2, zFront - 0.012);
-      // serratura cromata sul traverso basso
-      const lock = new T.Mesh(new T.CylinderGeometry(0.011, 0.011, 0.012, 16), chrome);
-      lock.rotation.x = Math.PI / 2; lock.position.set(cx, SC_BASE_H + 0.0125, zFront + 0.002);
-      g.add(lock);
+    P.needsUpdate = N.needsUpdate = true;
+    for (let r = 0; r < CU_FOLDS; r++) {
+      _cuM.makeTranslation(CU_XL + (r + 0.25) / CU_FOLDS * span, C.rings.userData.y, -CU_Z);
+      C.rings.setMatrixAt(r, _cuM);
     }
+    C.rings.instanceMatrix.needsUpdate = true;
+  }
 
-    parent.add(g);
-    return g;
+  function updateCurtain(dt) {
+    const C = curtain, goal = curtainGoal();
+    if (C.rest && goal === C.open) return;
+    // passi corti: le molle restano stabili anche con un frame lungo
+    const n = Math.max(1, Math.ceil(dt * 120)), h = dt / n;
+    for (let i = 0; i < n; i++) {
+      C.vel += ((goal - C.open) * 14 - C.vel * 7.5) * h;          // scorre, senza rimbalzo
+      C.open += C.vel * h;
+      C.lagV += ((C.vel * 0.16 - C.lag) * 55 - C.lagV * 5) * h;   // l'orlo insegue e dondola
+      C.lag += C.lagV * h;
+      C.kickV += (-C.kick * 60 - C.kickV * 6) * h;
+      C.kick += C.kickV * h;
+    }
+    C.rest = Math.abs(goal - C.open) < 5e-4 && Math.abs(C.vel) < 2e-3 &&
+             Math.abs(C.lag) + Math.abs(C.lagV) < 2e-3 && Math.abs(C.kick) + Math.abs(C.kickV) < 2e-3;
+    if (C.rest) { C.open = goal; C.vel = C.lag = C.lagV = C.kick = C.kickV = 0; }
+    poseCurtain();
+  }
+
+  /* ---------- entrare e uscire ---------- */
+  const fitNear = (z) => Math.abs(playerSpot.x - FR_X) < 0.05 && Math.abs(playerSpot.z - z) < 0.05;
+  const fitInside = () => Math.abs(playerSpot.x - FR_X) < FR_HW && playerSpot.z > CU_Z;
+  // tenda chiusa col giocatore dentro: la sala non si vede (e non si tocca, es. il TV)
+  const fitHidden = () => fitInside() && curtain.open < 0.5;
+
+  function curtainGoal() {
+    switch (fit.phase) {
+      case "opening": case "entering": case "unveil": case "leaving": return 1;
+      case "turning": return fit.t < 0.35 ? 1 : 0;                // si chiude quando la si ha davanti
+      case "out":                                                 // camminata interrotta sulla soglia
+        return Math.abs(playerSpot.x - FR_X) < FR_HW && playerSpot.z > FR_STOP_Z + 0.3 ? 1 : 0;
+    }
+    return 0;
+  }
+
+  const _fitRay = new T.Raycaster(), _fitNdc = new T.Vector2(), _fitHit = new T.Vector3();
+  const _fitBox = new T.Box3(new T.Vector3(FR_X - FR_HW - FR_T, 0, -SHOP_D),
+                             new T.Vector3(FR_X + FR_HW + FR_T, FA_Y1, -FA_Z));
+  function fitTouched(p) {
+    _fitNdc.set((p.x / window.innerWidth) * 2 - 1, -(p.y / window.innerHeight) * 2 + 1);
+    camera.updateMatrixWorld();
+    _fitRay.setFromCamera(_fitNdc, camera);
+    return !!_fitRay.ray.intersectBox(_fitBox, _fitHit);
+  }
+  function setFit(phase) { fit.phase = phase; fit.t = 0; }
+
+  /* Doppio tocco nel negozio (FloorMove, rail.tap): true = è per il camerino.
+     Da fuori conta solo se si tocca la cabina; da dentro, ovunque, si esce. */
+  function fittingTap(p) {
+    switch (fit.phase) {
+      case "entering": case "turning": case "unveil": case "leaving": return true;   // sta già passando
+      case "in":
+        // prima ci si mette dritti verso la tenda, mentre si apre
+        if (FloorMove.walkTo(FR_X, FR_IN_Z, Math.PI, 0.6)) setFit("unveil");
+        return true;
+    }
+    if (!fitTouched(p)) { setFit("out"); return false; }          // pavimento: il binario di sempre
+    if (FloorMove.walkTo(FR_X, FR_STOP_Z, 0)) setFit("approach");
+    return true;
+  }
+
+  function updateFitting(dt) {
+    fit.t += dt;
+    const walking = FloorMove.walking();
+    const ready = ball.state === "ready" && !drag.active;         // se tira, il passaggio si ferma lì
+    const lost = () => setFit(fitInside() ? "in" : "out");
+    switch (fit.phase) {
+      case "approach":
+        if (!walking) { if (fitNear(FR_STOP_Z)) setFit("opening"); else lost(); }
+        break;
+      case "opening":
+        if (!ready || !fitNear(FR_STOP_Z)) lost();
+        else if (curtain.open > 0.85 && FloorMove.walkTo(FR_X, FR_IN_Z, 0)) setFit("entering");
+        break;
+      case "entering":
+        if (walking) break;
+        if (fitNear(FR_IN_Z) && FloorMove.walkTo(FR_X, FR_IN_Z, Math.PI, 0.9)) setFit("turning");
+        else lost();
+        break;
+      case "turning":
+        if (!walking) lost();
+        break;
+      case "in":
+        if (!fitInside()) setFit("out");                          // SOSTITUZIONE: è uscito da solo
+        break;
+      case "unveil":
+        if (walking) break;
+        if (!ready || !fitNear(FR_IN_Z)) lost();
+        else if (curtain.open > 0.85 && FloorMove.walkTo(FR_X, FR_STOP_Z, Math.PI)) setFit("leaving");
+        break;
+      case "leaving":
+        if (walking) break;
+        if (fitNear(FR_STOP_Z) && FloorMove.walkTo(FR_X, 0, 0)) setFit("home");
+        else lost();
+        break;
+      case "home":
+        if (!walking) lost();
+        break;
+      default:
+        if (!walking && fitInside()) setFit("in");                // SOSTITUZIONE: ci è finito dentro
+    }
+    updateCurtain(dt);
+  }
+
+  // ingresso nel negozio: tenda chiusa e ferma
+  function resetFitting() {
+    setFit("out");
+    Object.assign(curtain, { open: 0, vel: 0, lag: 0, lagV: 0, kick: 0, kickV: 0, rest: true });
+    if (curtain.geo) poseCurtain();
+  }
+
+  /* ---------- palla contro il camerino ----------
+     Pareti, tetto, fascia e insegna: scatole rigide. Tenda: scatola sottile che la ferma quasi
+     del tutto e si gonfia nel punto colpito. */
+  const _fitCloth = { x0: CU_XL, x1: 0, y0: CU_BOT, y1: CU_TOP, z0: CU_Z - 0.03, z1: CU_Z + 0.03 };
+  function ballVsBox(b, rest, keep) {                             // ritorna la velocità d'urto (0 = niente)
+    const cx = Math.max(b.x0, Math.min(b.x1, ball.x));
+    const cy = Math.max(b.y0, Math.min(b.y1, ball.y));
+    const cz = Math.max(b.z0, Math.min(b.z1, ball.z));
+    const dx = ball.x - cx, dy = ball.y - cy, dz = ball.z - cz;
+    const d2 = dx * dx + dy * dy + dz * dz;
+    if (d2 >= ball.r * ball.r || d2 < 1e-10) return 0;
+    const d = Math.sqrt(d2), nx = dx / d, ny = dy / d, nz = dz / d;
+    ball.x = cx + nx * ball.r; ball.y = cy + ny * ball.r; ball.z = cz + nz * ball.r;
+    const vn = ball.vx * nx + ball.vy * ny + ball.vz * nz;
+    if (vn >= 0) return 0;
+    // componente lungo la normale rimbalzata, quella lungo la superficie frenata
+    ball.vx = (ball.vx - vn * nx) * keep - rest * vn * nx;
+    ball.vy = (ball.vy - vn * ny) * keep - rest * vn * ny;
+    ball.vz = (ball.vz - vn * nz) * keep - rest * vn * nz;
+    return -vn;
+  }
+  function collideFitting() {
+    if (ball.state !== "flying" && ball.state !== "done") return;
+    const m = ball.r + 0.1;
+    if (ball.x < FR_X - FR_HW - FR_T - m || ball.x > FR_X + FR_HW + FR_T + m ||
+        ball.z < FA_Z - SG_D - m || ball.y > FA_Y1 + m) return;
+    for (const b of fitSolids) {
+      const v = ballVsBox(b, 0.5, 0.97);
+      if (v > 0.6) AudioFX.playBoard(Math.min(1, v / 5) * 0.4);
+    }
+    const vz = ball.vz;
+    _fitCloth.x1 = CU_XL + curtainSpan();
+    const v = ballVsBox(_fitCloth, 0.08, 0.8);
+    if (v > 0.3) {
+      curtain.kx = ball.x; curtain.ky = ball.y;
+      curtain.kickV = -Math.sign(vz) * Math.min(1.8, v * 0.28);   // verso della palla (three z = -fisica)
+      curtain.rest = false;
+    }
   }
   /* =========================================================
      COSTRUZIONE DEL CANESTRO-PREMIO
@@ -54806,6 +54971,8 @@ function buildShopkeeper(opts) {
     collideScreen();
     // pareti perimetrali + soffitto (tengono la palla dentro la stanza)
     collideRoom();
+    // camerino accanto al bancone: pareti rigide, tenda morbida
+    collideFitting();
 
     if (ball.state !== "flying" && ball.state !== "done") return;
     if (doorState.opened || doorState.hitCooldown > 0) return;
@@ -54889,6 +55056,8 @@ function buildShopkeeper(opts) {
 
     // il banchetto attivo è quello del negozio (il covo segreto usa il suo)
     useStall(shopStall);
+
+    resetFitting();                          // camerino: fuori, tenda chiusa
 
     // reset presentazione acquisto: camera libera, icona e prompt spenti
     purchaseCam.phase = "off"; purchaseCam.blend = 0;
@@ -54974,6 +55143,7 @@ function buildShopkeeper(opts) {
     updateBuyPrompt();
     updateEntranceSign(dt, t);
     updatePoorTaunt(dt);
+    updateFitting(dt);
   }
 
   /* Titolo d'ingresso "$HOP": stessa tempistica del titolo del livello balena
@@ -55104,6 +55274,7 @@ function buildShopkeeper(opts) {
     if (inventoryCam.phase === "out") return false;   // sta già rientrando
     if (!screenMesh || !screenMesh.visible || screenBroken) return false;
     if (level.transitioning || game.buyOpen) return false;
+    if (fitHidden()) return false;                    // chiuso nel camerino: lo schermo non si vede
     _invNdc.x =  (p.x / window.innerWidth)  * 2 - 1;
     _invNdc.y = -(p.y / window.innerHeight) * 2 + 1;
     _invRay.setFromCamera(_invNdc, camera);
@@ -55124,7 +55295,8 @@ function buildShopkeeper(opts) {
   return {
     id: "shop",
     substBounds: [-SHOP_W / 2 + 0.7, SHOP_W / 2 - 0.7, 0.3, SHOP_D - 0.7],   // SOSTITUZIONE
-    walkRail: FloorMove.rail(-SHOP_W / 2 + 0.7, SHOP_W / 2 - 0.7),          // movimento standard (09c)
+    // movimento standard (09c) + doppio tocco sul camerino per entrarci/uscirne
+    walkRail: Object.assign(FloorMove.rail(-SHOP_W / 2 + 0.7, SHOP_W / 2 - 0.7), { tap: fittingTap }),
     enter, exit, update,
     noFlyingPowerups: true,       // negozio: niente canestro vero, niente pickup volanti (10b)
     cameraOverride: shopCameraOverride,
@@ -55142,7 +55314,7 @@ function buildShopkeeper(opts) {
 
 /* Cutscene di ingresso nel negozio (chiamata da takeShopPortal, 13-portal.js) */
 function startShopTeleport() {
-  runTransition(() => switchLevel(shopLevel), "NEL NEGOZIO...");
+  runTransition(enterShopLevel, "NEL NEGOZIO...");   // si ricorda il livello di partenza (14-levels)
 }
 
 /* ============================================================
@@ -56481,6 +56653,7 @@ const garageLevel = (function () {
      REGISTRAZIONE
      ========================================================= */
   const mod = { id: "garage", enter, exit, update,
+                shopPortalX: [-G_W / 2 + 1.6, G_W / 2 - 1.6],     // portale $ (13-portal): mai dentro le pareti
                 substBounds: [-G_W / 2 + 0.7, G_W / 2 - 0.7, 0.3, G_D - 0.7],     // SOSTITUZIONE
                 walkRail: FloorMove.rail(-G_W / 2 + 0.7, G_W / 2 - 0.7) };        // movimento standard (09c)
   registerLevel(mod);
@@ -57438,7 +57611,7 @@ const SpacePhys = (function () {
                                  pezzi scansano gli occhi; spento in volo)
           touch(test)            il primo pezzo che test(p, r, solid, mesh) dice a
                                  contatto col giocatore (poi per un po' non
-                                 conta più: PIECE_COOL) — danno ai guanti
+                                 conta più: PIECE_COOL) — rimbalzo, niente danno
           bump(pc, from, speed)  il pezzo colpito rimbalza via da "from"
           reset()                tutto com'era (corpi interi, pezzi nascosti) }
    Restano solo i PEZZI GROSSI (2026-12-07): le rocce non se ne vanno, finita
@@ -57467,7 +57640,7 @@ const SpaceShatter = (function () {
   const PUSH_K = 0.15;                 // quota della velocità della mano che passa ai pezzi
   const LEASH = 16;                    // m oltre il raggio del corpo: più in là i pezzi tornano indietro
   const WANDER = 0.35;                 // rad/s: quanto in fretta la deriva cambia direzione
-  const PIECE_COOL = 4;                // s: un pezzo che ti ha colpito non conta di nuovo per un po'
+  const PIECE_COOL = 0.5;              // s: un pezzo appena toccato non conta di nuovo per un attimo
   const FAR_SPEED = 26;                // m/s medi: rocce scagliate lungo il percorso
   const FAR_T = [1.6, 7];              // s: durata del loro volo (min, max)
   const FAR_LEASH = 5;                 // m attorno al loro posto
@@ -57950,11 +58123,12 @@ const spaceLevel = (function () {
   //     passano accanto e spariscono alle sue spalle. Ogni alieno che colpisce:
   //     la visuale trema, le mani lampeggiano di rosso e i guantini si rovinano
   //     un po' di più (meno velocità; fumo dal 3° colpo), come la barca del mare
-  //     sotto le frustate del Kraken. Al 5° colpo i guantini si rompono e la
-  //     boss riparte dall'inizio del volo, con 10 tiri in meno (dal 2026-12-06).
+  //     sotto le frustate del Kraken. Dal 2026-12-12 (richiesta utente) ogni
+  //     alieno che colpisce toglie anche UN TIRO ("-1" sul contatore in alto);
+  //     al 7° colpo i guantini si rompono e la boss riparte dall'inizio del
+  //     volo, senza altri tiri persi (prima: 5 colpi e -10 tiri in blocco).
   //     Niente tiri in volo. ---
-  const GLOVE_BREAK = 5;                         // colpi che rompono i guantini
-  const BREAK_SHOTS = 10;                        // tiri persi quando si rompono
+  const GLOVE_BREAK = 7;                         // colpi che rompono i guantini
   const BREAK_WAIT = 1.6;                        // s fra la rottura e la ripartenza
   // off → fight → won / broken (guanti rotti, fra poco si riparte) → fight
   const boss = { state: "off", hits: 0, breakT: 0, start: new T.Vector3() };
@@ -58965,7 +59139,7 @@ const spaceLevel = (function () {
     Haptics.pulse(big ? 260 : 140);
   }
 
-  /* ---------- fine della boss: nel portale celeste si vince; al 5° colpo i guanti si rompono ---------- */
+  /* ---------- fine della boss: nel portale celeste si vince; al 7° colpo i guanti si rompono ---------- */
   // Il giocatore entra nello specchio del portale celeste (sul suo piano, dentro
   // il cerchio): vittoria vera dello spazio (markLevelCompleted: il livello non
   // riappare nel portale) e ritorno all'hub.
@@ -58980,10 +59154,10 @@ const spaceLevel = (function () {
     AudioFX.playSwish();
     runTransition(exitLevel, "VITTORIA!");
   }
-  // 5° colpo degli alieni: i guantini si ROMPONO (come la barca che si spacca
-  // al 5° colpo del Kraken). Comandi morti, scritta, e dopo BREAK_WAIT s la boss
-  // riparte dall'inizio del volo con BREAK_SHOTS tiri in meno (breakGloves →
-  // updateBreak → restartBoss).
+  // 7° colpo (GLOVE_BREAK): i guantini si ROMPONO (come la barca che si spacca
+  // sotto il Kraken). Comandi morti, scritta, e dopo BREAK_WAIT s la boss
+  // riparte dall'inizio del volo (breakGloves → updateBreak → restartBoss).
+  // Nessun tiro perso qui: li toglie già ogni alieno che colpisce (playerHit).
   function breakGloves() {
     if (boss.state !== "fight") return;
     boss.state = "broken";
@@ -58993,8 +59167,6 @@ const spaceLevel = (function () {
     JetFly.knock(_eye.set(0, 0.4, 1.2), 99);   // spinta all'indietro, comandi morti
     game.shake = Math.max(game.shake, 1.4);
     showMessage("GLOVES BROKEN!", "#ff5b5b");
-    game.subMessage = "-" + BREAK_SHOTS + " SHOTS";
-    game.subTimer = 2.2;
     AudioFX.playThunder();
     AudioFX.playBuzzer();
     Haptics.pulse(320);
@@ -59029,16 +59201,15 @@ const spaceLevel = (function () {
     game.viewPitch = game.camBasePitch = 0;
   }
   function updateBreak(dt) {
-    if (boss.state !== "broken" || level.transitioning) return;
+    if (boss.state !== "broken" || level.transitioning || game.gameOver) return;
     boss.breakT -= dt;
     if (boss.breakT <= 0) runTransition(restartBoss, "");
   }
-  // a schermo coperto: via 10 tiri (mai sotto zero), guanti nuovi, di nuovo al
+  // a schermo coperto: guanti nuovi, di nuovo al
   // punto in cui era cominciato il volo, alieni da capo. Pianeti distrutti,
   // detriti e portali restano come sono.
   function restartBoss() {
     if (boss.state !== "broken") return;
-    if (!shotsAreInfinite()) game.shotsAvailable = Math.max(0, game.shotsAvailable - BREAK_SHOTS);
     boss.state = "fight"; boss.hits = 0; boss.breakT = 0;
     JetFly.setHits(0);
     cyanLock.on = false; cyanLock.k = 0;     // di nuovo all'inizio del volo: libero
@@ -59252,7 +59423,7 @@ const spaceLevel = (function () {
   // quando l'alieno gli arriva addosso
   function aimPoint(a, out) {
     eyePos(out); out.y -= AIM_DROP;
-    const V = JetFly.velocity();
+    const V = JetFly.velocityNoPower();        // la stat POWER non conta (2026-12-14, richiesta utente)
     return out.addScaledVector(V, interceptLead(a, out, V));
   }
 
@@ -59399,7 +59570,7 @@ const spaceLevel = (function () {
   // STORIA: prima una capsula larga dagli occhi ai piedi (fino al 2026-12-06),
   // poi sfera del pugno + avambracci invisibili + testa (+ la sfera di volo per
   // le rocce): colpivano anche ai bordi e nell'aria attorno alle mani.
-  // Ora un alieno o un detrito colpisce solo se tocca la PELLE della mesh delle
+  // Ora un alieno o un detrito vale solo se tocca la PELLE della mesh delle
   // mani: un campione fitto dei vertici della posa (~1 cm fra uno e l'altro),
   // niente propulsori, testa, braccia né aria attorno.
   // - alieno: la sfera del corpo vero (senza margini) contiene un punto del pugno
@@ -59544,16 +59715,19 @@ const spaceLevel = (function () {
 
   // DETRITI DEI PIANETI DISTRUTTI (dal 2026-12-07): restano i PEZZI GROSSI
   // (rocce e massi), nella zona della spazzata e lungo tutto il percorso fino
-  // al portale celeste; in volo vanno evitati. Toccarne uno CON I PUGNI = un
-  // colpo ai guantini, come un alieno (playerHit), più un contraccolpo
-  // all'indietro; il pezzo rimbalza via. (Dal 2026-12-10 contano solo i pugni
-  // veri, vedi sopra: la sfera di volo li urta ancora ma non fa danno.) Al via
+  // al portale celeste. Dal 2026-12-12 (richiesta utente) NON FANNO DANNO: ti
+  // bloccano e basta. Toccarne uno, coi pugni (fistInRock) o col corpo (sfera
+  // di volo: flyCollide, 18-level-space_4, segna debris.body), ti fa rimbalzare
+  // indietro e azzera l'accelerazione (JetFly.knock: velocità a zero e un
+  // attimo di comandi sordi, la spinta continua riparte da capo); il pezzo
+  // rimbalza via. Niente colpo ai guantini, niente tiro perso. Al via
   // del volo (e a ogni ripartenza) DEBRIS_SAFE s di respiro: i pezzi scansano
   // ancora il giocatore, così nessuno lo colpisce da fermo appena comincia.
   const DEBRIS_SAFE = 2.5;                       // s di scudo al via del volo / alla ripartenza
-  const DEBRIS_COOL = 0.8;                       // s fra due colpi di detriti
-  const DEBRIS_KNOCK = 2.6;                      // m/s: contraccolpo
-  const debris = { safe: 0, cool: 0 };
+  const DEBRIS_COOL = 0.4;                       // s fra due rimbalzi
+  const DEBRIS_KNOCK = 2.6;                      // m/s: rimbalzo
+  const debris = { safe: 0, cool: 0, body: null };   // body: mesh del detrito toccato dal corpo nel frame
+  const isBodyRock = (p, r, solid, mesh) => mesh === debris.body;
   const _dK = new T.Vector3();
   function touchesPlayer(p, r, solid, mesh) {
     if (p.distanceToSquared(_eye) > (r * 2 + 2.5) ** 2) return false;   // lontano dalle mani
@@ -59563,28 +59737,34 @@ const spaceLevel = (function () {
   function updateDebrisHits(dt) {
     debris.safe = Math.max(0, debris.safe - dt);
     debris.cool = Math.max(0, debris.cool - dt);
-    if (!shatter || debrisShield() || debris.cool > 0) return;
+    const body = debris.body;
+    if (!shatter || debrisShield() || debris.cool > 0) { debris.body = null; return; }
     eyePos(_eye);
-    const pc = shatter.touch(touchesPlayer);
+    const pc = (body && shatter.touch(isBodyRock)) || shatter.touch(touchesPlayer);
+    debris.body = null;
     if (!pc) return;
     debris.cool = DEBRIS_COOL;
     shatter.bump(pc, _eye, 2.2);
     JetFly.knock(_dK.subVectors(_eye, pc.p).normalize().multiplyScalar(DEBRIS_KNOCK), 0.35);
-    playerHit(true);
+    AudioFX.playBoard(1);                        // botta di pietra
+    Haptics.pulse(90);
   }
 
-  // colpo di un alieno (come una frustata del Kraken sulla barca) o di un
-  // detrito (rock = true: botta di pietra invece dello schiaffo bavoso): la
+  // colpo di un alieno (come una frustata del Kraken sulla barca): la
   // visuale trema (più forte a ogni colpo), le mani lampeggiano di rosso, i
   // guantini passano alla fase di danno successiva (08l: ammaccature, fumo dal
-  // 3°…) e perdono velocità; al 5° si rompono
-  function playerHit(rock) {
+  // 3°…) e perdono velocità; al 7° (GLOVE_BREAK) si rompono.
+  // Toglie anche un tiro, col "-1" sul contatore in alto (2026-12-12).
+  // A tiri finiti (game over) più niente.
+  function playerHit() {
+    if (game.gameOver) return;
+    if (loseShot()) ShotCounter.minusOne();
     boss.hits = Math.min(GLOVE_BREAK, boss.hits + 1);
     JetFly.setHits(boss.hits);
     JetFly.hurt(boss.hits / GLOVE_BREAK);
     Jetpack.hit(boss.hits);
     game.shake = Math.max(game.shake, 0.9 + boss.hits * 0.1);
-    if (rock) AudioFX.playBoard(1); else AudioFX.playSplat();
+    AudioFX.playSplat();
     AudioFX.playBounce(0.9);
     Haptics.pulse(160 + boss.hits * 30);
     if (boss.hits >= GLOVE_BREAK) breakGloves();
@@ -59656,7 +59836,7 @@ const spaceLevel = (function () {
           // a MAG_RELEASE s dall'impatto, o appena non ti viene più incontro
           // (superato/mancato). Avvicinamento = la sua velocità verso di te +
           // quanto gli voli incontro
-          const closing = (a.vel.dot(_aTo) - JetFly.velocity().dot(_aTo)) / Math.max(dist, 1e-4);
+          const closing = (a.vel.dot(_aTo) - JetFly.velocityNoPower().dot(_aTo)) / Math.max(dist, 1e-4);
           const goneBy = a.t > LAUNCH_T && _aTo.dot(a.vel) < 0;   // appena uscito non vale (fix 2026-12-08)
           const tti = dist / Math.max(closing, a.speed * 0.5);
           if (goneBy || tti < MAG_RELEASE) a.homing = false;
@@ -60396,7 +60576,7 @@ const spaceLevel = (function () {
     // la mano della spazzata tocca un pianeta → scoppia
     sweepContacts();
     // rocce e detriti dei corpi distrutti: volano via, poi fluttuano nella zona;
-    // in volo niente scudo e chi li tocca rovina i guantini
+    // in volo niente scudo: chi li tocca rimbalza e perde l'accelerazione
     if (shatter) shatter.update(dt, eyePos(_eye), debrisShield());
     // mondo fisico: corpi allineati alle animazioni del frame (UFO, braccio, dita, rocce)
     physWorld.sync();
@@ -60448,14 +60628,15 @@ const spaceLevel = (function () {
      - launchScale : 0.6  → la palla parte al 60% della velocità piena.
      ========================================================= */
   /* =========================================================
-     FOTOGRAFIA PER IL PORTALE DEL TECHNO (20x, makeRiftPortal di 21-hub-9)
+     FOTOGRAFIA DELLO SPAZIO PER UN PORTALE (makeRiftPortal di 21-hub-9)
+     Dal 2026-12-14 nessun portale la usa: quello del techno porta nel medioevo.
      ---------------------------------------------------------
      Come il mare nel portale della palestra (15f): dentro lo specchio del
      portale c'è una FOTOGRAFIA dello spazio vero (pianeta-canestro col
      canestro conficcato, UFO col cartellone, stelle, nebulose, pianetino
      rosso), scattata dal punto del giocatore: il mondo si costruisce a nome
      dello spazio, si disegna in una texture e si libera subito dalla GPU.
-     SOLO per tools/esporta-portali.mjs: nel gioco il portale usa la foto
+     SOLO per tools/esporta-portali.mjs: nel gioco un portale usa la foto
      fissa assets/portali/spazio.jpg (PortalPhotos, 05h3), mai questa.
 
      spaceLevel.portalPhoto(lato)  → texture quadrata (la crea e la scatta)
@@ -60564,7 +60745,11 @@ const spaceLevel = (function () {
   const FLY_BOX = { x0: -30, x1: 30, y0: -16, y1: 26, z0: -12, z1: -CYAN_C.z - 0.3 };
   // (anche coi guanti appena rotti: si resta in aria, fermi, fino alla ripartenza)
   function flying() { return finale.done && (boss.state === "fight" || boss.state === "broken"); }
-  function flyCollide(p, v, r) { physWorld.resolve(p, v, r, SpacePhys.BALL, 0, 0.3); }
+  function flyCollide(p, v, r) {
+    // contro un detrito: lo segna, e updateDebrisHits fa rimbalzare il giocatore
+    if (physWorld.probe(p, r, _hit, SpacePhys.BALL) && _hit.body.tag === "debris") debris.body = _hit.body.obj;
+    physWorld.resolve(p, v, r, SpacePhys.BALL, 0, 0.3);
+  }
   const RAIL = FloorMove.rail(-2.4, 2.4);
 
   const mod = { id: "space", enter, exit, update, groundAt,
@@ -60572,7 +60757,7 @@ const spaceLevel = (function () {
                 onComplete,                      // 5° canestro → cutscene finale
                 collideBall,                     // palla contro i corpi solidi del livello
                 startSpaceFinale,                // DEV: avvio manuale della cutscene
-                portalPhoto,                     // solo per tools/esporta-portali.mjs (foto fissa del portale del techno)
+                portalPhoto,                     // solo per tools/esporta-portali.mjs (foto fissa dello spazio)
                 // potenziamenti volanti (10b): niente dalla cutscene in poi (boss)
                 powerupsBlocked: () => finale.active || finale.done,
                 gravityScale: 0.159135, launchScale: 0.6,
@@ -61052,6 +61237,14 @@ const arenaLevel = (function () {
     powerupsBlocked() { return net.on; },
     // ingresso: online (stanza già pronta in 19c) e/o dal menù principale
     setMode(online, menu) { net.on = !!online; fromMenu = !!menu; },
+    // negozio a metà partita (contro il GUEST): al rientro tempo e punti di prima (14-levels)
+    shopSave: () => chal.running && !net.on ? { time: chal.time, score: chal.score, streak: chal.streak,
+      bestStreak: chal.bestStreak, bot: ArenaBot.score, botStreak: ArenaBot.streak } : null,
+    shopRestore(st) {
+      chal.time = st.time; chal.score = st.score; chal.streak = st.streak; chal.bestStreak = st.bestStreak;
+      ArenaBot.setRemoteScore(st.bot, st.botStreak);
+      updateChalHud();
+    },
     suppressGameOver: true,   // la fine la gestisce endRun(), non il game-over palestra
     // movimento standard (09c): il binario si ferma dove sei (x = 0), il GUEST ti sta a destra (BOT_X = 1)
     walkRail: FloorMove.rail(-7.5, 0),
@@ -61887,8 +62080,9 @@ const Online = (function () {
   };
 })();
 /* ============================================================
-   LIVELLO: MEDIOEVO (in costruzione — per ora solo dev)
+   LIVELLO: MEDIOEVO
    ------------------------------------------------------------
+   Ci si arriva dal portale di fine TECHNO (20x-level-techno_4.js).
    Prato verde in leggera salita sotto un cielo tempestoso; in
    fondo un castello di pietra grigia (riferimento: MEDIOEVO.jpg)
    con quattro grandi torri rotonde, torrette minori, merli e una
@@ -65735,7 +65929,12 @@ const medievalLevel = (function () {
        sacca e la tira indietro lungo i binari col pallone dentro;
        gli elastici si allungano e si assottigliano, l'arco si flette,
        la gomma cigola. A tensione piena, dopo un po', le braccia
-       tremano e la mira balla.
+       tremano e la mira balla di più.
+     - OSCILLAZIONE: finché si mira l'arma non sta mai ferma. La mira
+       (visuale + mirino, quindi anche il tiro) disegna un otto lento e
+       irregolare e la balestra dondola nelle mani con un filo di ritardo.
+       La statistica SWAY del giocatore la smorza (Stats.handSway: ×1 a
+       livello 0, ×0,2 al massimo), tremito compreso.
      - Mentre tieni, TRASCINI = miri: la visuale segue il dito (a
        destra = a destra, in su = in su) col ritardo del peso. Si
        mira col MIRINO fisso al centro dello schermo, come in un FPS
@@ -65743,6 +65942,10 @@ const medievalLevel = (function () {
      - RILASCI = scocchi: la mano si apre, gli elastici scattano e
        vibrano, il pallone parte con la forza della tensione e vola a
        PARABOLA. Troppo poca tensione: la sacca torna giù senza tiro.
+     - RINCULO: ogni colpo sbatte la balestra contro la spalla (indietro,
+       muso in su, una torsione e uno scarto di lato diversi ogni volta) e
+       fa saltare la visuale verso l'alto; molle smorzate riportano tutto a
+       posto. Forza = tensione del tiro; il pallone è già partito dritto.
      - RICARICA (RL): la sinistra alza la balestra in verticale, la
        destra scende a prendere un pallone, lo porta su, lo spinge
        nella sacca (che cede un poco), apre le dita, la balestra torna
@@ -65764,8 +65967,22 @@ const medievalLevel = (function () {
     life: 3, zero: 22,                   // s di volo; m dove il tiro pieno passa al centro della visuale
     shake: 1.1, letdown: 0.28            // s a tensione piena prima del tremito; s per riabbassare la sacca
   };
+  // OSCILLAZIONE della mira a SWAY livello 0 (rad): di lato, in su/giù; quota mentre si
+  // aspetta senza tendere; quanto dondola la balestra rispetto alla mira e con che ritardo (s)
+  const SWAY = { yaw: 0.034, pitch: 0.026, idle: 0.5, gun: 1.15, roll: 1.3, lag: 0.32 };
+  // RINCULO a tensione piena, valore di punta di ogni molla: balestra indietro (m), muso in su,
+  // torsione, scarto di lato (rad); visuale in su e di lato (rad). w = rapidità (rad/s), z = smorzamento
+  const REC = {
+    back:  { peak: 0.115, w: 17, z: 0.5 },
+    lift:  { peak: 0.125, w: 16, z: 0.45 },
+    roll:  { peak: 0.07,  w: 15, z: 0.4, rnd: true },
+    side:  { peak: 0.035, w: 15, z: 0.45, rnd: true },
+    camUp: { peak: 0.055, w: 11, z: 0.7 },
+    camSide: { peak: 0.018, w: 11, z: 0.7, rnd: true }
+  };
+  const REC_PIVOT = 0.6;                 // m: il muso si alza attorno alla spalla, a questa distanza dal pallone
   // fasi della ricarica (s, in sequenza) e loro istanti d'inizio
-  const RL = { snap: 0.16, tilt: 0.44, fetch: 0.42, place: 0.32, open: 0.2, back: 0.46 };
+  const RL = { snap: 0.26, tilt: 0.4, fetch: 0.42, place: 0.32, open: 0.2, back: 0.4 };   // snap: ci sta il rinculo
   const RL_T = { end: 0 };
   for (const k of Object.keys(RL)) { RL_T[k] = RL_T.end; RL_T.end += RL[k]; }
   const LOOK_DOWN = 0.3;                 // rad: in ricarica si guarda la balestra
@@ -65775,9 +65992,9 @@ const medievalLevel = (function () {
   const PRE = new T.Vector3(0, 0.22, -0.06), PRE2 = new T.Vector3(0, 0, -0.02), SEAT_IN = new T.Vector3(0, 0, 0.035);
 
   const bow = { on: false, rig: null, hold: null, hands: null, cross: 0, shots: [],
-                state: "off", t: 0, draw: 0, pz: 0, pzV: 0, pz0: 0, vib: 0, full: 0, look: 0, kick: 0, creak: 0,
+                state: "off", t: 0, draw: 0, pz: 0, pzV: 0, pz0: 0, vib: 0, full: 0, look: 0, creak: 0,
                 yaw: 0, pitch: 0, yawT: 0, pitchT: 0, yaw0: 0, pitch0: 0, x0: 0, y0: 0, down: false,
-                sway: { y: 0, p: 0 }, base: null, relM: new T.Matrix4(), pr: null };
+                sway: { y: 0, p: 0 }, gunSway: { y: 0, p: 0 }, swayK: 0, rec: {}, recV: {}, base: null, relM: new T.Matrix4(), pr: null };
   const _ba = new T.Vector3(), _bwm = new T.Matrix4(),
         _bq2 = new T.Quaternion(), _bq3 = new T.Quaternion(), _bp = new T.Vector3(), _bp2 = new T.Vector3(),
         _bcbM = new T.Matrix4(), _bhM = new T.Matrix4(), _bhM2 = new T.Matrix4(), _bmT = new T.Matrix4(),
@@ -65796,12 +66013,52 @@ const medievalLevel = (function () {
     return bow.base;
   }
   function updateAimRig() {
-    const b = bowBase();
-    aimDir(b.yaw + bow.yaw + bow.sway.y, b.pitch + bow.pitch + bow.sway.p, _ba).add(BOSS_EYE);
+    const b = bowBase(), r = bow.rec;
+    aimDir(b.yaw + bow.yaw + bow.sway.y + r.camSide, b.pitch + bow.pitch + bow.sway.p + r.camUp, _ba).add(BOSS_EYE);
     _bwm.lookAt(BOSS_EYE, _ba, _UP);                   // come la camera: −z sul bersaglio
     bow.rig.position.copy(BOSS_EYE);
     bow.rig.quaternion.setFromRotationMatrix(_bwm);
     bow.rig.updateMatrixWorld(true);
+  }
+
+  /* ---------- oscillazione e rinculo ---------- */
+  function resetRecoil() {
+    for (const k in REC) bow.rec[k] = bow.recV[k] = 0;
+    bow.swayK = bow.sway.y = bow.sway.p = bow.gunSway.y = bow.gunSway.p = 0;
+  }
+  resetRecoil();
+  // otto lento e irregolare (onde che non si ripetono mai uguali), circa −1..1
+  function swayAt(t, a, out) {
+    out.y = a * SWAY.yaw * (0.62 * Math.sin(1.05 * t) + 0.28 * Math.sin(2.3 * t + 1.3) + 0.1 * Math.sin(4.9 * t + 0.4));
+    out.p = a * SWAY.pitch * (0.6 * Math.sin(2.1 * t + 0.6) + 0.27 * Math.sin(1.37 * t + 2) + 0.13 * Math.sin(5.7 * t));
+  }
+  // trem: 0..1, il tremito delle braccia a tensione piena (si somma)
+  function updateSway(dt, t, trem) {
+    const want = !bowActive() || bow.state === "load" ? 0 : bow.state === "draw" ? 1 : SWAY.idle;
+    bow.swayK += (want - bow.swayK) * (1 - Math.exp(-(want > bow.swayK ? 3.5 : 6) * dt));
+    const still = Stats.handSway(), a = bow.swayK * still;
+    swayAt(t, a, bow.sway);
+    swayAt(t - SWAY.lag, a, bow.gunSway);
+    bow.sway.y += still * trem * 0.014 * (Math.sin(t * 7.3) + 0.6 * Math.sin(t * 12.9 + 1));
+    bow.sway.p += still * trem * 0.011 * (Math.sin(t * 8.1 + 2) + 0.5 * Math.sin(t * 15.7));
+  }
+  // colpo di rinculo: ogni molla parte con la velocità che la porta al suo valore di punta
+  function kickBow(k) {
+    for (const n in REC) {
+      const c = REC[n], q = Math.sqrt(1 - c.z * c.z);
+      const dir = c.rnd ? (Math.random() < 0.5 ? -1 : 1) * (0.5 + 0.5 * Math.random()) : 0.9 + 0.2 * Math.random();
+      bow.recV[n] += dir * k * c.peak * c.w * Math.exp(c.z / q * Math.acos(c.z));
+    }
+  }
+  function updateRecoil(dt) {
+    const h = dt / 4;
+    for (const n in REC) {
+      const c = REC[n];
+      for (let i = 0; i < 4; i++) {
+        bow.recV[n] += (-c.w * c.w * bow.rec[n] - 2 * c.z * c.w * bow.recV[n]) * h;
+        bow.rec[n] += bow.recV[n] * h;
+      }
+    }
   }
 
   /* ---------- pose (una volta) ---------- */
@@ -65885,7 +66142,8 @@ const medievalLevel = (function () {
   function enterBow() {
     bowPoses();
     bow.on = true;
-    bow.kick = bow.vib = bow.draw = bow.pz = bow.pzV = bow.full = 0;
+    resetRecoil();
+    bow.vib = bow.draw = bow.pz = bow.pzV = bow.full = 0;
     bow.down = false;
     // primo pallone: si comincia dalla ricarica, con la mano già giù a prenderlo
     bow.state = "load";
@@ -65952,9 +66210,8 @@ const medievalLevel = (function () {
     bow.t = 0;
     bow.pzV = 0;
     bow.vib = 0.004 + 0.012 * k;
-    bow.kick = 0.4 + 0.6 * k;
     bow.full = 0;
-    bow.sway.y = bow.sway.p = 0;
+    kickBow(0.35 + 0.65 * k);                         // la mira ha già lanciato il pallone: il rinculo viene dopo
     game.shake = Math.max(game.shake, 0.12 + 0.16 * k);
     AudioFX.playBowShot(k);
   }
@@ -66027,13 +66284,13 @@ const medievalLevel = (function () {
     if (bow.on) game.resetTimer = 999;
     bow.t += dt;
 
-    // mira: segue il dito col ritardo del peso; il tremito a tensione piena la fa ballare
+    // mira: segue il dito col ritardo del peso; oscillazione, tremito e rinculo la spostano
     const kAim = 1 - Math.exp(-14 * dt);
     bow.yaw += (bow.yawT - bow.yaw) * kAim;
     bow.pitch += (bow.pitchT - bow.pitch) * kAim;
     const trem = bow.state === "draw" ? bclamp((bow.full - BOW.shake) / 2, 0, 1) : 0;
-    bow.sway.y = trem * 0.014 * (Math.sin(t * 7.3) + 0.6 * Math.sin(t * 12.9 + 1));
-    bow.sway.p = trem * 0.011 * (Math.sin(t * 8.1 + 2) + 0.5 * Math.sin(t * 15.7));
+    updateSway(dt, t, trem);
+    updateRecoil(dt);
     updateAimRig();
 
     // a combattimento finito una tensione in corso si riabbassa da sola
@@ -66041,7 +66298,7 @@ const medievalLevel = (function () {
     // m: 0 in mira → 1 in verticale (ricarica); la balestra va messa prima delle mani
     const tt = bow.t;
     const m = bow.state === "load" ? ease((tt - RL_T.tilt) / RL.tilt) - ease((tt - RL_T.back) / RL.back) : 0;
-    placeCrossbow(m, t, dt);
+    placeCrossbow(m, t, trem * Stats.handSway());
     let ballAt = "seat";              // dove sta il pallone: "seat" in sede, "none", o un punto (in mano)
     let handM = null;                 // mano destra nel frame di hold (null = sul cavicchio)
     const pr = bow.pr;
@@ -66072,9 +66329,9 @@ const medievalLevel = (function () {
       }
       bow.draw = 0;
       if (tt < RL_T.tilt) {
-        // scocca: la mano resta lì e si apre di scatto
-        const k = ease(tt / RL.snap);
-        handM = _bhM.copy(bow.relM).premultiply(_bmT.makeTranslation(0, -0.01 * k, -0.04 * k));
+        // scocca: la mano si apre di scatto, trascinata un po' dal rinculo
+        const k = ease(tt / RL.snap), r = bow.rec;
+        handM = _bhM.copy(bow.relM).premultiply(_bmT.makeTranslation(0, -0.01 * k + 0.2 * r.lift, -0.04 * k + 0.7 * r.back));
         GH.lerp(P.pinch, P.released, ease(tt / RL.snap * 2), pr);
         ballAt = "none";
       } else if (tt < RL_T.fetch) {
@@ -66150,20 +66407,18 @@ const medievalLevel = (function () {
   }
 
   // balestra nel frame di hold: in mira (m 0) o in verticale per la ricarica (m 1),
-  // col rinculo del tiro e il tremito a tensione piena
-  function placeCrossbow(m, t, dt) {
-    const P = BP, v = gift.view;
-    bow.kick = Math.max(0, bow.kick - dt * 4);
-    const k2 = bow.kick * bow.kick;
+  // col rinculo del tiro, il dondolio della mira e il tremito a tensione piena (trem 0..1)
+  function placeCrossbow(m, t, trem) {
+    const P = BP, v = gift.view, r = bow.rec, g = bow.gunSway;
     const e = 1 - Math.pow(1 - gift.raise, 3);
     bow.hold.position.set(0, -0.4 * (1 - e), 0);
-    const trem = bow.state === "draw" ? bclamp((bow.full - BOW.shake) / 2, 0, 1) : 0;
     const strain = bow.state === "draw" ? bow.draw : 0;
     v.position.copy(VIEW_AT).lerp(P.vertPos, m);
-    v.position.y += 0.03 * Math.sin(Math.PI * m) + 0.004 * Math.sin(t * 2.1) - 0.012 * strain;
-    v.position.z += 0.05 * k2;
-    v.position.x += trem * 0.003 * Math.sin(t * 31);
-    _bE.set(0.07 * k2 + 0.01 * strain + trem * 0.004 * Math.sin(t * 27), 0, 0);
+    v.position.y += 0.03 * Math.sin(Math.PI * m) + 0.004 * Math.sin(t * 2.1) - 0.012 * strain + REC_PIVOT * r.lift + 0.35 * g.p;
+    v.position.z += r.back;
+    v.position.x += trem * 0.003 * Math.sin(t * 31) - REC_PIVOT * r.side - 0.35 * g.y;
+    _bE.set(r.lift + SWAY.gun * g.p + 0.01 * strain + trem * 0.004 * Math.sin(t * 27),
+            r.side + SWAY.gun * g.y, r.roll + SWAY.roll * g.y);
     _bq2.setFromEuler(_bE);
     v.quaternion.copy(_bq2).slerp(P.vertQ, m);
     _bcbM.compose(v.position, v.quaternion, _bONE);
@@ -66302,8 +66557,9 @@ const medievalLevel = (function () {
     }
   }
 
-  // DEV (⚔️): salta tutto e parte subito la boss fight dalle mura
-  window.devMedievalBoss = function () {
+  // DEV: salta tutto e va sulle mura, dal dono della balestra in poi; con `now` (tasto
+  // drago rosso) salta anche dono e stregone: si combatte subito, palloni elettrificati
+  window.devMedievalBoss = function (now) {
     if (level.current !== mod || bossArena.on) return;
     if (intro.active) {
       intro.active = false;
@@ -66314,6 +66570,11 @@ const medievalLevel = (function () {
     startFinale();
     clearSoldiers();
     startBoss();
+    if (now) {
+      gift.t = WIZ_T0 + WIZ.end;       // al prossimo frame: balestra in mano e startFight
+      wiz.charged = true;
+      zapAt(bow.shots.length);         // effetti pronti subito, come dopo il fulmine (20b2)
+    }
   };
   /* =========================================================
      LO STREGONE DELL'INCANTESIMO (segue il DONO della balestra)
@@ -66908,6 +67169,7 @@ const medievalLevel = (function () {
     // col vortice del teletrasporto che copre lo schermo
     if (!dragon) buildDragon();
     buildWizard();
+    CrossbowModel.preload();          // balestra: modello e texture pronti prima del dono
     scene.add(world);
 
     scene.background = new T.Color(COL_FOG);
@@ -66966,12 +67228,112 @@ const medievalLevel = (function () {
   function groundAt(x, z) { return { y: hill(x, z), water: false }; }
 
   /* =========================================================
+     FOTOGRAFIA PER IL PORTALE DEL TECHNO (20x, makeRiftPortal di 21-hub-9)
+     ---------------------------------------------------------
+     Come il mare nel portale della palestra (15f): il castello vero col
+     canestro e il mendicante, visto dal punto del giocatore. Il mondo si
+     costruisce a nome del medioevo, si disegna in una texture e si libera
+     subito dalla GPU.
+     SOLO per tools/esporta-portali.mjs: nel gioco il portale usa la foto
+     fissa assets/portali/medioevo.jpg (PortalPhotos, 05h3), mai questa.
+
+     medievalLevel.portalPhoto(lato)  → texture quadrata (la crea e la scatta)
+     ========================================================= */
+  const VIEW = {
+    eye: [0, 1.70, 0],            // occhi del giocatore sul prato
+    look: [0, 5.0, -30],          // un po' sopra il portone: torri in alto, prato in basso
+    fov: 60
+  };
+  let viewRT = null;
+
+  function shootPortalView() {
+    // il mondo si costruisce (o si riprende) A NOME DEL MEDIOEVO: le sue texture
+    // generate devono restare sue, non di chi sta chiedendo la veduta (GpuLife)
+    const cur = level.current, act = level.active, goal = level.goalMakes;
+    level.current = mod; level.active = true; level.goalMakes = 5;
+    try {
+      build();
+      GpuLife.restore(mod);
+    } finally {
+      level.current = cur; level.active = act; level.goalMakes = goal;
+    }
+
+    // posa del canestro: sul prato come in enter() (poi torna dov'era)
+    const hp = { parent: hoopGroup.parent, pos: hoopGroup.position.clone(), rot: hoopGroup.rotation.clone(),
+      scale: hoopGroup.scale.clone(), vis: hoopGroup.visible };
+    hoopGroup.position.set(HOOP_X, 0, -HOOP_Z);
+    hoopGroup.rotation.set(0, 0, 0);
+    hoopGroup.scale.set(1, 1, 1);
+    hoopGroup.visible = true;
+
+    // scena a parte: solo il medioevo, con le sue luci, il suo cielo e la sua foschia
+    const shot = new T.Scene();
+    shot.background = new T.Color(COL_FOG);
+    shot.fog = new T.FogExp2(COL_FOG, 0.0065);
+    shot.environment = envTex;
+    const wp = world.parent, wasVis = world.visible;
+    shot.add(world);
+    shot.add(hoopGroup);
+    world.visible = true;
+    const cam = new T.PerspectiveCamera(VIEW.fov, 1, 0.05, 160);
+    cam.position.fromArray(VIEW.eye);
+    cam.lookAt(VIEW.look[0], VIEW.look[1], VIEW.look[2]);
+
+    // disegnata al doppio e ridotta: bordi puliti senza chiedere il multisample
+    const S2 = viewRT.width * 2;
+    const big = new T.WebGLRenderTarget(S2, S2, {
+      depthBuffer: true, stencilBuffer: false, generateMipmaps: false,
+      minFilter: T.LinearFilter, magFilter: T.LinearFilter
+    });
+    big.texture.colorSpace = viewRT.texture.colorSpace;
+    const prev = renderer.getRenderTarget();
+    try {
+      renderer.shadowMap.needsUpdate = true;      // le ombre del sole vanno disegnate anche qui
+      renderer.setRenderTarget(big);
+      renderer.clear();
+      renderer.render(shot, cam);
+      renderer.setRenderTarget(prev);
+      GpuLife.copyTarget(big, viewRT);
+    } finally {
+      renderer.setRenderTarget(prev);
+      big.dispose();
+      // tutto al suo posto: il canestro dov'era, il mondo fuori scena
+      if (hp.parent) hp.parent.add(hoopGroup); else shot.remove(hoopGroup);
+      hoopGroup.position.copy(hp.pos);
+      hoopGroup.rotation.copy(hp.rot);
+      hoopGroup.scale.copy(hp.scale);
+      hoopGroup.visible = hp.vis;
+      if (wp) wp.add(world); else shot.remove(world);
+      world.visible = wasVis;
+      // e la memoria video del medioevo si libera, come all'uscita dal livello
+      GpuLife.releaseObjects([world], HOME_KEEP, null);
+      GpuLife.release(mod);
+    }
+  }
+
+  function portalPhoto(size) {
+    if (!viewRT) {
+      viewRT = new T.WebGLRenderTarget(size, size, {
+        depthBuffer: false, stencilBuffer: false, generateMipmaps: true,
+        minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter
+      });
+      const tx = viewRT.texture;
+      tx.colorSpace = renderer.capabilities.isWebGL2 ? T.SRGBColorSpace : T.NoColorSpace;
+      tx.wrapS = tx.wrapT = T.ClampToEdgeWrapping;
+      tx.anisotropy = GpuBake.MAX_ANISO;
+      shootPortalView();
+    }
+    return viewRT.texture;
+  }
+
+  /* =========================================================
      REGISTRAZIONE
      ========================================================= */
   const SUBST_BOUNDS = [-14, 14, 0.3, 30];   // SOSTITUZIONE: prato davanti alla cinta
   const RAIL = FloorMove.rail(-14, 14);      // movimento standard (09c): binario sul prato, verso il canestro
   const mod = { id: "medieval", enter, exit, update, groundAt, cameraOverride,
                 onComplete,                      // 5° canestro → arriva il drago
+                portalPhoto,                     // solo per tools/esporta-portali.mjs (foto fissa del portale del techno)
                 get camView() { return playerSpot.on ? null : CAM_VIEW; },
                 collideBall,                     // palla contro scudi e soldati (e il drago, nella boss fight)
                 blackHoleVictims,                // buco nero della palla nera (10d): risucchia i soldati
@@ -66995,8 +67357,8 @@ const medievalLevel = (function () {
    LIVELLO: TECHNO — la pista da ballo di una serata techno
    ------------------------------------------------------------
    Ci si arriva SUBITO dopo aver vinto il MARE (Kraken battuto,
-   15e-boat-kraken.js → switchLevel(technoLevel)); vinto questo si
-   torna all'hub come da standard (completeLevel).
+   15e-boat-kraken.js → switchLevel(technoLevel)); vinto questo il
+   portale di fine livello porta nel MEDIOEVO (dal 2026-12-14; prima: spazio).
 
    Scena (coordinate FISICHE: z positivo = lontano dal giocatore; le
    mesh vanno a -z):
@@ -67034,9 +67396,9 @@ const medievalLevel = (function () {
    FINE LIVELLO (5° canestro): la STESSA cutscene del VARCO della palestra
    (makeRiftOpening, 21-hub-9c) apre lo STESSO portale (makeRiftPortal,
    21-hub-9) sospeso sopra il bordo del palco, dietro il canestro piccolo
-   che viene risucchiato. Nello specchio del portale si vede lo SPAZIO
-   (foto fissa assets/portali/spazio.jpg, PortalPhotos 05h3); tirandoci dentro la palla si va
-   nello spazio. Hook DEV da console: devTechnoRift().
+   che viene risucchiato. Nello specchio del portale si vede il MEDIOEVO
+   (foto fissa assets/portali/medioevo.jpg, PortalPhotos 05h3); tirandoci dentro la palla si va
+   nel medioevo. Hook DEV da console: devTechnoRift().
    ============================================================ */
 const technoLevel = (function () {
   let built = false;
@@ -67061,7 +67423,7 @@ const technoLevel = (function () {
   const DOOR = { x: -8.9, w: 1.8, h: 2.3 };
   const CORR = { w: 2.4, h: 2.7, d: 4.0 };        // corridoio buio dietro la porta
   const GONE_Z = WALL_Z + 2.8;                    // in fondo al corridoio chi esce sparisce
-  /* PORTALE dello SPAZIO (fine livello): stesso disco della palestra (R 3.2),
+  /* PORTALE del MEDIOEVO (fine livello): stesso disco della palestra (R 3.2),
      sospeso sul bordo del palco (z 9.2: fra il filo del palco e la consolle),
      dietro il canestro piccolo, davanti al DJ e al cartellone */
   const RIFT_AT = { x: 0, z: 9.2, y: 4.2, R: 3.2 };
@@ -69217,7 +69579,7 @@ const technoLevel = (function () {
     if (ball.z < ROOM.zNear + r) { ball.z = ROOM.zNear + r; if (ball.vz < 0) ball.vz = -ball.vz * e; }
     if (ball.z > ROOM.zFar - r) { ball.z = ROOM.zFar - r; if (ball.vz > 0) ball.vz = -ball.vz * e; }
     if (ball.y > ROOM.h - r) { ball.y = ROOM.h - r; if (ball.vy > 0) ball.vy = -ball.vy * e; }
-    riftEnter(r);                     // portale dello spazio (aperto coi 5 canestri)
+    riftEnter(r);                     // portale del medioevo (aperto coi 5 canestri)
     // palco, consolle, casse
     if (ball.z > STAGE.z0 - 0.5) {
       hitBox(STAGE.x0, STAGE.x1, -1, STAGE.h, STAGE.z0, STAGE.z1 + 1, 0.5);
@@ -69298,17 +69660,17 @@ const technoLevel = (function () {
   }
 
   /* =========================================================
-     FINE LIVELLO — il VARCO e il portale dello SPAZIO
+     FINE LIVELLO — il VARCO e il portale del MEDIOEVO
      ---------------------------------------------------------
      Identici a quelli della palestra (21-hub-9 / 21-hub-9c): cambia solo
-     dove sta il portale e cosa si vede nello specchio d'acqua (lo spazio).
-     Chiuso a ogni ingresso; si apre al 5° canestro e porta nello spazio.
+     dove sta il portale e cosa si vede nello specchio d'acqua (il castello).
+     Chiuso a ogni ingresso; si apre al 5° canestro e porta nel medioevo.
      ========================================================= */
   let rift = null, opening = null;
   function buildRift() {
     rift = makeRiftPortal({
-      dim: { H: ROOM.h, HX: 0, HZ: 0, CH: 0, RIFT: RIFT_AT }, id: "space",
-      view: () => PortalPhotos.texture("spazio")    // foto fissa (05h3), niente mondo dello spazio costruito qui
+      dim: { H: ROOM.h, HX: 0, HZ: 0, CH: 0, RIFT: RIFT_AT }, id: "medieval",
+      view: () => PortalPhotos.texture("medioevo")  // foto fissa (05h3), niente mondo del medioevo costruito qui
     });
     opening = makeRiftOpening(rift, { riseFirst: true });   // il canestro prima sale, poi si tuffa nel portale
     rift.build(world, () => true);
@@ -69320,6 +69682,11 @@ const technoLevel = (function () {
   }
   // fine della cutscene: portale aperto, canestro sparito (parcheggiato con hoop.x = 0)
   function riftOpened() {
+    riftReady();
+    markLevelCompleted(mod.id);          // vittoria vera: i 5 canestri sono fatti
+  }
+  // portale aperto e canestro via (anche al rientro dal negozio: shopRestore)
+  function riftReady() {
     rift.setSeaOpen(true);
     hoop.x = 0; hoop.y = -80; hoop.z = -60;
     updateHoopGeometry();
@@ -69328,9 +69695,8 @@ const technoLevel = (function () {
     placeHoop();
     hoopGroup.visible = false;
     level.goalMakes = 999999;
-    markLevelCompleted(mod.id);          // vittoria vera: i 5 canestri sono fatti
   }
-  // la palla che attraversa l'acqua andando avanti ci entra e porta nello spazio
+  // la palla che attraversa l'acqua andando avanti ci entra e porta nel medioevo
   function riftEnter(r) {
     if (!rift || !rift.seaOpen || ball.vz <= 0) return;
     if (ball.z < RIFT_AT.z - r || ball.z > RIFT_AT.z + 0.6) return;
@@ -69342,7 +69708,7 @@ const technoLevel = (function () {
     game.shake = Math.max(game.shake, 1.2);
     game.fovKick = 1.2;
     AudioFX.playSwish();
-    runTransition(() => switchLevel(spaceLevel), "");
+    runTransition(() => switchLevel(medievalLevel), "");
   }
   // durante il varco i tocchi sono consumati (niente tiri), come in palestra
   function tapScreen() { return !!(opening && opening.active()); }
@@ -69383,7 +69749,7 @@ const technoLevel = (function () {
     setSmallHoop(true);
     hoopGroup.rotation.set(0, 0, 0);
     updateScoreboards();
-    rift.setSeaOpen(false);           // portale dello spazio chiuso: si riapre coi 5 canestri
+    rift.setSeaOpen(false);           // portale del medioevo chiuso: si riapre coi 5 canestri
     rift.enter();
 
     level.goalMakes = 5;
@@ -69457,7 +69823,11 @@ const technoLevel = (function () {
      REGISTRAZIONE
      ========================================================= */
   const mod = { id: "techno", enter, exit, update, groundAt, collideBall,
-                onComplete, tapScreen, cameraOverride,      // 5° canestro → varco e portale dello spazio
+                onComplete, tapScreen, cameraOverride,      // 5° canestro → varco e portale del medioevo
+                shopSave: () => ({ open: rift.seaOpen }),          // rientro dal negozio (14-levels): il portale del medioevo resta aperto
+                shopRestore: (st) => { if (st.open) riftReady(); },
+                cutscene: () => !!(opening && opening.active()),   // il varco: il portale $ aspetta (13-portal)
+                shopPortalX: [-ROOM.x + 1.6, ROOM.x - 1.6],        // …e non finisce mai dentro le pareti
                 get speakers() { return spk; },          // sola lettura (test headless)
                 get partyPeople() { return party ? people : null; },
                 get camView() { return playerSpot.on ? null : CAM_VIEW; },
@@ -77080,7 +77450,7 @@ function collideSticks() {
                   SEMPRE una foto fissa, PortalPhotos.texture("<nome>") (05h3).
                   Mai costruire il livello di arrivo per fotografarlo nel gioco.
      colors       facoltativo { a, b }: colori della fascia (prologo 20y); di base azzurro
-   Oggi: HubRift (palestra → mare) e il portale del TECHNO (→ spazio, 20x).
+   Oggi: HubRift (palestra → mare) e il portale del TECHNO (→ medioevo, 20x).
    ============================================================ */
 const HubRift = makeRiftPortal({
   dim: HubGym.DIM, id: "whale",
@@ -79990,6 +80360,7 @@ const hubLevel = (function () {
     onComplete, setSeaOpen,
     portalPhoto,                           // solo per tools/esporta-portali.mjs (foto fissa della palestra, 20y2)
     get seaOpen() { return HubRift.seaOpen; },
+    cutscene: () => RiftOpening.active(),  // il varco: il portale $ aspetta (13-portal)
     camView: CAM_VIEW,
     walkRail: RAIL,                        // camminata (09c): solo lungo il binario, di fronte al canestro
     infiniteShots: () => true,
