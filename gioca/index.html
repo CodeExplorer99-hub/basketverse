@@ -9,7 +9,7 @@
 <link rel="apple-touch-icon" href="icon/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
 <script>
-window.__BV_ASSETS={};window.__BV_ASSETS_READY=Promise.all([["mani_metahuman.glb","models/mani_metahuman.glb?h=c1b77793f2"],["palestra_cotta.glb","models/palestra_cotta.glb?h=69862d9ff5"],["cotta_garage.glb","models/cotta_garage.glb?h=9ae479f422"],["cotta_secret.glb","models/cotta_secret.glb?h=5893e8814d"],["cotta_shop.glb","models/cotta_shop.glb?h=f2f3749699"],["cotta_techno.glb","models/cotta_techno.glb?h=b2d830aa6a"],["alieno_pelle.glb","models/alieno_pelle.glb?h=37ce412953"],["balestra_pelle.glb","models/balestra_pelle.glb?h=1b57c99225"],["braccio_pelle.glb","models/braccio_pelle.glb?h=db2840eda5"],["dominique_pelle.glb","models/dominique_pelle.glb?h=fa599f4095"],["drago_pelle.glb","models/drago_pelle.glb?h=f28204aa9e"],["fumo_pelle.glb","models/fumo_pelle.glb?h=6b667f3f80"],["fuoco_pelle.glb","models/fuoco_pelle.glb?h=63ca23130a"],["giostraio_pelle.glb","models/giostraio_pelle.glb?h=c836d0e6a1"],["ivo_pelle.glb","models/ivo_pelle.glb?h=b145ca036e"],["ruota_pelle.glb","models/ruota_pelle.glb?h=093578a64d"],["soldato_pelle.glb","models/soldato_pelle.glb?h=c1663bed45"],["stregone_pelle.glb","models/stregone_pelle.glb?h=45cd884ecc"],["tifosi_pelle.glb","models/tifosi_pelle.glb?h=4b2dd63fcd"]].map(function(m){
+window.__BV_ASSETS={};window.__BV_ASSETS_READY=Promise.all([["mani_metahuman.glb","models/mani_metahuman.glb?h=c1b77793f2"],["palestra_cotta.glb","models/palestra_cotta.glb?h=69862d9ff5"],["cotta_garage.glb","models/cotta_garage.glb?h=9ae479f422"],["cotta_secret.glb","models/cotta_secret.glb?h=5893e8814d"],["cotta_shop.glb","models/cotta_shop.glb?h=f2f3749699"],["cotta_techno.glb","models/cotta_techno.glb?h=b2d830aa6a"],["alieno_pelle.glb","models/alieno_pelle.glb?h=37ce412953"],["balestra_pelle.glb","models/balestra_pelle.glb?h=1b57c99225"],["ballerini_pelle.glb","models/ballerini_pelle.glb?h=e4898a8f85"],["braccio_pelle.glb","models/braccio_pelle.glb?h=db2840eda5"],["dominique_pelle.glb","models/dominique_pelle.glb?h=fa599f4095"],["drago_pelle.glb","models/drago_pelle.glb?h=f28204aa9e"],["fumo_pelle.glb","models/fumo_pelle.glb?h=6b667f3f80"],["fuoco_pelle.glb","models/fuoco_pelle.glb?h=63ca23130a"],["giostraio_pelle.glb","models/giostraio_pelle.glb?h=11e47916be"],["ivo_pelle.glb","models/ivo_pelle.glb?h=b145ca036e"],["ruota_pelle.glb","models/ruota_pelle.glb?h=093578a64d"],["soldato_pelle.glb","models/soldato_pelle.glb?h=c1663bed45"],["stregone_pelle.glb","models/stregone_pelle.glb?h=45cd884ecc"],["tifosi_pelle.glb","models/tifosi_pelle.glb?h=4b2dd63fcd"]].map(function(m){
 return fetch(m[1]).then(function(r){if(!r.ok)throw new Error(m[0]+" "+r.status);return r.arrayBuffer();})
 .then(function(b){window.__BV_ASSETS[m[0]]=new Uint8Array(b);});}));
 </script>
@@ -14105,12 +14105,13 @@ const PelleCotta = (function () {
     giostraio: "bvasset:giostraio_pelle.glb",  // il giostraio (16-shop-carny-man): mesh con ossa ed espressioni (morph)
     soldato: "bvasset:soldato_pelle.glb",      // i soldati del medioevo (05o2): corpo su 7 ossa, lancia, scudo
     tifosi: "bvasset:tifosi_pelle.glb",        // i tifosi della palestra (05y): 14 pelli, si caricano una per volta con set()
-    stregone: "bvasset:stregone_pelle.glb"     // lo stregone del medioevo (05t2): ossa ed espressioni come il giostraio
+    stregone: "bvasset:stregone_pelle.glb",    // lo stregone del medioevo (05t2): ossa ed espressioni come il giostraio
+    ballerini: "bvasset:ballerini_pelle.glb"   // i ballerini del techno e il DJ (05v3): 13 pelli come i tifosi, set() una per volta
   };
   const cache = new Map();
   const NEUTRO = { colore: "#8a8c78", normali: "#8080ff", orm: "#ff9900", fuoco: "#000000", fumo: "#000000" };
   const REPEAT = { braccio: true };        // tessere che si ripetono sulla mesh (non un atlante)
-  const MEZZE = { tifosi: 512 };           // su LOW si dimezza da questa misura in su (le altre da 1024): sono 14 pelli insieme
+  const MEZZE = { tifosi: 512, ballerini: 512 };   // su LOW si dimezza da questa misura in su (le altre da 1024): tante pelli insieme
   const REPEAT_SET = { corda: true };      // idem, ma solo questo set del file
 
   function texture(name, blob, repeat, mezze) {
@@ -19994,6 +19995,267 @@ const RaverModel = (function () {
   const owns = (m) => m === MAT || m === GLOW;
 
   return { build, buildDJ, aim, bakeStatic, owns, MAT, GLOW, NEON };
+})();
+/* =========================================================
+   BALLERINI del TECHNO e DJ rifatti in UNREAL (2026-12-20, richiesta utente)
+   ---------------------------------------------------------
+   12 ballerini (6 uomini, 6 donne) e il DJ: volti MetaHuman, vestiti,
+   capelli e scarpe scolpiti e cotti (BasketVerse_Lab/Script/ballerini →
+   assets/da-unreal/modelli/ballerini_pelle.glb, letto da PelleCotta 05j3).
+   RaverModel (05v) passa di qui: stessi comandi di prima (build, buildDJ,
+   aim, bakeStatic, owns) e stessi pezzi restituiti, così il livello techno
+   (20x) muove i modelli nuovi senza cambiare nulla. Se il file non è nel
+   build restano i ballerini del codice.
+   - UNA PELLE su 17 ossa per ballerino (una chiamata di disegno); le ossa
+     stanno appese ai perni di RaverModel: spalla (sh), gomito (el),
+     caviglia (ft), collo (head) e cranio (skull). aim() muove i perni, le
+     ossa seguono; spalle e anche di mezzo prendono metà della rotazione.
+   - COLORI: maglia e pantaloni dipinti chiari, tinti dallo shader (come i
+     tifosi, 05y); pelle tinta con le carnagioni del codice.
+   - COMPARSE (lod "lo"): stessa persona con ~2200 triangoli.
+   - VISO: sbattono le palpebre (morph); bocca in `mouth` (fumo, 20x_4).
+   ========================================================= */
+(function () {
+  if (!PelleCotta.has("ballerini")) return;
+  const RM = RaverModel, inBuild = RM.build, inDJ = RM.buildDJ, inAim = RM.aim, inBake = RM.bakeStatic;
+  const R = Math.random, pick = (a) => a[(R() * a.length) | 0], rr = (a, b) => a + R() * (b - a);
+  const BLACK = 0x111113, CHAR = 0x26272c, WHITE = 0xe8e8e4, GREY = 0x6e7076;
+  const NEON = [0xb8ff2a, 0xff2a8a, 0x2ae8ff, 0xff7a1a];
+  const SKINS = [0xf6d5bf, 0xeec3a5, 0xe2ad8a, 0xd29a74, 0xbf8560, 0xa06a45, 0x87573a, 0x6b4128, 0x4e2e1c];
+  const PANTS = [BLACK, BLACK, 0x18181b, CHAR, 0x34392b, 0x2a3550, 0x41506b, 0x3a3a3e];
+  const PEL = new T.Color().setRGB(228 / 255, 184 / 255, 160 / 255, T.SRGBColorSpace);   // carnagione dipinta nella texture
+  // i tipi del file: sesso e capo di sotto con i nomi di RaverModel (20x legge look.bottom === "skirt")
+  const TIPI = {
+    tuta: [0, "track"], canotta: [0, "baggy"], cuoio: [0, "pants"], felpa: [0, "cargo"], rete: [0, "pants"], lunghe: [0, "cargo"],
+    crop: [1, "baggy"], top: [1, "shorts"], coda: [1, "leggings"], gonna: [1, "skirt"], trecce: [1, "track"], chignon: [1, "pants"]
+  };
+  const NOMI = Object.keys(TIPI);
+  const UNO = new T.Quaternion(), V1 = new T.Vector3(1, 1, 1), I4 = new T.Matrix4();
+  let kit;                                                 // undefined = da fare, null = non riuscito
+
+  function load() {
+    if (kit !== undefined) return kit;
+    kit = null;
+    try {
+      const G = PelleCotta.mesh("ballerini"), E = PelleCotta.extras("ballerini");
+      for (const n in G) G[n].userData.comune = true;      // condivise: chi smonta un ballerino non le butta
+      const tipi = {};
+      for (const n in E.tipi) {
+        const I = E.tipi[n];
+        const pos = I.ossa.map((o) => new T.Vector3().fromArray(o.pos));
+        const q0 = I.ossa.map((o) => {
+          const m = o.q;
+          return new T.Quaternion().setFromRotationMatrix(new T.Matrix4().set(m[0], m[1], m[2], 0, m[3], m[4], m[5], 0, m[6], m[7], m[8], 0, 0, 0, 0, 1));
+        });
+        tipi[n] = { I, pos, q0, inv: pos.map((p, i) => new T.Matrix4().compose(p, q0[i], V1).invert()) };
+      }
+      const ix = {};
+      E.ossa.forEach((n, i) => { ix[n] = i; });
+      const stick = new T.CylinderGeometry(0.0068, 0.0068, 0.17, 8);
+      stick.userData.comune = true;
+      kit = { G, ossa: E.ossa, ix, tipi, stick };
+    } catch (e) { console.warn("ballerini unreal:", e); kit = null; }
+    return kit;
+  }
+
+  /* ---------------- materiale con le tinte (lo stesso shader dei tifosi) ---------------- */
+  const mats = new Map();
+  function materiale(tipo, main, alt, skin) {
+    const key = [tipo, main, alt, skin].join("|");
+    let m = mats.get(key);
+    if (m) return m;
+    const S = PelleCotta.set("ballerini", tipo);
+    m = new T.MeshStandardMaterial({ map: S.map, normalMap: S.normal, aoMap: S.orm, roughnessMap: S.orm, roughness: 1, metalness: 0, side: T.DoubleSide });
+    const a = new T.Color(main).multiplyScalar(1.1), b = new T.Color(alt).multiplyScalar(1.1), c = new T.Color(skin);
+    const U = { tfMain: { value: a }, tfAlt: { value: b }, tfPelle: { value: new T.Vector3(c.r / PEL.r, c.g / PEL.g, c.b / PEL.b).multiplyScalar(0.88) } };
+    m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, U);
+      sh.fragmentShader = sh.fragmentShader
+        .replace("#include <common>", "#include <common>\nuniform vec3 tfMain;\nuniform vec3 tfAlt;\nuniform vec3 tfPelle;")
+        .replace("#include <map_fragment>", "#include <map_fragment>\n" +
+          "\tfloat tfM = texture2D( normalMap, vNormalMapUv ).z * 2.0 - 1.0;\n" +
+          "\tdiffuseColor.rgb *= mix( vec3( 1.0 ), tfMain, clamp( tfM, 0.0, 1.0 ) ) * mix( vec3( 1.0 ), tfAlt, clamp( - tfM, 0.0, 1.0 ) )\n" +
+          "\t\t* mix( vec3( 1.0 ), tfPelle, texture2D( roughnessMap, vRoughnessMapUv ).b );")
+        .replace("#include <normal_fragment_maps>", T.ShaderChunk.normal_fragment_maps.replace(
+          "mapN.xy *= normalScale;", "mapN.z = sqrt( max( 0.04, 1.0 - dot( mapN.xy, mapN.xy ) ) );\n\tmapN.xy *= normalScale;"));
+    };
+    m.customProgramCacheKey = () => "tifosi-unreal-v1";   // stesso programma dei tifosi
+    mats.set(key, m);
+    return m;
+  }
+  const glows = new Map();
+  const glowMat = (c) => { let m = glows.get(c); if (!m) { m = new T.MeshBasicMaterial({ color: c, toneMapped: false }); glows.set(c, m); } return m; };
+
+  /* ---------------- chi è: tipo e colori (come randomLook di 05v) ---------------- */
+  function aspetto(F) {
+    let tipo = F.tipo;
+    if (!TIPI[tipo] && tipo !== "dj") {
+      let pool = NOMI;
+      if (F.female === false && "hair" in F && !F.seated) pool = ["tuta", "cuoio"];                 // porta una ragazza sulle spalle
+      else if (F.female === true && F.seated) pool = NOMI.filter((n) => TIPI[n][0] && n !== "gonna"); // seduta sulle spalle
+      else if (F.female !== undefined) pool = NOMI.filter((n) => !!TIPI[n][0] === !!F.female);
+      tipo = pick(pool);
+    }
+    const [f, bottom] = TIPI[tipo] || [0, "pants"];
+    const o = Object.assign({}, F, { tipo, female: !!f, bottom });
+    const g = (k, fn) => { if (!(k in F)) o[k] = fn(); };
+    g("skin", () => pick(SKINS));
+    g("build", () => rr(0.96, 1.04));
+    g("shirt", () => (R() < 0.14 ? pick(NEON) : R() < 0.78 ? pick([BLACK, BLACK, BLACK, CHAR]) : pick([WHITE, GREY, 0x3a2d4a, 0x5a1e24, 0x22402e])));
+    g("pants", () => (bottom === "track" ? pick([BLACK, 0x1b2244, 0x6a1a1a, 0x1e3a2a]) : bottom === "leggings" ? pick([BLACK, BLACK, 0x2a2a30]) : pick(PANTS)));
+    g("glow", () => (R() < 0.14 ? { side: pick([-1, 1]), c: pick([0x6aff3a, 0xff3aa0, 0x3ad8ff, 0xffd23a]) } : null));
+    return o;
+  }
+
+  /* ---------------- il corpo ---------------- */
+  const _s = new T.Vector3(), _m = new T.Matrix4(), _q = new T.Quaternion();
+  const mezzo = (out, q, q0inv) => { _q.copy(q).multiply(q0inv); out.copy(UNO).slerp(_q, 0.5); };
+  const NECK_SHARE = 0.5;
+  const _nkE = new T.Euler(), _nkQ = new T.Quaternion();
+
+  function corpo(K, o) {
+    const D = K.tipi[o.tipo], I = D.I, ix = K.ix, J = I.giunti;
+    const V = (k) => new T.Vector3().fromArray(J[k]);
+    const root = new T.Group();
+    root.rotation.order = "YXZ";
+    const B = K.ossa.map((n) => { const b = new T.Bone(); b.name = n; return b; });
+    const b = (n) => B[ix[n]];
+    // osso n appeso al perno grp, che nella posa scolpita sta in M0 (spazio del modello)
+    const appendi = (n, grp, M0) => {
+      _m.copy(M0).invert().multiply(new T.Matrix4().compose(D.pos[ix[n]], D.q0[ix[n]], V1));
+      _m.decompose(b(n).position, b(n).quaternion, _s);
+      grp.add(b(n));
+    };
+    appendi("bacino", root, I4);
+    appendi("busto", root, I4);
+
+    // collo e cranio: un perno alla base del collo, uno all'attacco della testa (come neckPivot di 05v)
+    const C = V("collo"), H = V("testa");
+    const neck = new T.Group(), skull = new T.Group();
+    neck.position.copy(C);
+    skull.position.subVectors(H, C);
+    neck.add(skull);
+    root.add(neck);
+    neck.updateMatrix = function () {
+      const r = this.rotation, a = NECK_SHARE, c = 1 - NECK_SHARE;
+      _nkE.set(r.x * a, r.y * a, r.z * a, r.order);
+      _nkQ.setFromEuler(_nkE);
+      this.matrix.compose(this.position, _nkQ, this.scale);
+      this.matrixWorldNeedsUpdate = true;
+      skull.rotation.set(r.x * c, r.y * c, r.z * c);
+    };
+    appendi("testa", skull, new T.Matrix4().makeTranslation(H.x, H.y, H.z));
+    const mouth = new T.Object3D();
+    mouth.position.subVectors(V("bocca"), H);
+    skull.add(mouth);
+
+    // braccia e gambe: perni di RaverModel messi nella posa scolpita, ossa appese
+    const helpers = [];
+    const arto = (s, l, nS, nE, nH, ossa, mezza, gamba) => {
+      const S = V(nS + l), E = V(nE + l), P = V(nH + l);
+      const sh = new T.Group(), el = new T.Group();
+      sh.position.copy(S);
+      root.add(sh);
+      const a = { sh, el, sx: S.x, sy: S.y, sz: S.z, Lu: S.distanceTo(E), Lf: E.distanceTo(P), side: s, ue: true };
+      el.position.set(0, -a.Lu, 0);
+      sh.add(el);
+      if (gamba) {
+        a.ft = new T.Group(); a.ft.position.set(0, -a.Lf, 0); el.add(a.ft);
+        a.toe = 0; a.fyaw = 0; a.dy = P.y - 0.09;          // caviglia più alta o più bassa di quella del codice
+        inAim(a, P.x, P.y, P.z, 0, 0, 1);
+      } else inAim(a, P.x, P.y, P.z, E.x - S.x, E.y - S.y, E.z - S.z);
+      sh.updateMatrix(); el.updateMatrix();
+      const Ms = sh.matrix.clone(), Me = Ms.clone().multiply(el.matrix);
+      appendi(ossa[0], sh, Ms);
+      appendi(ossa[1], el, Me);
+      if (gamba) { a.ft.updateMatrix(); appendi(ossa[2], a.ft, Me.clone().multiply(a.ft.matrix)); }
+      // osso di mezzo (spalla, anca): metà della rotazione dell'osso lungo
+      const m = b(mezza);
+      m.position.copy(D.pos[ix[mezza]]);
+      m.quaternion.copy(D.q0[ix[mezza]]);
+      root.add(m);
+      helpers.push({ m, sh, off: b(ossa[0]).quaternion.clone(), q0inv: D.q0[ix[ossa[0]]].clone().invert(), q: new T.Quaternion() });
+      return { a, Me };
+    };
+    const arms = [], legs = [];
+    [-1, 1].forEach((s) => {
+      const l = s < 0 ? "R" : "L", li = s < 0 ? 1 : 0;     // nel file: [L, R]
+      const { a, Me } = arto(s, l, "spalla", "gomito", "mano", ["arm" + l, "fore" + l], "spalla" + l, false);
+      arms.push(a);
+      if (o.glow && o.glow.side === s && I.pugno[li]) {   // bastoncino luminoso stretto nel pugno
+        const st = new T.Mesh(K.stick, glowMat(o.glow.c)), inv = Me.clone().invert();
+        st.position.copy(V("mano" + l)).applyMatrix4(inv);
+        st.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), V("indice" + l).sub(V("mignolo" + l)).transformDirection(inv));
+        a.el.add(st);
+      }
+      legs.push(arto(s, l, "anca", "ginocchio", "caviglia", ["thigh" + l, "shin" + l, "foot" + l], "anca" + l, true).a);
+    });
+
+    const lo = o.lod === "lo" && K.G[o.tipo + "_lo"];
+    const skin = new T.SkinnedMesh(lo || K.G[o.tipo], materiale(o.tipo, o.shirt, o.pants, o.skin));
+    skin.bind(new T.Skeleton(B, D.inv), new T.Matrix4());
+    skin.name = "ballerino_" + o.tipo;
+    skin.boundingSphere = new T.Sphere(new T.Vector3(0, 0.95, 0.1), 1.3);   // fissa: braccia al cielo comprese
+    root.add(skin);
+    // palpebre (morph 1): ogni tanto sbattono, a ogni disegno
+    if (!lo && skin.morphTargetInfluences) {
+      let next = performance.now() + rr(800, 4000);
+      skin.onBeforeRender = function () {
+        const t = performance.now(), w = this.morphTargetInfluences;
+        if (t > next + 160) next = t + rr(1800, 6000);
+        w[1] = t > next ? Math.sin(Math.PI * (t - next) / 160) : 0;
+      };
+    }
+    // spalle e anche a metà strada fra busto e braccio/coscia, così la stoffa non si strozza
+    root.updateMatrixWorld = function (force) {
+      if (this.visible) for (const h of helpers) mezzo(h.m.quaternion, h.q.copy(h.sh.quaternion).multiply(h.off), h.q0inv);
+      T.Object3D.prototype.updateMatrixWorld.call(this, force);
+    };
+    return { root, arms, legs, neck, skull, mouth, skin };
+  }
+
+  /* ---------------- i comandi di RaverModel ---------------- */
+  function build(force, opts) {
+    const K = load();
+    if (!K) return inBuild(force, opts);
+    opts = opts || {};
+    const o = aspetto(force || {});
+    const u = corpo(K, o);
+    const free = !!opts.legs && !o.seated;
+    if (!free) for (const a of u.legs) {                  // gambe ferme: in posa una volta (come bakeLegs di 05v)
+      const k = a.side;
+      if (o.seated) { a.toe = -0.35; aim(a, k * 0.2, 0.52, 0.45, 0, 0.2, 1); }
+      else aim(a, k * 0.105, 0.09, 0.0, 0, 0, 1);
+    }
+    for (const a of u.arms) aim(a, a.side * 0.2, 0.9, 0.07, a.side * 0.35, 0, -1);   // braccia giù finché il livello non le muove
+    const piv = !!opts.headPivot;
+    u.root.scale.setScalar(o.build);
+    return { root: u.root, arms: u.arms, legs: free ? u.legs : null, head: piv ? u.neck : null, skull: piv ? u.skull : null,
+             mouth: u.mouth, look: o, s: o.build, ue: u };
+  }
+
+  function buildDJ() {
+    if (!load()) return inDJ();
+    return build({ tipo: "dj", female: false, skin: 0xd8a17c, build: 1.02, shirt: BLACK, pants: BLACK, glow: null }, { headPivot: true });
+  }
+
+  function aim(a, tx, ty, tz, px, py, pz) {
+    const dy = a.dy || 0;
+    inAim(a, tx, ty + dy, tz, px, py, pz);
+    if (dy) a.hy -= dy;
+  }
+
+  // comparse: le ossa restano dove sono (una pelle sola è già una chiamata di disegno)
+  function bakeStatic(d) {
+    if (!d.ue) return inBake(d);
+    d.arms = null;
+  }
+
+  RM.build = build;
+  RM.buildDJ = buildDJ;
+  RM.aim = aim;
+  RM.bakeStatic = bakeStatic;
+  // owns resta quello di 05v: materiali e mesh di qui sono condivisi, chi smonta un ballerino non li butta
 })();
 /* =========================================================
    CITTADINI MEDIEVALI — folla condivisa (boss fight del MEDIOEVO)
@@ -29389,7 +29651,7 @@ function onDown(e) {
   if (game.minigunOn && !game.camMove) {
     if (e.target instanceof Element && e.target.closest("button")) return;
     if (minigunPress(pointerPos(e))) e.preventDefault();
-    else mobileLookBegin(e, false);
+    else mobileLookBegin(e);
     return;
   }
 
@@ -29408,9 +29670,9 @@ function onDown(e) {
   // standard (es. NEGOZIO), dove la palla resta "flying" a lungo. Le cutscene sono
   // già escluse dal guard level.transitioning qui sopra.
   if (ball.state === "done" || ball.state === "flying") {
-    // il tocco/clic secco si decide al rilascio; vicino al punto in cui la palla
-    // torna in mano (perimetro del tiro + fascia di margine, 09b) non gira la visuale
-    mobileLookBegin(e, true, ballZone(pointerPos(e)) < 2);
+    // (2026-12-20) appena il dito tocca la palla torna in mano, e lo stesso dito,
+    // trascinando, gira la visuale: nessuna fascia dove la visuale resta ferma (09b)
+    if (mobileLookBegin(e)) tapForNextShot();
     return;
   }
 
@@ -29418,16 +29680,15 @@ function onDown(e) {
 
   // DOPPIO CLIC FUORI DALLA PALLA: se il livello ha un suo floorTap (camerino del
   // negozio, 09c) il secondo tocco si consuma; lo spostamento laterale è tolto.
-  // Zone attorno alla palla (09b ballZone): 0 = tiro, 1 = fascia di margine
-  // (niente visuale), 2 = visuale. Sul PC il tiro resta la presa larga di sempre.
+  // Zone attorno alla palla (09b ballZone): 0 = tiro, 2 = visuale.
+  // Sul PC il tiro resta la presa larga di sempre.
   const fp = pointerPos(e);
-  const zone = ballZone(fp);
-  const onBall = zone === 0;
+  const onBall = ballZone(fp) === 0;
   if (!onBall && FloorMove.tryDown(e, fp)) { e.preventDefault(); return; }
 
-  // Lontano dalla palla il dito (o il mouse) sposta la visuale; nella fascia di margine niente.
+  // Fuori dalla palla il dito (o il mouse) sposta la visuale.
   if (!onBall && !drag.active) {
-    if (zone === 2) mobileLookBegin(e, false);
+    mobileLookBegin(e);
     return;
   }
 
@@ -30017,8 +30278,9 @@ window.addEventListener("touchcancel", onUp, { passive: false })
      visuale, che resta dove la lasci. game.camMove qui vale "gesto di sguardo
      in corso". Sul PC vale solo il tasto sinistro.
    - Doppio tocco/clic veloce fuori dalla palla: la visuale torna dritta.
-   - Attorno alla palla c'è una fascia di margine dove la visuale non si muove
-     mai (ballZone, qui sotto).
+   - Palla in volo o a terra (2026-12-20): appena il dito tocca, la palla torna
+     in mano (dopo 1,5 s dal tiro) e lo stesso dito, trascinando, gira la
+     visuale. Non c'è più nessuna fascia dove la visuale resta ferma.
    - SOLO TELEFONO (MOBILE_CAM, acceso da tools/mobile-cam.mjs): con il dito
      sulla palla la visuale segue la mira, ma molto meno, e intanto lo zoom sale
      lentamente per dare l'effetto mira. Il tiro NON cambia: la direzione si
@@ -30038,22 +30300,16 @@ const MOBILE_TAP_PX        = 12;     // sotto questo spostamento il gesto è un 
 const MOBILE_TAP_MS        = 250;    // durata massima di un singolo tocco
 const MOBILE_DOUBLE_TAP_MS = 320;    // tempo massimo fra i due tocchi
 const MOBILE_DOUBLE_TAP_PX = 60;     // distanza massima fra i due tocchi
-/* ZONE ATTORNO ALLA PALLA (2026-11-15), tre cerchi concentrici sullo schermo:
-   0 = PERIMETRO DEL TIRO: toccando qui parte il tiro.
-   1 = FASCIA DI MARGINE: qui la visuale non si muove MAI (né trascinando né col
-       doppio tocco che la ricentra). Serve per i tocchi "fai ripartire la palla"
-       dopo un tiro, che cadono attorno al punto dove la palla torna in mano.
-   2 = fuori: il trascinamento gira la visuale.
-   Con la palla in volo o a terra le zone si misurano attorno al punto di riposo
-   (dove la palla tornerà in mano), e anche lo 0 vale come margine. */
-const MOBILE_BALL_TOUCH_PX = 30;     // perimetro del tiro: margine minimo oltre il bordo della palla (px)
-const MOBILE_BALL_TOUCH_K  = 0.6;    // ...o questa frazione del raggio a schermo, se più grande
-const BALL_GUARD_PX        = 90;     // fascia di margine: larghezza minima oltre il perimetro del tiro (px)
-const BALL_GUARD_K         = 0.8;    // ...o questa frazione del perimetro del tiro, se più grande
-const BALL_GUARD_TAP_PX    = 60;     // nella fascia, dopo il tiro, un tocco che scivola fin qui vale ancora come tocco
+/* ZONE ATTORNO ALLA PALLA (2026-12-20), due sole zone sullo schermo:
+   0 = PERIMETRO DEL TIRO: toccando qui parte il tiro. Telefono = il pallone
+       stesso; PC = la presa larga di sempre.
+   2 = fuori: il trascinamento gira la visuale (e vale il doppio tocco).
+   La vecchia fascia di margine (zona 1, visuale ferma) è TOLTA.
+   Con la palla in volo o a terra la zona 0 si misura attorno al punto di riposo
+   (dove la palla tornerà in mano) e serve solo a non ricentrare col doppio tocco. */
 const _mobileBallPos = new T.Vector3();
 
-const mobileLook = { id: null, tap: false, moved: 0, noLook: false };
+const mobileLook = { id: null };
 const mobileTap = { id: null, x: 0, y: 0, t: 0, lastT: 0, lastX: 0, lastY: 0 };
 let _mobileCamLevel = null;
 
@@ -30090,24 +30346,18 @@ function ballZone(p) {
   const e = camera.matrixWorld.elements;      // colonna 0 = "destra" della camera
   m.set(wx + e[0] * ball.r, wy + e[1] * ball.r, wz + e[2] * ball.r).project(camera);
   const radius = Math.max(8, Math.hypot((m.x * 0.5 + 0.5) * W - cx, (-m.y * 0.5 + 0.5) * H - cy));
-  // perimetro del tiro: telefono = bordo + margine; PC = la presa larga di sempre
-  const shotR = MOBILE_CAM ? radius + Math.max(MOBILE_BALL_TOUCH_PX, radius * MOBILE_BALL_TOUCH_K)
-                           : Math.max(90, H * 0.12);
-  const guardR = shotR + Math.max(BALL_GUARD_PX, shotR * BALL_GUARD_K);
   const d = Math.hypot(p.x - cx, p.y - cy);
-  return d <= shotR ? 0 : d <= guardR ? 1 : 2;
+  // perimetro del tiro: telefono = il bordo del pallone; PC = la presa larga di sempre
+  const shotR = MOBILE_CAM ? radius : Math.max(90, H * 0.12);
+  return d <= shotR ? 0 : 2;
 }
 
-/* noLook = tocco nato nella fascia di margine: il gesto non gira la visuale,
-   serve solo come tocco (prossimo tiro). */
-function mobileLookBegin(e, tapAdvances, noLook) {
-  if (e.target instanceof Element && e.target.closest("button, a, input, select, [id$='-badge']")) return;
-  if (!e.changedTouches && e.button !== 0) return;   // mouse: solo il tasto sinistro
+/* Inizio di un gesto di sguardo: da qui il dito gira la visuale. */
+function mobileLookBegin(e) {
+  if (e.target instanceof Element && e.target.closest("button, a, input, select, [id$='-badge']")) return false;
+  if (!e.changedTouches && e.button !== 0) return false;   // mouse: solo il tasto sinistro
   const t = e.changedTouches ? e.changedTouches[0] : e;
   mobileLook.id = t.identifier;
-  mobileLook.tap = tapAdvances;
-  mobileLook.moved = 0;
-  mobileLook.noLook = !!noLook;
   game.camMove = true;
   drag.active = true;
   drag.x = drag.startX = t.clientX;
@@ -30116,6 +30366,7 @@ function mobileLookBegin(e, tapAdvances, noLook) {
   drag.camPitch0 = game.viewPitch || 0;
   drag.gnx = drag.gny = 0;
   drag.moveStartT = 0;
+  return true;
 }
 
 function _mobileLookTouch(list) {
@@ -30130,8 +30381,6 @@ function mobileLookMove(e) {
   if (!t) return;
   drag.x = t.clientX;
   drag.y = t.clientY;
-  mobileLook.moved = Math.max(mobileLook.moved, Math.hypot(drag.x - drag.startX, drag.y - drag.startY));
-  if (mobileLook.noLook) return;              // fascia di margine: la visuale resta ferma
   aimCamera();
   game.camBaseYaw = game.viewYaw;
   game.camBasePitch = game.viewPitch;
@@ -30147,12 +30396,6 @@ function mobileLookStop() {
 function mobileLookEnd(e) {
   if (e.changedTouches && !_mobileLookTouch(e.changedTouches)) return;   // si è alzato un altro dito
   mobileLookStop();
-  // Palla in volo o a terra: un tocco senza trascinare resta "prossimo tiro".
-  if (mobileLook.tap && mobileLook.moved < (mobileLook.noLook ? BALL_GUARD_TAP_PX : MOBILE_TAP_PX) &&
-      e.type !== "touchcancel" &&
-      (ball.state === "done" || ball.state === "flying")) {
-    tapForNextShot();
-  }
 }
 
 /* Basta spostare la base: il ritorno morbido lo fa il loop. Lo yaw si riporta entro
@@ -39336,7 +39579,7 @@ window.__game = { ball, game, hoop, FX, scene, camera, renderer,
 
 const PORTAL = {
   life: 10,        // secondi di apertura
-  hitR: 0.9,       // raggio di presa (palla + bocca del portale)
+  hitR: 0.9,       // raggio di presa del garage e dell'hub (il $ usa la sua acqua: shopPortalHit)
   R: 1.05          // raggio visivo del disco
 };
 
@@ -39610,6 +39853,7 @@ function openShopPortal() {
   shopPortal.rotY = Math.atan2(playerSpot.x - shopPortal.x, shopPortal.z - playerSpot.z);
   shopPortal.age = 0; shopPortal.open = 0;
   shopPortal.alive = true; shopPortal.taken = false;
+  shopPortal.bx = ball.x; shopPortal.by = ball.y; shopPortal.bz = ball.z;   // palla al frame prima (presa)
 
   shopPortalGroup.position.set(shopPortal.x, shopPortal.y, -shopPortal.z);
   shopPortalGroup.rotation.y = shopPortal.rotY;
@@ -39640,6 +39884,29 @@ function closeShopPortal(vanish) {
     game.subMessage = "The $ portal vanished!";
     game.subTimer = 2.4;
   }
+}
+
+/* La palla ha colpito l'acqua del $? Stessa forma che si vede: un disco piatto
+   di raggio Rw (lo specchio d'acqua, scalato come a video) che guarda il
+   giocatore. Si prende il tratto percorso nel frame (da bx,by,bz a dov'è ora),
+   non solo la posizione: anche una palla veloce o un frame lento non lo
+   attraversano senza entrare. Conta il momento in cui la superficie della palla
+   tocca il piano andando avanti; lì il centro deve stare dentro l'acqua (come i
+   portali dei viaggi, 21-hub-9 at()). Il retro del portale non si vede: da
+   dietro non si entra. Coordinate fisiche (z avanti). */
+function shopPortalHit(Rw) {
+  const nx = Math.sin(shopPortal.rotY), nz = -Math.cos(shopPortal.rotY);   // normale verso il giocatore
+  const R = ball.r;
+  const d0 = (shopPortal.bx - shopPortal.x) * nx + (shopPortal.bz - shopPortal.z) * nz;
+  const d1 = (ball.x - shopPortal.x) * nx + (ball.z - shopPortal.z) * nz;
+  if (d1 > R || d0 < -R) return false;              // non è arrivata al piano, o era già dietro
+  // istante del contatto lungo il tratto (0 = già a contatto all'inizio del frame)
+  const f = d0 > R ? (d0 - R) / (d0 - d1) : 0;
+  const x = shopPortal.bx + (ball.x - shopPortal.bx) * f - shopPortal.x;
+  const y = shopPortal.by + (ball.y - shopPortal.by) * f - shopPortal.y;
+  const z = shopPortal.bz + (ball.z - shopPortal.bz) * f - shopPortal.z;
+  const along = x * nx + z * nz;                    // via la parte lungo la normale: resta la distanza nel disco
+  return Math.hypot(x - along * nx, y, z - along * nz) < Rw;
 }
 
 const _shopV = new T.Vector3();
@@ -39693,16 +39960,17 @@ function updateShopPortal(dt, t) {
   // ultimi secondi: trema, per avvisare che sta per sparire
   const shiver = left < 2.5 ? 1 - 0.05 * (0.5 + 0.5 * Math.sin(age * 16)) : 1;
   const s = shopPortal.open = (1 - Math.pow(1 - k, 3)) * (1 - c);
+  const reveal = (s + 0.12 * Math.sin(Math.PI * k) * (1 - c)) * shiver;   // scala del disco a video
   shopRift.setTear(smooth(a), a > 0 ? 1.2 * (1 - k) : 0, a > 0 ? 0.9 * (1 - k) : 0,
     k > 0 && k < 1 ? k : 0, a > 0 ? Math.max(0, 1 - Math.abs(age - 0.55) * 3) : 0);
-  shopRift.setReveal((s + 0.12 * Math.sin(Math.PI * k) * (1 - c)) * shiver, smooth(clamp01(k * 1.3)) * (1 - c));
+  shopRift.setReveal(reveal, smooth(clamp01(k * 1.3)) * (1 - c));
   if (shopPortal.lit) portalLight.intensity = (1.8 + 0.3 * Math.sin(t * 1.3)) * s;
 
-  // presa: la palla in volo entra nella bocca del $
-  if (ball.state === "flying" && !shopPortal.taken && s > 0.3) {
-    const d = Math.hypot(ball.x - shopPortal.x, ball.y - shopPortal.y, ball.z - shopPortal.z);
-    if (d < PORTAL.hitR * (0.6 + 0.4 * s)) { takeShopPortal(); return; }
+  // presa: la palla in volo entra nell'acqua del $
+  if (ball.state === "flying" && !shopPortal.taken && s > 0.3 && shopPortalHit(PORTAL.R * reveal)) {
+    takeShopPortal(); return;
   }
+  shopPortal.bx = ball.x; shopPortal.by = ball.y; shopPortal.bz = ball.z;
 
   // scaduto: sparisce e il conto alla rovescia riparte da capo
   // (closeShopPortal → scheduleShopPortal)
@@ -42048,7 +42316,10 @@ const boatLevel = (function () {
       helmWheel.add(handle);
     }
     helm.add(helmWheel);
-    helm.position.set(-0.7, 0.70, -1.4);             // world (-0.7, 1.15, 1.4): a sinistra della palla
+    // 2026-12-20 (richiesta utente): spostato più a prua e attaccato alla murata
+    // sinistra — prima, girando la visuale, stava in mezzo ai tiri.
+    // Se lo sposti, aggiorna anche gli hitbox: 15c (bounceSphere) e 15a3 (E).
+    helm.position.set(-1.12, 0.70, -2.3);            // world (-1.12, 1.15, 2.3): a prua, contro il bordo sinistro
     helm.rotation.y = 0.3;                           // angolata verso il giocatore
     boat.add(helm);
 
@@ -43363,9 +43634,9 @@ const boatLevel = (function () {
       _armG2.x = gwx * sg * aw / L; _armG2.y = dy / L; _armG2.z = gwz * sg * aw / L;
       armTakeMin(_armG2);
     }
-    // E) timone (piedistallo + ruota) a sinistra della palla
+    // E) timone (piedistallo + ruota) a prua contro la murata sinistra
     {
-      const hx = x + 0.7, hz = z + 1.4, rh = Math.hypot(hx, hz) || 1e-6;
+      const hx = x + 1.12, hz = z + 2.3, rh = Math.hypot(hx, hz) || 1e-6;
       armExtrude(rh - 0.24, hx / rh, hz / rh, y, 0.16, 0.94, _armG2); armTakeMin(_armG2);
     }
     return sw < 0;
@@ -45529,9 +45800,9 @@ const boatLevel = (function () {
       if (touchedKraken && ball.state === "flying") ballHitKraken();
     }
 
-    // ---- TIMONE (posizione fissa, a sinistra della palla) ----
-    // Three.js world: (-0.70, 1.15, -1.40)  →  fisica: (-0.70, 1.15, 1.40)
-    bounceSphere(-0.70 + boatX(), 1.15, 1.40, 0.26, 0.55);  // ruota del timone (segue la barca)
+    // ---- TIMONE (posizione fissa, a prua contro la murata sinistra) ----
+    // Three.js world: (-1.12, 1.15, -2.30)  →  fisica: (-1.12, 1.15, 2.30)
+    bounceSphere(-1.12 + boatX(), 1.15, 2.30, 0.26, 0.55);  // ruota del timone (segue la barca)
 
     // ---- SCAFO: murata + capo di banda (perimetro della barca) ----
     // Legno duro ma non metallico: rimbalzo contenuto.
@@ -51951,6 +52222,7 @@ const shopLevel = (function () {
   const doorState = {
     frontAngle: 0, frontVel: 0,   // anta anteriore (verso il giocatore): pivot z = ZC - PANEL_W
     backAngle:  0, backVel:  0,   // anta posteriore (verso il fondo):    pivot z = ZC + PANEL_W
+    frontLocked: false, backLocked: false,   // anta spalancata: resta aperta
     opened: false,
     hitCooldown: 0
   };
@@ -58420,25 +58692,31 @@ function buildShopkeeper(opts) {
      ========================================================= */
 
   /* Costanti inerziali di un'anta (pannello rettangolare con perno al bordo).
-     I = (1/3) * m * L²  con L = PANEL_W e m = 12 kg (porta metallica leggera). */
-  const PANEL_INERTIA_INV = 3 / (12 * PANEL_W * PANEL_W);
-  const DOOR_DAMPING = 2.8;  // smorzamento angolare (rad/s per rad/s)
+     I = (1/3) * m * L²  con L = PANEL_W e m = 3 kg (2026-12-20, richiesta utente:
+     prima 12 kg, le ante pesavano troppo e si muovevano appena). */
+  const PANEL_INERTIA_INV = 3 / (3 * PANEL_W * PANEL_W);
+  const DOOR_DAMPING = 1.2;  // smorzamento angolare (prima 2.8): l'anta corre di più
+  const DOOR_SPRING  = 2.5;  // molla di chiusura (rad/s² per rad) finché non è spalancata
+  const DOOR_MAX     = Math.PI * 0.90;   // spalancata: quasi parallela al muro
+
+  /* Un'anta: si muove, la molla la riporta piano verso la chiusura; se arriva
+     a fine corsa (spalancata) si blocca lì e non si richiude più. */
+  function stepPanel(ds, angKey, velKey, lockKey, dt) {
+    if (ds[lockKey]) { ds[angKey] = DOOR_MAX; ds[velKey] = 0; return; }
+    if (!ds.opened) ds[velKey] -= ds[angKey] * DOOR_SPRING * dt;
+    ds[velKey] -= ds[velKey] * DOOR_DAMPING * dt;
+    ds[angKey] += ds[velKey] * dt;
+    if (ds[angKey] <= 0) { ds[angKey] = 0; if (ds[velKey] < 0) ds[velKey] = 0; }
+    if (ds[angKey] >= DOOR_MAX) { ds[angKey] = DOOR_MAX; ds[velKey] = 0; ds[lockKey] = true; }
+  }
 
   function updateDoor(dt) {
     const ds = doorState;
 
     ds.hitCooldown = Math.max(0, ds.hitCooldown - dt);
 
-    // integrazione smorzata: la porta si apre e RESTA aperta
-    // (niente molla di chiusura: chi esce non rimbalza indietro)
-    ds.frontVel -= ds.frontVel * DOOR_DAMPING * dt;
-    ds.backVel  -= ds.backVel  * DOOR_DAMPING * dt;
-    ds.frontAngle += ds.frontVel * dt;
-    ds.backAngle  += ds.backVel  * dt;
-
-    // clamp: 0 (chiusa) → π×0.90 (quasi parallela al muro)
-    ds.frontAngle = Math.max(0, Math.min(Math.PI * 0.90, ds.frontAngle));
-    ds.backAngle  = Math.max(0, Math.min(Math.PI * 0.90, ds.backAngle));
+    stepPanel(ds, "frontAngle", "frontVel", "frontLocked", dt);
+    stepPanel(ds, "backAngle",  "backVel",  "backLocked",  dt);
 
     // aggiorna le rotazioni Three.js: entrambe le ante si aprono verso l'interno (+x)
     // anta anteriore (estende +z): rotation.y = +angle porta il bordo libero verso +x
@@ -58542,14 +58820,14 @@ function buildShopkeeper(opts) {
     const restitution = 0.22;           // porta metallica: rimbalzo leggero
     const ballImpulse = (1 + restitution) * vImpact;  // impulso per unità di massa
 
-    if (zr < 0 && doorState.frontAngle < Math.PI * 0.9) {
+    if (zr < 0 && !doorState.frontLocked) {
       // impatto sull'anta anteriore
-      const arm = Math.max(0.05, zr + PANEL_W);   // braccio (≥ 5 cm)
+      const arm = Math.max(0.12, zr + PANEL_W);   // braccio (≥ 12 cm: anche vicino al cardine si muove)
       doorState.frontVel += ballImpulse * arm * PANEL_INERTIA_INV;
     }
-    if (zr >= 0 && doorState.backAngle < Math.PI * 0.9) {
+    if (zr >= 0 && !doorState.backLocked) {
       // impatto sull'anta posteriore
-      const arm = Math.max(0.05, PANEL_W - zr);
+      const arm = Math.max(0.12, PANEL_W - zr);
       doorState.backVel += ballImpulse * arm * PANEL_INERTIA_INV;
     }
     // colpo centrato: entrambe le ante
@@ -58592,6 +58870,7 @@ function buildShopkeeper(opts) {
     doorState.frontAngle = 0; doorState.frontVel = 0;
     doorState.backAngle  = 0; doorState.backVel  = 0;
     doorState.opened = false; doorState.hitCooldown = 0;
+    doorState.frontLocked = false; doorState.backLocked = false;
     if (frontPivot) frontPivot.rotation.y = 0;
     if (backPivot)  backPivot.rotation.y  = 0;
 
@@ -72960,7 +73239,8 @@ const technoLevel = (function () {
     P.m.root.updateMatrixWorld(true);
     if (puffEx) {
       P.exT = 0.09;
-      P.m.skull.localToWorld(_m.set(0, -0.025, 0.12));     // bocca (perno del cranio)
+      if (P.m.mouth) P.m.mouth.getWorldPosition(_m);        // bocca del modello di Unreal (05v3)
+      else P.m.skull.localToWorld(_m.set(0, -0.025, 0.12));  // bocca (perno del cranio)
       const fx = Math.sin(P.yaw), fz = Math.cos(P.yaw), k = Math.max(0, P.ex) / 1.3;
       puff(_m.x, _m.y, _m.z, fx * 0.42 + rr(-0.05, 0.05), 0.1 + rr(0, 0.06), fz * 0.42 + rr(-0.05, 0.05),
            0.09, 0.08 + 0.4 * k, rr(2.2, 3));
