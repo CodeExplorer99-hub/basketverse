@@ -5512,7 +5512,31 @@ const GpuLife = (function () {
     lost = true;
     for (const e of tracked) e.stale = true;
     console.warn("BasketVerse: contesto grafico perso, gioco in pausa");
+    watchLost();
   }, false);
+
+  /* CONTESTO MAI RESTITUITO SUL MENÙ (telefono, 2026-12-20: "sfondo nero e
+     scritte all'avvio"). Se il contesto si perde all'avvio e il browser non lo
+     ridà, il loop resta fermo per sempre sotto al menù. Dopo LOST_RELOAD_MS
+     passati con la pagina VISIBILE (in secondo piano è normale che manchi) e
+     solo a menù principale aperto (nessuna partita in corso da perdere), si
+     ricarica la pagina; al massimo una volta al minuto, mai a ripetizione. */
+  const LOST_RELOAD_MS = 8000;
+  function watchLost() {
+    let seen = 0;
+    const tick = () => {
+      if (!lost) return;
+      if (document.visibilityState === "visible") seen += 1000;
+      if (seen < LOST_RELOAD_MS || !game.menuOpen) { setTimeout(tick, 1000); return; }
+      let last = 0;
+      try { last = +sessionStorage.getItem("bv-lost-reload") || 0; } catch (e) { /* niente storage */ }
+      if (Date.now() - last < 60000) return;
+      try { sessionStorage.setItem("bv-lost-reload", String(Date.now())); } catch (e) { return; }
+      console.warn("BasketVerse: contesto grafico mai ripreso, ricarico la pagina");
+      location.reload();
+    };
+    setTimeout(tick, 1000);
+  }
 
   /* three registra il suo listener nel costruttore del renderer (prima di
      questo): quando arriviamo qui ha già ricreato il proprio stato. */
@@ -5608,10 +5632,20 @@ const ShaderWarm = (function () {
   const SETTLE_FRAMES = 2;
   const pending = new Set();               // materiali col programma forse ancora in compilazione
   let drawn = SETTLE_FRAMES;               // frame disegnati dopo l'ultimo warm
+  /* TETTO DI ATTESA (telefono, 2026-12-20: "sfondo nero e scritte all'avvio,
+     non si riesce a iniziare"). Se il driver non dice mai "pronto" (contesto
+     perso a metà compilazione: three si ricorda null e non richiede più; driver
+     lenti o bacati) ready() restava falso per sempre: sfondo del menù mai
+     disegnato, GIOCA fermo 12 s, loop fermo sotto al vortice. Passato il tetto
+     si smette di aspettare: al peggio il primo disegno ferma il thread finché
+     il driver finisce, come prima del cancello. */
+  const MAX_WAIT_MS = 6000;
+  let waitSince = 0;                       // ultimo warm che ha aggiunto materiali
 
   function warm(roots, sc = scene, cam = camera) {
     if (typeof renderer.compile !== "function") return;
     drawn = 0;
+    waitSince = performance.now();
     const prev = renderer.getRenderTarget();
     try {
       renderer.setRenderTarget(target());
@@ -5644,6 +5678,11 @@ const ShaderWarm = (function () {
         ok = !p || typeof p.isReady !== "function" || p.isReady();
       } catch (e) { ok = true; }
       if (ok) pending.delete(m);
+    }
+    if (pending.size && performance.now() - waitSince > MAX_WAIT_MS) {
+      console.warn("Pre-compilazione shader: " + pending.size + " programmi non confermati dopo " +
+        MAX_WAIT_MS + " ms, si va avanti");
+      pending.clear();
     }
     return pending.size === 0;
   }
