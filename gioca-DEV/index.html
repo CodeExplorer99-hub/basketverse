@@ -16,7 +16,7 @@ window.__BV_MOBILE_CAM__=matchMedia("(pointer:coarse)").matches;})();</script>
 <link rel="apple-touch-icon" href="icon/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
 <script>
-window.__BV_ASSETS={};window.__BV_ASSETS_READY=Promise.all([["mani_metahuman.glb","models/mani_metahuman.glb?h=c1b77793f2"],["palestra_cotta.glb","models/palestra_cotta.glb?h=69862d9ff5"],["cotta_garage.glb","models/cotta_garage.glb?h=9ae479f422"],["cotta_secret.glb","models/cotta_secret.glb?h=5893e8814d"],["cotta_shop.glb","models/cotta_shop.glb?h=f2f3749699"],["cotta_techno.glb","models/cotta_techno.glb?h=b2d830aa6a"],["alieno_pelle.glb","models/alieno_pelle.glb?h=37ce412953"],["balestra_pelle.glb","models/balestra_pelle.glb?h=1b57c99225"],["braccio_pelle.glb","models/braccio_pelle.glb?h=db2840eda5"],["dominique_pelle.glb","models/dominique_pelle.glb?h=fa599f4095"],["drago_pelle.glb","models/drago_pelle.glb?h=f28204aa9e"],["fumo_pelle.glb","models/fumo_pelle.glb?h=6b667f3f80"],["fuoco_pelle.glb","models/fuoco_pelle.glb?h=63ca23130a"],["giostraio_pelle.glb","models/giostraio_pelle.glb?h=c836d0e6a1"],["ivo_pelle.glb","models/ivo_pelle.glb?h=b145ca036e"],["ruota_pelle.glb","models/ruota_pelle.glb?h=093578a64d"]].map(function(m){
+window.__BV_ASSETS={};window.__BV_ASSETS_READY=Promise.all([["mani_metahuman.glb","models/mani_metahuman.glb?h=c1b77793f2"],["palestra_cotta.glb","models/palestra_cotta.glb?h=69862d9ff5"],["cotta_garage.glb","models/cotta_garage.glb?h=9ae479f422"],["cotta_secret.glb","models/cotta_secret.glb?h=5893e8814d"],["cotta_shop.glb","models/cotta_shop.glb?h=f2f3749699"],["cotta_techno.glb","models/cotta_techno.glb?h=b2d830aa6a"],["alieno_pelle.glb","models/alieno_pelle.glb?h=37ce412953"],["balestra_pelle.glb","models/balestra_pelle.glb?h=1b57c99225"],["braccio_pelle.glb","models/braccio_pelle.glb?h=db2840eda5"],["dominique_pelle.glb","models/dominique_pelle.glb?h=fa599f4095"],["drago_pelle.glb","models/drago_pelle.glb?h=f28204aa9e"],["fumo_pelle.glb","models/fumo_pelle.glb?h=6b667f3f80"],["fuoco_pelle.glb","models/fuoco_pelle.glb?h=63ca23130a"],["giostraio_pelle.glb","models/giostraio_pelle.glb?h=c836d0e6a1"],["ivo_pelle.glb","models/ivo_pelle.glb?h=b145ca036e"],["ruota_pelle.glb","models/ruota_pelle.glb?h=093578a64d"],["soldato_pelle.glb","models/soldato_pelle.glb?h=c1663bed45"],["stregone_pelle.glb","models/stregone_pelle.glb?h=45cd884ecc"],["tifosi_pelle.glb","models/tifosi_pelle.glb?h=4b2dd63fcd"]].map(function(m){
 return fetch(m[1]).then(function(r){if(!r.ok)throw new Error(m[0]+" "+r.status);return r.arrayBuffer();})
 .then(function(b){window.__BV_ASSETS[m[0]]=new Uint8Array(b);});}));
 </script>
@@ -10734,7 +10734,8 @@ const CrowdFans = (function () {
     return { upper: K.mergeParts(U), fore: K.mergeParts(F), Lu, Lf };
   }
 
-  return { build, handKit, arm, TYPES, randomType, POSE };
+  // armsType, colori e quote della seduta servono anche ai tifosi di Unreal (05y)
+  return { build, handKit, arm, TYPES, randomType, POSE, armsType, TEAMS, NEUTRAL, TYPE_SIDE, SEAT_TOP, SEAT_Y };
 })();
 /* ============================================================
    BAKE DI TEXTURE SULLA GPU (condiviso: livello spazio, livello mare)
@@ -14075,6 +14076,7 @@ const AlienSlime = (function () {
                                in Unreal (posizione, normale, tangente, UV)
    PelleCotta.get("drago")   → { map, normal, orm, ala: {…} }; mesh("drago") → { corpo }
                                con skinIndex/skinWeight; extras("drago") → scheletro e misure
+   PelleCotta.set("tifosi", "uomo") → un solo set del file (le altre immagini non si caricano)
    PelleCotta.image("fuoco") → texture dei fotogrammi del fuoco (05q2)
    PelleCotta.get("ruota") / mesh("ruota") → { ruota, fermo, freccia, lampada }; extras("ruota") → spicchi e misure
    PelleCotta.get("giostraio") → { corpo, testa, dettagli }; mesh("giostraio") idem, con le
@@ -14095,14 +14097,18 @@ const PelleCotta = (function () {
     fuoco: "bvasset:fuoco_pelle.glb",          // fotogrammi del fuoco del drago (05q2): una sola immagine di dati
     fumo: "bvasset:fumo_pelle.glb",            // fotogrammi del fumo del NINJA in faccia (13b2): idem
     ruota: "bvasset:ruota_pelle.glb",          // ruota della fortuna del giostraio (16-shop-prize-wheel): mesh + valori in extras
-    giostraio: "bvasset:giostraio_pelle.glb"   // il giostraio (16-shop-carny-man): mesh con ossa ed espressioni (morph)
+    giostraio: "bvasset:giostraio_pelle.glb",  // il giostraio (16-shop-carny-man): mesh con ossa ed espressioni (morph)
+    soldato: "bvasset:soldato_pelle.glb",      // i soldati del medioevo (05o2): corpo su 7 ossa, lancia, scudo
+    tifosi: "bvasset:tifosi_pelle.glb",        // i tifosi della palestra (05y): 14 pelli, si caricano una per volta con set()
+    stregone: "bvasset:stregone_pelle.glb"     // lo stregone del medioevo (05t2): ossa ed espressioni come il giostraio
   };
   const cache = new Map();
   const NEUTRO = { colore: "#8a8c78", normali: "#8080ff", orm: "#ff9900", fuoco: "#000000", fumo: "#000000" };
   const REPEAT = { braccio: true };        // tessere che si ripetono sulla mesh (non un atlante)
+  const MEZZE = { tifosi: 512 };           // su LOW si dimezza da questa misura in su (le altre da 1024): sono 14 pelli insieme
   const REPEAT_SET = { corda: true };      // idem, ma solo questo set del file
 
-  function texture(name, blob, repeat) {
+  function texture(name, blob, repeat, mezze) {
     const c = makeCanvas(1, 1), g = c.getContext("2d");
     g.fillStyle = NEUTRO[name] || "#808080"; g.fillRect(0, 0, 1, 1);
     const tex = new T.Texture(c);
@@ -14129,7 +14135,7 @@ const PelleCotta = (function () {
       if (typeof createImageBitmap === "function") {
         const o = { imageOrientation: "none", premultiplyAlpha: "none", colorSpaceConversion: "none" };
         createImageBitmap(blob, o).then((img) => {
-          if (!LOW || img.width < 1024) return done(img);
+          if (!LOW || img.width < (mezze || 1024)) return done(img);
           return createImageBitmap(img, Object.assign({ resizeWidth: img.width >> 1, resizeHeight: img.height >> 1, resizeQuality: "high" }, o))
             .then((half) => { if (img.close) img.close(); done(half); });
         }).catch((e) => console.warn("pelle cotta: immagine", name, e));
@@ -14143,10 +14149,15 @@ const PelleCotta = (function () {
   }
 
   // glb → { J: il JSON, bin: i byte, bo: dove comincia il blocco binario }
+  // l'ultimo file letto resta pronto: mesh, extras e immagini dello stesso modello lo chiedono di fila
+  let ultimo = null;
   function parse(uri) {
+    if (ultimo && ultimo.uri === uri) return ultimo;
     const bin = dataUriBytes(uri);
     const jl = new DataView(bin.buffer, bin.byteOffset, bin.byteLength).getUint32(12, true);
-    return { J: JSON.parse(new TextDecoder().decode(bin.subarray(20, 20 + jl))), bin, bo: 20 + jl + 8 };
+    ultimo = { uri, J: JSON.parse(new TextDecoder().decode(bin.subarray(20, 20 + jl))), bin, bo: 20 + jl + 8 };
+    setTimeout(() => { ultimo = null; }, 0);
+    return ultimo;
   }
 
   // mesh del file come BufferGeometry, per nome (si rifanno a ogni chiamata: chi le usa le tiene)
@@ -14185,27 +14196,42 @@ const PelleCotta = (function () {
   // dati del modello scritti nel file (drago: scheletro, misure di ali e zampe)
   const extras = (id) => parse(SRC[id]).J.extras;
 
+  // i file immagine del modello, per nome (una volta sola)
+  const blobs = new Map();
+  function immagini(id) {
+    if (blobs.has(id)) return blobs.get(id);
+    const { J, bin, bo } = parse(SRC[id]), img = {};
+    for (const im of J.images || []) {
+      const v = J.bufferViews[im.bufferView], o = bo + (v.byteOffset || 0);
+      img[im.name] = new Blob([bin.slice(o, o + v.byteLength)], { type: im.mimeType });
+    }
+    if (MEZZE[id]) blobs.set(id, img);                     // serve ancora: i suoi set arrivano uno alla volta
+    return img;
+  }
+  function tris(id, img, sfx) {
+    if (!img["colore" + sfx] || !img["normali" + sfx] || !img["orm" + sfx]) return null;
+    const rep = REPEAT[id] || REPEAT_SET[sfx.slice(1)];
+    return {
+      map: texture("colore", img["colore" + sfx], rep, MEZZE[id]),
+      normal: texture("normali", img["normali" + sfx], rep, MEZZE[id]),
+      orm: texture("orm", img["orm" + sfx], rep, MEZZE[id])
+    };
+  }
+  // un solo set "_<nome>" del file
+  function set(id, nome) {
+    const k = id + "#" + nome;
+    if (!cache.has(k)) cache.set(k, tris(id, immagini(id), "_" + nome));
+    return cache.get(k);
+  }
+
   function get(id) {
     if (cache.has(id)) return cache.get(id);
     let out = null;
     const uri = SRC[id];
     if (uri && embeddedModel(uri)) {
       try {
-        const { J, bin, bo } = parse(uri);
-        const img = {};
-        for (const im of J.images || []) {
-          const v = J.bufferViews[im.bufferView], o = bo + (v.byteOffset || 0);
-          img[im.name] = new Blob([bin.slice(o, o + v.byteLength)], { type: im.mimeType });
-        }
-        const set = (sfx) => {
-          if (!img["colore" + sfx] || !img["normali" + sfx] || !img["orm" + sfx]) return null;
-          const rep = REPEAT[id] || REPEAT_SET[sfx.slice(1)];
-          return {
-            map: texture("colore", img["colore" + sfx], rep),
-            normal: texture("normali", img["normali" + sfx], rep),
-            orm: texture("orm", img["orm" + sfx], rep)
-          };
-        };
+        const img = immagini(id);
+        const set = (sfx) => tris(id, img, sfx);
         out = set("");
         for (const n of Object.keys(img)) {
           const m = /^colore_([a-z0-9]+)$/.exec(n);
@@ -14232,7 +14258,9 @@ const PelleCotta = (function () {
     return tex;
   }
 
-  return { get, mesh, extras, image };
+  const has = (id) => !!embeddedModel(SRC[id]);           // il file è nel build?
+
+  return { get, set, mesh, extras, image, has };
 })();
 const AlienSkin = { get: () => PelleCotta.get("alieno") };
 /* ============================================================
@@ -16043,7 +16071,107 @@ const SoldierModel = (function () {
     r.foreR.rotation.set(0, 0, 0);
   }
 
-  return { build, walk, buildSpear, SPEAR_TIP, ELBOW, FIST };
+  // GRIP: pugno sotto il centro dell'asta; GIVE: spalla e gomito (x) del capitano che porge la balestra.
+  // Con soldato_pelle.glb nel build 05o2 sostituisce build, buildSpear e queste misure.
+  return { build, walk, buildSpear, SPEAR_TIP, ELBOW, FIST, GRIP: 0.38, GIVE: [-1.0, -0.25] };
+})();
+/* =========================================================
+   SOLDATO MEDIEVALE rifatto in UNREAL (2026-12-19, richiesta utente)
+   ---------------------------------------------------------
+   Stesso aspetto e stesse ossa del soldato del codice (05o), modello nuovo:
+   volto MetaHuman con espressione fissa, maglia, corsetto di lamelle, elmo,
+   stivali scolpiti e cotti (BasketVerse_Lab/Script/personaggi →
+   assets/da-unreal/modelli/soldato_pelle.glb, letto da PelleCotta 05j3).
+     corpo / corpo1 / corpo2   pelle unica sulle 7 ossa del rig: da vicino,
+                               a media distanza (telefono), in fila sulle mura
+     lancia, scudo             a parte: si staccano dalla mano e dal braccio
+   SoldierModel.build e buildSpear passano di qui; se il file non è nel build
+   resta il modello del codice. Il rig ha gli stessi nomi (body, armR, foreR,
+   spear, shield, thigh, shin): chi lo muove non cambia.
+   Geometrie e texture sono UNA per tutti i soldati (userData.comune: chi toglie
+   un soldato libera solo i suoi materiali e il suo scheletro).
+   ========================================================= */
+(function () {
+  if (!PelleCotta.has("soldato")) return;
+  const inCode = { build: SoldierModel.build, buildSpear: SoldierModel.buildSpear };
+  // misure del modello (extras del glb): servono già al caricamento dei livelli
+  SoldierModel.ELBOW = [-0.0565, -0.27121, -0.02825];     // spalla → gomito
+  SoldierModel.FIST = [-0.0049, -0.15971, 0.30014];       // gomito → pugno
+  SoldierModel.GRIP = 0.30;                               // pugno sotto il centro dell'asta
+  SoldierModel.GIVE = [-0.956, 0.172];                    // spalla e gomito del capitano che porge la balestra
+  const TINT = [0xffffff, 0xffffff, 0xd2cec8, 0xfff0dc];  // campo degli scudi sbiaditi: tre toni
+  let kit;                                                // undefined = da fare, null = non riuscito
+
+  function load() {
+    if (kit !== undefined) return kit;
+    kit = null;
+    const S = PelleCotta.get("soldato");
+    if (!S || !S.map || !S.scudo) return kit;
+    const G = PelleCotta.mesh("soldato"), X = PelleCotta.extras("soldato");
+    for (const n in G) G[n].userData.comune = true;
+    const mat = (map, normal, orm, side) => new T.MeshStandardMaterial({ map, normalMap: normal, aoMap: orm, roughnessMap: orm,
+      metalnessMap: orm, roughness: 1, metalness: 1, side: side || T.FrontSide });
+    const lion = PelleCotta.image("soldato", "leone");
+    lion.colorSpace = T.SRGBColorSpace;                   // image() la tratta come dati: qui è un colore
+    const iron = mat(S.scudo.map, S.scudo.normal, S.scudo.orm);
+    kit = {
+      G, X, body: mat(S.map, S.normal, S.orm, T.DoubleSide),
+      shield: TINT.map((c, i) => {
+        if (i === 0) return mat(lion, S.scudo.normal, PelleCotta.image("soldato", "ormleone"));
+        const m = iron.clone(); m.color.set(c); return m;
+      }),
+      reach: new T.Sphere(new T.Vector3(0, 1.0, 0), 1.45) // ingombro con le braccia alzate
+    };
+    return kit;
+  }
+
+  const solid = (geo, mat) => { const m = new T.Mesh(geo, mat); m.castShadow = true; return m; };
+
+  function buildSpear() {
+    const K = load();
+    if (!K) return inCode.buildSpear();
+    const g = new T.Group();
+    g.add(solid(K.G.lancia, K.body));
+    return g;
+  }
+
+  // far = in fila sulle mura: la versione leggera
+  function build(variant, far) {
+    const K = load();
+    if (!K) return inCode.build(variant);
+    variant = variant | 0;
+    const root = new T.Group(), bones = [], by = {};
+    for (const o of K.X.ossa) {
+      const b = new T.Bone(), p = o.padre >= 0 ? K.X.ossa[o.padre].pos : [0, 0, 0];
+      b.name = o.nome;
+      b.position.set(o.pos[0] - p[0], o.pos[1] - p[1], o.pos[2] - p[2]);
+      (o.padre >= 0 ? bones[o.padre] : root).add(b);
+      bones.push(b); by[o.nome] = b;
+    }
+    root.updateMatrixWorld(true);
+    const geo = far ? (LOW ? K.G.corpo2 : K.G.corpo1) : (LOW ? K.G.corpo1 : K.G.corpo);
+    const skin = new T.SkinnedMesh(geo, K.body);
+    skin.castShadow = true;
+    skin.bind(new T.Skeleton(bones));
+    skin.boundingSphere = K.reach.clone();                // fissa: senza, three la calcola sulla prima posa
+    root.add(skin);
+
+    const spear = buildSpear();
+    spear.position.fromArray(K.X.lancia);
+    by.foreR.add(spear);
+    const shield = new T.Group();
+    shield.position.fromArray(K.X.scudo);
+    shield.rotation.fromArray(K.X.scudoRot);
+    shield.add(solid(K.G.scudo, K.shield[variant === 0 ? 0 : 1 + (variant - 1) % 3]));
+    by.corpo.add(shield);
+
+    root.userData.rig = { body: by.corpo, armR: by.armR, foreR: by.foreR, spear, shield,
+                          thighL: by.thighL, thighR: by.thighR, shinL: by.shinL, shinR: by.shinR };
+    return root;
+  }
+
+  SoldierModel.build = build;
+  SoldierModel.buildSpear = buildSpear;
 })();
 /* ============================================================
    STANDARD: DIALOGHI A SOTTOTITOLI (stile GTA)
@@ -17986,6 +18114,170 @@ const WizardModel = (function () {
   }
 
   return { build, pose };
+})();
+/* =========================================================
+   STREGONE rifatto in UNREAL (2026-12-19, richiesta utente: "come il giostraio")
+   ---------------------------------------------------------
+   Stesso aspetto dello stregone del codice (05t), modello nuovo: volto
+   MetaHuman con le espressioni, veste stellata, cappello, barba e bastone
+   scolpiti e cotti (BasketVerse_Lab/Script/personaggi → assets/da-unreal/
+   modelli/stregone_pelle.glb, letto da PelleCotta 05j3).
+     corpo      veste, cappello, mani (pelle sulle ossa)
+     peli       barba, baffi, capelli, sopracciglia  } seguono le
+     testa      pelle del viso e del collo           } ESPRESSIONI
+     dettagli   denti e occhi                        } (morph)
+     bastone    fermo nella mano destra; cristallo = materiale proprio
+   WizardModel.build e pose passano di qui; se il file non è nel build resta il
+   modello del codice. pose vuole in più text, tt, dur (la battuta, i secondi
+   dal suo inizio, quanto dura): la bocca segue le lettere vere.
+   Il glb a riposo ha GIÀ il bastone impugnato: le rotazioni qui partono da lì.
+   ========================================================= */
+(function () {
+  if (!PelleCotta.has("stregone")) return;
+  const inCode = { build: WizardModel.build, pose: WizardModel.pose };
+  // bocca delle lettere: [forma, quanto]
+  const VISEMES = { a: ["a", 1], i: ["e", 0.75], e: ["e", 0.9], y: ["e", 0.7], o: ["o", 1], u: ["o", 0.85], w: ["o", 0.8],
+                    m: ["m", 1], b: ["m", 1], p: ["m", 1], f: ["m", 0.6], v: ["m", 0.6], l: ["a", 0.45], h: ["a", 0.5],
+                    s: ["e", 0.45], t: ["e", 0.4], n: ["e", 0.35], d: ["e", 0.4], r: ["o", 0.4], g: ["a", 0.35], k: ["a", 0.35] };
+
+  function build() {
+    const S = PelleCotta.get("stregone");
+    if (!S || !S.corpo) return inCode.build();
+    const G = PelleCotta.mesh("stregone"), X = PelleCotta.extras("stregone");
+    const root = new T.Group(), bones = [], by = {};
+    for (const o of X.ossa) {
+      const b = new T.Bone(), p = o.padre >= 0 ? X.ossa[o.padre].pos : [0, 0, 0];
+      b.name = o.nome;
+      b.position.set(o.pos[0] - p[0], o.pos[1] - p[1], o.pos[2] - p[2]);
+      (o.padre >= 0 ? bones[o.padre] : root).add(b);
+      bones.push(b); by[o.nome] = b;
+    }
+    root.updateMatrixWorld(true);
+    const mat = (s, side) => new T.MeshStandardMaterial({ map: s.map, normalMap: s.normal, aoMap: s.orm, roughnessMap: s.orm,
+      metalnessMap: s.orm, roughness: 1, metalness: 1, side });
+    const cloth = mat(S.corpo, T.DoubleSide);
+    const M = { corpo: cloth, peli: cloth, testa: mat(S.testa, T.FrontSide), dettagli: mat(S.dettagli, T.FrontSide) };
+    const skeleton = new T.Skeleton(bones), faces = [];
+    for (const n in M) {
+      const m = new T.SkinnedMesh(G[n], M[n]);
+      m.name = "stregone_" + n;
+      m.bind(skeleton);
+      m.castShadow = n !== "dettagli";
+      m.frustumCulled = false;                            // le ossa spostano i vertici oltre il bound
+      root.add(m);
+      if (m.morphTargetInfluences) faces.push(m.morphTargetInfluences);
+    }
+    const staff = new T.Group();                          // origine nel pugno
+    staff.position.fromArray(X.presa);
+    const wood = new T.Mesh(G.bastone, cloth);
+    wood.castShadow = true;
+    const crystal = new T.Mesh(G.cristallo, new T.MeshStandardMaterial({ color: 0x9fdcff, emissive: 0x3aa8ff,
+      emissiveIntensity: 1.4, metalness: 0.1, roughness: 0.15, transparent: true, opacity: 0.92 }));
+    crystal.position.fromArray(X.cristallo);              // fra gli artigli: la sua geometria è centrata su di lui
+    const tip = new T.Object3D();
+    tip.position.copy(crystal.position);
+    staff.add(wood, crystal, tip);
+    by.foreR.add(staff);
+    const face = {}, idx = {};
+    X.morph.forEach((n, i) => { face[n] = 0; idx[n] = i; });
+    root.userData.rig = {
+      body: by.corpo, head: by.testa, armL: by.armL, foreL: by.foreL, armR: by.armR, foreR: by.foreR, staff, tip, crystal,
+      live: { by, faces, idx, face, want: Object.assign({}, face), t: null, blink: -1, blinkIn: 1.2, dartX: 0, dartY: 0, dartIn: 0.8,
+              eyeX: 0, eyeY: 0, swing: 0, swingV: 0, lastLean: 0 }
+    };
+    pose(root, 0, { talk: 0, cast: 0 });
+    return root;
+  }
+
+  const _q = new T.Quaternion(), _e = new T.Euler(), _g = new T.Vector3();
+  const L = (a, b, k) => a + (b - a) * k;
+  const clamp = (v, m) => Math.max(-m, Math.min(m, v));
+
+  function pose(group, t, o) {
+    const r = group.userData.rig, C = r.live;
+    if (!C) return inCode.pose(group, t, o);
+    const talk = o.talk || 0, cast = o.cast || 0, B = C.by, W = C.want, sin = Math.sin;
+    const dt = C.t === null ? 0 : Math.min(0.1, Math.max(0, t - C.t));
+    C.t = t;
+    const ease = (v, to, k) => v + (to - v) * (1 - Math.exp(-k * dt));
+    for (const n in W) W[n] = 0;
+
+    // ---- corpo: respiro, ondeggio lento, si raddrizza nel lancio ----
+    const breath = sin(t * 1.6);
+    B.corpo.position.y = 0;
+    B.corpo.rotation.set(0, 0.04 * sin(t * 0.7), 0);
+    B.petto.rotation.set(-0.014 * breath - 0.07 * cast, 0.03 * sin(t * 0.9 + 1), 0.012 * sin(t * 0.55));
+
+    // ---- parlato: una forma di bocca per lettera, dentro la durata della battuta ----
+    let voice = 0;
+    if (o.text) {
+      const ch = o.text[Math.floor(o.tt / (o.dur * 0.92) * o.text.length)];
+      const v = ch && VISEMES[ch.toLowerCase()];
+      if (v) { W[v[0]] = v[1]; voice = v[1]; }
+      if (ch === "!" || ch === "?") W.su = 0.8;
+    }
+
+    // ---- viso: sopracciglia che accompagnano le parole, aggrottate nel lancio ----
+    W.su = Math.max(W.su, talk * Math.max(0, sin(t * 1.9)) * 0.7) * (1 - cast);
+    W.giu = Math.max(0.85 * cast, 0.15 * (1 - talk));
+    W.sorriso = 0.25 * talk * (1 - cast) * (voice ? 0.5 : 1);
+
+    // ---- palpebre ----
+    if (C.blink >= 0) {
+      C.blink += dt;
+      const q = C.blink / 0.18, k = q >= 1 ? 0 : q < 0.4 ? q / 0.4 : 1 - (q - 0.4) / 0.6;
+      W.chiudiL = W.chiudiR = k;
+      if (q >= 1) { C.blink = -1; C.blinkIn = 1.6 + Math.random() * 3; }
+    } else if ((C.blinkIn -= dt) < 0 && cast < 0.5) C.blink = 0;
+
+    // ---- testa: annuisce mentre parla, si alza fiera nel lancio; gli occhi restano sul giocatore ----
+    const hx = -0.03 + 0.035 * talk * sin(t * 4.3) + 0.03 * voice - 0.14 * cast, hy = 0.08 * talk * sin(t * 2.1);
+    B.testa.rotation.set(hx, hy, 0.03 * sin(t * 0.8) * (1 - cast));
+    if ((C.dartIn -= dt) < 0) { C.dartX = (Math.random() - 0.5) * 0.09; C.dartY = (Math.random() - 0.5) * 0.05; C.dartIn = 0.5 + Math.random() * 1.6; }
+    group.updateWorldMatrix(true, false);
+    group.worldToLocal(_g.copy(camera.position));
+    const yaw = Math.atan2(_g.x, Math.max(0.05, _g.z)), pitch = Math.atan2(_g.y - 1.68, Math.hypot(_g.x, _g.z));
+    C.eyeX = ease(C.eyeX, clamp(yaw - hy - B.corpo.rotation.y - B.petto.rotation.y + C.dartX, 0.4), 28);
+    C.eyeY = ease(C.eyeY, clamp(pitch + hx + B.petto.rotation.x + C.dartY, 0.25), 28);
+    B.occhioL.rotation.set(-C.eyeY, C.eyeX, 0);
+    B.occhioR.rotation.set(-C.eyeY, C.eyeX, 0);
+    const lid = clamp(C.eyeY * 1.6, 0.5);
+    if (lid > 0) W.guardaSu = lid; else W.guardaGiu = -lid;
+
+    // ---- barba, punta del cappello e nappe: una molla dietro ai movimenti della testa ----
+    const lean = hx + B.petto.rotation.x;
+    if (dt > 0) {
+      C.swingV += (-70 * C.swing - 7 * C.swingV) * dt - (lean - C.lastLean) * 5;
+      C.swing = clamp(C.swing + C.swingV * dt, 0.25);
+    }
+    C.lastLean = lean;
+    const wind = 0.03 * sin(t * 1.3) + 0.015 * sin(t * 2.9 + 1);
+    B.barba1.rotation.set(clamp(-0.45 * lean, 0.07) + 0.5 * C.swing + 0.4 * wind - 0.04 * voice, 0, -0.35 * hy + 0.5 * wind);
+    B.barba2.rotation.set(0.7 * C.swing + 0.6 * wind, 0, 0.9 * wind);
+    B.punta.rotation.set(1.1 * C.swing + wind, 0, 1.4 * wind);
+    B.nappe.rotation.set(0.5 * wind, 0, 1.2 * wind);
+
+    // ---- sinistra: lungo il fianco; parlando gesticola; nel lancio tesa verso il pallone ----
+    const gest = talk * (0.5 + 0.5 * sin(t * 2.6));
+    r.armL.rotation.set(L(-0.60 * gest - 0.06 * talk + 0.02 * breath, -1.10, cast), 0, L(0.02, 0.18, Math.max(gest, cast)));
+    r.foreL.rotation.set(L(-0.80 * talk, -0.10, cast), 0, 0);
+    B.manoL.rotation.set(L(0.12 * gest * sin(t * 5.1), -0.35, cast), 0, 0);
+    // ---- destra: il bastone dritto a terra; nel lancio lo leva alto, cristallo verso chi guarda ----
+    r.armR.rotation.set(-2.0 * cast + 0.012 * breath, 0, 0.07 * cast);
+    r.foreR.rotation.set(0.5 * cast, 0, 0);
+    // resta dritto nel corpo (inclinato in avanti nel lancio): toglie le rotazioni sopra di lui
+    r.staff.quaternion.copy(B.petto.quaternion).multiply(r.armR.quaternion).multiply(r.foreR.quaternion).invert()
+      .multiply(_q.setFromEuler(_e.set(0.04 + 0.55 * cast, 0, 0)));
+
+    const F = C.face;
+    for (const n in W) {
+      F[n] = n === "chiudiL" || n === "chiudiR" ? W[n] : ease(F[n], W[n], n.length === 1 ? 22 : 10);
+      for (const m of C.faces) m[C.idx[n]] = F[n];
+    }
+  }
+
+  WizardModel.build = build;
+  WizardModel.pose = pose;
 })();
 /* =========================================================
    MENDICANTE — modello condiviso (livello MEDIOEVO, sotto il canestro)
@@ -20327,6 +20619,334 @@ const VillagerModel = (function () {
   }
 
   return { crowd, material, TYPES: TYPES.length };
+})();
+/* =========================================================
+   TIFOSI della palestra rifatti in UNREAL (2026-12-20, richiesta utente)
+   ---------------------------------------------------------
+   Stessi tipi, vestiti e colori dei tifosi del codice (05g), modelli nuovi:
+   volti MetaHuman, vestiti scolpiti e cotti (BasketVerse_Lab/Script/tifosi →
+   assets/da-unreal/modelli/tifosi_pelle.glb, letto da PelleCotta 05j3).
+   CrowdFans.build passa di qui; se il file non è nel build restano i tifosi
+   del codice. Una pelle sola su 17 ossa (una chiamata di disegno a tifoso,
+   ~5500 triangoli contro i ~25000 di prima).
+   - COLORI: uno shader comune moltiplica la stoffa chiara per i colori di
+     squadra (normali.B: 1 = principale, 0 = secondo, 0,5 = niente) e la pelle
+     per la carnagione (orm.B = quanto è pelle).
+   - BRACCIA: grp = osso del braccio, elbow = snodo del gomito: si muovono con
+     gli stessi angoli di prima (21-hub-6), più "iy" (avambraccio girato in
+     dentro) e "tw" (palmo in giù). Le pose a mano ferma (grembo, bere,
+     popcorn, testa, applauso) sono calcolate sul corpo di ogni tipo: extras.
+   - VISO: espressioni "esulta" e "palpebre" (morph).
+   - GAMBE: in piedi seguono i piedi piantati (21-hub-8), da seduti sono ferme.
+   ========================================================= */
+(function () {
+  if (!PelleCotta.has("tifosi")) return;
+  const inCode = CrowdFans.build;
+  const X = new T.Vector3(1, 0, 0), Y = new T.Vector3(0, 1, 0), Z = new T.Vector3(0, 0, 1), UNO = new T.Quaternion();
+  const DI_TIPO = { popcorn: "popcorn", kid: "bimbo", nonno: "nonno", tifosa: "tifosa", ultraHalf: "ultra", blueMan: "blu",
+                    stripes: "strisce", jester: "giullare", rainbow: "arcobaleno", replica: "replica" };
+  const GENERICI = ["uomo", "donna", "donna", "replica", "popcorn"];   // tifosi senza tipo: vestiti coi colori di squadra
+  const PEL = new T.Color().setRGB(228 / 255, 184 / 255, 160 / 255, T.SRGBColorSpace);   // carnagione dipinta nella texture
+  const pick = (a) => a[(Math.random() * a.length) | 0];
+  let kit;                                                // undefined = da fare, null = non riuscito
+
+  function load() {
+    if (kit !== undefined) return kit;
+    kit = null;
+    const G = PelleCotta.mesh("tifosi"), E = PelleCotta.extras("tifosi");
+    for (const n in G) G[n].userData.comune = true;
+    const tipi = {};
+    for (const n in E.tipi) {
+      const I = E.tipi[n];
+      const pos = I.ossa.map((o) => new T.Vector3().fromArray(o.pos));
+      const q0 = I.ossa.map((o) => {
+        const m = o.q;
+        return new T.Quaternion().setFromRotationMatrix(new T.Matrix4().set(m[0], m[1], m[2], 0, m[3], m[4], m[5], 0, m[6], m[7], m[8], 0, 0, 0, 0, 1));
+      });
+      tipi[n] = { I, pos, q0, inv: pos.map((p, i) => new T.Matrix4().compose(p, q0[i], new T.Vector3(1, 1, 1)).invert()) };
+    }
+    const ix = {};
+    E.ossa.forEach((n, i) => { ix[n] = i; });
+    const pan = new T.BoxGeometry(0.34, 0.045, 0.34);
+    pan.translate(0, -0.13 - 0.0225, -0.09);
+    pan.userData.comune = true;
+    kit = { G, ossa: E.ossa, ix, tipi, pan };
+    return kit;
+  }
+
+  /* ---------------- materiale con le tinte ---------------- */
+  const mats = new Map();
+  function materiale(set, main, alt, skin) {
+    const key = [set, main, alt, skin].join("|");
+    let m = mats.get(key);
+    if (m) return m;
+    const S = PelleCotta.set("tifosi", set);
+    m = new T.MeshStandardMaterial({ map: S.map, normalMap: S.normal, aoMap: S.orm, roughnessMap: S.orm, roughness: 1, metalness: 0, side: T.DoubleSide });
+    const a = new T.Color(main).multiplyScalar(1.1), b = new T.Color(alt).multiplyScalar(1.1), c = new T.Color(skin);
+    const U = { tfMain: { value: a }, tfAlt: { value: b }, tfPelle: { value: new T.Vector3(c.r / PEL.r, c.g / PEL.g, c.b / PEL.b).multiplyScalar(0.88) } };
+    m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, U);
+      sh.fragmentShader = sh.fragmentShader
+        .replace("#include <common>", "#include <common>\nuniform vec3 tfMain;\nuniform vec3 tfAlt;\nuniform vec3 tfPelle;")
+        .replace("#include <map_fragment>", "#include <map_fragment>\n" +
+          "\tfloat tfM = texture2D( normalMap, vNormalMapUv ).z * 2.0 - 1.0;\n" +
+          "\tdiffuseColor.rgb *= mix( vec3( 1.0 ), tfMain, clamp( tfM, 0.0, 1.0 ) ) * mix( vec3( 1.0 ), tfAlt, clamp( - tfM, 0.0, 1.0 ) )\n" +
+          "\t\t* mix( vec3( 1.0 ), tfPelle, texture2D( roughnessMap, vRoughnessMapUv ).b );")
+        .replace("#include <normal_fragment_maps>", T.ShaderChunk.normal_fragment_maps.replace(
+          "mapN.xy *= normalScale;", "mapN.z = sqrt( max( 0.04, 1.0 - dot( mapN.xy, mapN.xy ) ) );\n\tmapN.xy *= normalScale;"));
+    };
+    m.customProgramCacheKey = () => "tifosi-unreal-v1";
+    m.userData.tinte = [set, main, alt, skin];
+    mats.set(key, m);
+    return m;
+  }
+  const seggi = new Map();
+  function seggio(color) {
+    let m = seggi.get(color);
+    if (!m) { m = new T.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.02 }); m.color.multiplyScalar(0.62); seggi.set(color, m); }
+    return m;
+  }
+
+  /* ---------------- un corpo con le sue ossa ---------------- */
+  const _m = new T.Matrix4(), _q = new T.Quaternion(), _q2 = new T.Quaternion();
+  const _a = new T.Vector3(), _b = new T.Vector3(), _c = new T.Vector3(), _d = new T.Vector3(), _e = new T.Vector3(), _k = new T.Vector3();
+  const mezzo = (out, q, q0inv) => { _q2.copy(q).multiply(q0inv); out.copy(UNO).slerp(_q2, 0.5); };
+  // orientamento di un osso: -y lungo `giu`, x il più vicino possibile a `x`
+  function assi(out, giu, x) {
+    _c.copy(giu).normalize().negate();
+    _d.copy(x).addScaledVector(_c, -_c.dot(x)).normalize();
+    _e.crossVectors(_d, _c);
+    out.setFromRotationMatrix(_m.makeBasis(_d, _c, _e));
+  }
+
+  function corpo(K, nome, mat) {
+    const D = K.tipi[nome], I = D.I, ix = K.ix;
+    const root = new T.Group(), B = K.ossa.map((n) => { const b = new T.Bone(); b.name = n; return b; });
+    const b = (n) => B[ix[n]];
+    for (const n of ["bacino", "busto"]) { b(n).position.copy(D.pos[ix[n]]); root.add(b(n)); }
+    const busto = b("busto"), testa = b("testa"), o = D.pos[ix.busto];
+    testa.position.subVectors(D.pos[ix.testa], o); busto.add(testa);
+    const arti = { braccia: [], gambe: [] };               // [lato -1, lato +1]
+    ["R", "L"].forEach((l, i) => {
+      const s = i ? 1 : -1, li = i ? 0 : 1;                // giro e mano nel file: [L, R]
+      const S = D.pos[ix["arm" + l]], arm = b("arm" + l), spalla = b("spalla" + l), fore = b("fore" + l);
+      arm.position.subVectors(S, o); spalla.position.copy(arm.position);
+      busto.add(spalla, arm);
+      const elbow = new T.Group();
+      elbow.position.y = -S.distanceTo(D.pos[ix["fore" + l]]);
+      elbow.rotation.order = "YXZ";
+      arm.add(elbow);
+      fore.rotation.y = I.giro[li];
+      elbow.add(fore);
+      const hand = new T.Object3D();                       // elbow.children[1] = punto della mano (21-hub-7, prove)
+      hand.position.fromArray(I.mano[li]).applyAxisAngle(Y, I.giro[li]);
+      elbow.add(hand);
+      arti.braccia.push({ s, arm, spalla, elbow, fore, hand, giro: I.giro[li], q0inv: D.q0[ix["arm" + l]].clone().invert() });
+      const h = D.pos[ix["thigh" + l]], k = D.pos[ix["shin" + l]], f = D.pos[ix["foot" + l]];
+      const G = { s, h, L1: h.distanceTo(k), L2: k.distanceTo(f), anca: b("anca" + l), thigh: b("thigh" + l), shin: b("shin" + l), foot: b("foot" + l),
+                  q0inv: D.q0[ix["thigh" + l]].clone().invert() };
+      G.anca.position.copy(h); G.thigh.position.copy(h); G.shin.position.copy(k); G.foot.position.copy(f);
+      G.thigh.quaternion.copy(D.q0[ix["thigh" + l]]); G.shin.quaternion.copy(D.q0[ix["shin" + l]]);
+      root.add(G.anca, G.thigh, G.shin, G.foot);
+      arti.gambe.push(G);
+    });
+    const skin = new T.SkinnedMesh(K.G[nome], mat);
+    skin.bind(new T.Skeleton(B, D.inv), new T.Matrix4());
+    skin.name = nome;
+    skin.castShadow = true;
+    skin.boundingSphere = new T.Sphere(new T.Vector3(0, 0.05, 0.1), 1.3);   // fissa: braccia al cielo comprese
+    root.add(skin);
+    // le ossa di mezzo (spalle): metà della rotazione del braccio, così la stoffa non si strozza
+    root.updateMatrixWorld = function (force) {
+      if (this.visible) for (const A of arti.braccia) mezzo(A.spalla.quaternion, A.arm.quaternion, A.q0inv);
+      T.Object3D.prototype.updateMatrixWorld.call(this, force);
+    };
+    return { root, skin, busto, testa, I, braccia: arti.braccia, gambe: arti.gambe };
+  }
+
+  /* una gamba: caviglia in `piede` (coordinate del modello), punta girata di yaw; ginocchio in avanti */
+  function gamba(G, piede, yaw) {
+    _a.subVectors(piede, G.h);
+    const d = Math.min(Math.max(_a.length(), 1e-4), (G.L1 + G.L2) * 0.999);
+    _a.normalize();
+    const c = Math.max(-1, Math.min(1, (G.L1 * G.L1 + d * d - G.L2 * G.L2) / (2 * G.L1 * d)));
+    _b.set(Math.sin(yaw), 0, Math.cos(yaw)).addScaledVector(_a, -(_a.x * Math.sin(yaw) + _a.z * Math.cos(yaw))).normalize();
+    _k.copy(G.h).addScaledVector(_a, G.L1 * c).addScaledVector(_b, G.L1 * Math.sqrt(Math.max(0, 1 - c * c)));
+    G.foot.position.copy(G.h).addScaledVector(_a, d);
+    G.shin.position.copy(_k);
+    const x = _b.set(Math.cos(yaw), 0, -Math.sin(yaw));
+    assi(G.thigh.quaternion, _a.subVectors(_k, G.h), x);
+    assi(G.shin.quaternion, _a.subVectors(G.foot.position, _k), x);
+    G.foot.quaternion.setFromAxisAngle(Y, yaw);
+    mezzo(G.anca.quaternion, G.thigh.quaternion, G.q0inv);
+  }
+
+  /* in piedi: i piedi restano piantati nel mondo mentre il corpo si muove (come layHolderLegs, 21-hub-8) */
+  const _inv = new T.Matrix4(), _f = new T.Vector3();
+  function piedi(p) {
+    const u = p.ue;
+    u.root.updateWorldMatrix(true, false);
+    _inv.copy(u.root.matrixWorld).invert();
+    p.legs.legs.forEach((lg, i) => gamba(u.gambe[i], _f.copy(lg.foot).applyMatrix4(_inv), lg.footYaw - u.root.rotation.y));
+  }
+  function creaPiedi(p) {
+    const u = p.ue, yaw = p.baseYaw || 0, sc = p.scale || 1;
+    return { grp: new T.Group(), legs: u.gambe.map((G) => ({
+      foot: new T.Vector3(p.x + Math.cos(yaw) * G.s * 0.115 * sc, u.I.caviglia * sc, -p.z - Math.sin(yaw) * G.s * 0.115 * sc),
+      footYaw: yaw + G.s * 0.16
+    })) };
+  }
+
+  /* mano su un punto del mondo, stretta attorno a un'asta (portatori di bastone, 21-hub-8);
+     `manca` = di quanto il punto resta fuori dalla portata del braccio (mondo) */
+  const _S = new T.Vector3(), _T = new T.Vector3(), _E = new T.Vector3(), _ax = new T.Vector3(), _bd = new T.Vector3(), _pl = new T.Vector3(), _g = new T.Vector3();
+  function presa(u, i, dove, asta, manca) {
+    const A = u.braccia[i];
+    u.busto.updateWorldMatrix(true, false);
+    _inv.copy(u.busto.matrixWorld).invert();
+    _S.copy(A.arm.position); _T.copy(dove).applyMatrix4(_inv);
+    _pl.copy(asta).transformDirection(_inv);
+    const Lu = -A.elbow.position.y, Lf = A.hand.position.length();
+    _ax.subVectors(_T, _S);
+    const len = Math.max(_ax.length(), 1e-4);
+    _ax.divideScalar(len);
+    const d = Math.max(Math.min(len, Lu + Lf - 0.001), Math.abs(Lu - Lf) + 0.001);
+    manca.copy(_ax).transformDirection(u.busto.matrixWorld).multiplyScalar(d - len);
+    const a = (d * d + Lu * Lu - Lf * Lf) / (2 * d), h = Math.sqrt(Math.max(0, Lu * Lu - a * a));
+    _bd.set(A.s * 0.5, -1, -0.15); _bd.addScaledVector(_ax, -_bd.dot(_ax)).normalize();   // gomito giù e in fuori
+    _E.copy(_S).addScaledVector(_ax, a).addScaledVector(_bd, h);
+    _T.copy(_S).addScaledVector(_ax, d).sub(_E).normalize();                              // direzione dell'avambraccio
+    _c.subVectors(_S, _E).normalize();                                                    // y dell'osso del braccio
+    _e.copy(_T).addScaledVector(_c, -_c.dot(_T));
+    if (_e.lengthSq() < 1e-6) _e.copy(Z).addScaledVector(_c, -_c.z);
+    _e.normalize();
+    _d.crossVectors(_c, _e);
+    A.arm.quaternion.setFromRotationMatrix(_m.makeBasis(_d, _c, _e));
+    _q.copy(A.arm.quaternion).invert();
+    _T.applyQuaternion(_q); _pl.applyQuaternion(_q);
+    A.elbow.quaternion.setFromUnitVectors(_g.copy(A.hand.position).normalize(), _T);
+    // il polso gira finché il pugno è in linea con l'asta
+    _g.copy(Z).applyQuaternion(A.elbow.quaternion).addScaledVector(_T, -_g.dot(_T)).normalize();
+    _pl.addScaledVector(_T, -_pl.dot(_T));
+    if (_pl.lengthSq() > 1e-4) {
+      _pl.normalize();
+      if (_g.dot(_pl) < -0.2) _pl.negate();
+      const ang = Math.atan2(_T.dot(_b.crossVectors(_g, _pl)), _g.dot(_pl));
+      A.elbow.quaternion.premultiply(_q.setFromAxisAngle(_T, ang));
+    }
+    A.fore.rotation.y = A.giro;
+  }
+
+  /* ---------------- il tifoso ---------------- */
+  const HANG = { sx: 0, sz: 0.14, ex: 0.12, iy: 0, tw: 0 }, TIENE = { sx: -0.55, sz: 0.02, ex: -1.45, iy: 0, tw: 0 };
+  function build(p) {
+    const K = load();
+    if (!K) return inCode(p);
+    const holder = p.holderSide || 0, type = holder ? null : (p.type || null), seated = !holder && !!p.seated;
+    const nome = holder ? (holder > 0 ? "bastoner" : "bastonel") : type === "casual" ? pick(["uomo", "donna"]) : DI_TIPO[type] || pick(GENERICI);
+    const scale = (type === "kid" ? 0.74 : 1) * (holder ? 1 : seated ? 0.97 + Math.random() * 0.06 : 1 + Math.random() * 0.03);
+    p.scale = scale;
+    if (seated) {                                          // p.y passa dalla quota di seatSpot (pedata + 0.24) a quella del busto
+      if (p.tread === undefined) p.tread = p.y - 0.24;
+      p.y = p.tread + CrowdFans.SEAT_TOP - CrowdFans.SEAT_Y * scale + 0.02;
+    }
+    // tifoseria: casa (la maggioranza), ospiti, oppure neutrale in abiti casual (come 05g)
+    const tr = Math.random();
+    let side = holder ? "home" : tr < 0.62 ? "home" : tr < 0.88 ? "away" : null;
+    if (type) {
+      const ts = type in CrowdFans.TYPE_SIDE ? CrowdFans.TYPE_SIDE[type] : "home";
+      side = ts === "any" ? pick(["home", "away"]) : ts;
+    }
+    let team = side && CrowdFans.TEAMS[side];
+    if (!team) { const m = pick(CrowdFans.NEUTRAL); team = { main: m, alt: pick(CrowdFans.NEUTRAL.filter((c) => c !== m)), dark: 0x1d1f24 }; }
+    p.team = team;
+    p.shirt = team.main;
+
+    const u = p.ue = corpo(K, nome, materiale(nome, team.main, team.alt, p.skin));
+    const I = u.I, g = I.gesti;
+    p.mosse = g;                                           // pose calcolate sul suo corpo: FAN_GEST (21-hub-6)
+    const S = u.braccia[1].arm.position;
+    p.bodyW = Math.abs(S.x) / 1.02;
+    p.shoulderY = (S.y + u.busto.position.y) / 0.9;
+
+    // braccia a riposo e cosa tengono in mano: [lato -1, lato +1]
+    CrowdFans.armsType(type, p, team, seated);
+    const dinoccolato = (i) => {
+      const q = g.grembo[i];
+      return { sx: q[0], sz: q[1], ex: q[2], iy: q[3], tw: type === "popcorn" ? 0 : 1.2 };
+    };
+    p.rest = [0, 1].map((i) => (seated ? dinoccolato(i) : Object.assign({}, HANG)));
+    const O = (geo, a, b) => { const m = new T.Mesh(K.G[geo], materiale("oggetti", a, b, 0xffffff)); m.name = geo; m.castShadow = true; return m; };
+    if (nome === "uomo" || nome === "donna" || nome === "arcobaleno") {
+      if (p.prop[1]) {                                     // la mano modellata attorno al bicchiere è quella del lato -1
+        const cup = p.prop[1];
+        p.prop = [cup, null];
+        p.rest[0] = Object.assign({}, TIENE);
+        const A = u.braccia[0], m = O("bicchiere", cup.color === 0xf4f1ea ? 0xd42027 : cup.color, team.alt);
+        m.position.copy(A.hand.position);
+        // dritto quando il braccio è a riposo, cannuccia verso il viso
+        m.quaternion.setFromAxisAngle(X, TIENE.sx).multiply(_q.setFromAxisAngle(Z, A.s * TIENE.sz)).multiply(_q.setFromAxisAngle(X, TIENE.ex)).invert()
+          .multiply(_q.setFromAxisAngle(Y, Math.PI / 2));
+        A.elbow.add(m);
+      }
+    }
+    if (type === "tifosa") u.braccia.forEach((A, i) => {
+      const m = O("ponpon", i ? team.alt : team.main, i ? team.main : team.alt);
+      m.position.copy(A.hand.position); m.position.y -= 0.02;
+      m.rotation.set(i * 0.7, i * 1.9, 0.3);
+      A.elbow.add(m);
+      p.rest[i].tw = 0;
+      if (seated) p.rest[i].ex -= 0.22;                    // i pon pon poggiano sulle cosce, non dentro
+    });
+    if (p.foamFinger) {
+      const i = p.foamFinger.side < 0 ? 0 : 1, m = O("manona", team.main, team.alt);
+      m.position.copy(u.braccia[i].hand.position);
+      m.scale.setScalar(1.15);
+      u.braccia[i].elbow.add(m);
+      p.rest[i].tw = 0;
+    }
+
+    if (seated) {
+      I.seduto.forEach((f, j) => { const i = j ? 0 : 1; gamba(u.gambe[i], _f.fromArray(f), u.gambe[i].s * 0.13); });
+      u.root.add(new T.Mesh(K.pan, seggio(p.seatColor || 0x2257b5)));
+      if (type === "popcorn") {
+        const m = O("secchiello", team.main, team.alt);
+        m.position.set(0, I.secchiello[0], I.secchiello[1]);
+        u.root.add(m);
+      }
+    }
+    u.testa.rotation.order = u.busto.rotation.order = "YXZ";
+    u.testa.rotation.y = p.headYaw || 0;
+    u.esulta = 0; u.occhi = 1 + Math.random() * 4; u.giu = 0;
+    return u.root;
+  }
+
+  /* braccio per 21-hub-6: gli stessi campi di buildFanArm */
+  function arm(p, s) {
+    const i = s < 0 ? 0 : 1, A = p.ue.braccia[i], rest = p.rest[i];
+    return { grp: A.arm, elbow: A.elbow, side: s, rest, pose: Object.assign({}, rest), osso: A };
+  }
+
+  /* corpo e viso a ogni frame (updateCrowd): il bacino resta fermo sul seggiolino
+     o sulle gambe, si muovono busto e testa; faccia contenta quando esulta */
+  const FESTA = { cheer: 1, pompom: 0.85, pump: 0.8, wave: 0.6, clap: 0.55, shake: 0.5, chat: 0.18 };
+  function anima(p, dt, lean, turn, tilt, gioia) {
+    const u = p.ue, b = p.bh;
+    u.root.rotation.set(0, p.baseYaw + turn * (p.seated ? 0.1 : 0.4), p.seated ? 0 : tilt * 0.35);
+    u.busto.rotation.set(lean, turn * 0.35, tilt * (p.seated ? 0.5 : 0.65));
+    u.testa.rotation.set(-lean * 0.4, (p.headYaw || 0) + turn * 0.6, -tilt * 0.25);
+    const env = b.name ? Math.min(1, b.g / 0.25, (b.dur - b.g) / 0.35) : 0;
+    const tg = Math.min(1, Math.max(gioia, b.sw, (FESTA[b.name] || 0) * Math.max(0, env)));
+    u.esulta += (tg - u.esulta) * (1 - Math.exp(-7 * dt));
+    if ((u.occhi -= dt) <= 0) { u.occhi = 1.8 + Math.random() * 4.2; u.giu = 0.16; }
+    u.giu = Math.max(0, u.giu - dt);
+    const w = u.skin.morphTargetInfluences;
+    w[0] = u.esulta;
+    w[1] = Math.sin(Math.PI * u.giu / 0.16) * (1 - 0.5 * u.esulta);
+  }
+
+  CrowdFans.build = build;
+  CrowdFans.ue = { arm, piedi, creaPiedi, presa, anima };
 })();
 const blobTex = buildGlowTexture("rgba(0,0,0,0.85)", "rgba(0,0,0,0)");
 
@@ -33622,6 +34242,26 @@ const BlackHole = (function () {
     return out;
   }
 
+  // pelle con le ossa (soldati di Unreal): geometria ferma nella posa di adesso, così si spezza come le altre
+  function freeze(o) {
+    const g = o.geometry.clone(), P = g.attributes.position, N = g.attributes.normal, vn = new T.Vector3();
+    const nrm = new Float32Array(P.count * 3);
+    o.skeleton.update();
+    for (let i = 0; i < P.count; i++) {
+      _v.fromBufferAttribute(P, i);
+      vn.fromBufferAttribute(N, i).add(_v);            // punta della normale: si trasforma come un punto
+      o.applyBoneTransform(i, _v);
+      o.applyBoneTransform(i, vn);
+      P.setXYZ(i, _v.x, _v.y, _v.z);
+      vn.sub(_v).normalize().toArray(nrm, i * 3);
+    }
+    g.setAttribute("normal", new T.BufferAttribute(nrm, 3));
+    for (const k of ["skinIndex", "skinWeight", "tangent"]) g.deleteAttribute(k);
+    g.userData = {};
+    g.computeBoundingBox(); g.computeBoundingSphere();
+    return g;
+  }
+
   // smonta la grafica di un nemico in pezzi (una mesh = un pezzo) dentro un
   // gruppo suo, nella stessa posa del mondo; l'originale si nasconde
   function build(v) {
@@ -33629,8 +34269,10 @@ const BlackHole = (function () {
     obj.updateWorldMatrix(true, true);
     const meshes = [];
     obj.traverseVisible((o) => {
-      if (o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh && o.geometry && o.geometry.attributes.position &&
-          o.material && !(o.material.visible === false)) meshes.push(o);
+      if (!o.isMesh || o.isInstancedMesh || !o.geometry || !o.geometry.attributes.position || !o.material || o.material.visible === false) return;
+      if (!o.isSkinnedMesh) meshes.push(o);
+      else if (!o.morphTargetInfluences) meshes.push({ geometry: freeze(o), material: o.material, matrixWorld: o.matrixWorld,
+                                                       receiveShadow: o.receiveShadow, renderOrder: o.renderOrder, own: true });
     });
     // centro dell'ingombro (geometrie con riquadro non valido → posizione dell'oggetto)
     _box.makeEmpty();
@@ -33658,7 +34300,7 @@ const BlackHole = (function () {
       _m.decompose(m.position, m.quaternion, m.scale);
       g.add(m);
       const n = splittable(o) ? Math.max(2, Math.min(BH.fragMax, Math.round(triCount(o.geometry) / 300))) : 1;
-      v.pieces.push({ m, n, own: false });
+      v.pieces.push({ m, n, own: !!o.own });
       total += n;
     }
     v.total = Math.max(1, total);
@@ -33711,6 +34353,7 @@ const BlackHole = (function () {
         v.pieces.push({ m, n: 1, own: true });
       }
       v.g.remove(p.m);
+      if (p.own) p.m.geometry.dispose();
       return detachOne(v);
     }
     v.pieces.splice(best, 1);
@@ -65551,12 +66194,14 @@ const medievalLevel = (function () {
 
   // toglie dalla scena e libera geometrie e materiali propri (i rimpiazzi sono
   // infiniti: senza dispose la memoria crescerebbe a ogni soldato caduto).
-  // Le texture sono condivise da tutti i soldati e restano.
+  // Le texture sono condivise da tutti i soldati e restano, come le geometrie
+  // del soldato di Unreal (05o2, userData.comune).
   function dropObj(o) {
     world.remove(o);
     o.traverse((n) => {
-      if (n.geometry) n.geometry.dispose();
+      if (n.geometry && !n.geometry.userData.comune) n.geometry.dispose();
       if (n.material) for (const m of [].concat(n.material)) m.dispose();
+      if (n.isSkinnedMesh) n.skeleton.dispose();
     });
   }
 
@@ -65900,7 +66545,7 @@ const medievalLevel = (function () {
      risolve in rotazione della spalla (armR) e piega del GOMITO (foreR: una
      cerniera vera, piega su un asse solo) e fra due pose si fonde con slerp:
      il braccio va per la via più corta, senza giri a mulino. */
-  const SPEAR_GRIP = 0.38;             // pugno sotto il centro dell'asta (perno della lancia)
+  const SPEAR_GRIP = SoldierModel.GRIP;   // pugno sotto il centro dell'asta (perno della lancia)
   const ARM_U0 = new T.Vector3().fromArray(SoldierModel.ELBOW);
   const ARM_F0 = new T.Vector3().fromArray(SoldierModel.FIST);
   const _e1 = new T.Vector3(), _e2 = new T.Vector3(), _e3 = new T.Vector3();
@@ -66595,7 +67240,7 @@ const medievalLevel = (function () {
     const gaps = LOW ? WALL_GAPS_LOW : WALL_GAPS;
     if (wall.length >= gaps.length) return;
     const gap = gaps[wall.length];
-    const g = SoldierModel.build(gap === CAPTAIN_GAP ? 0 : 1 + ((Math.random() * 3) | 0));
+    const g = SoldierModel.build(gap === CAPTAIN_GAP ? 0 : 1 + ((Math.random() * 3) | 0), gap !== CAPTAIN_GAP);
     g.traverse((n) => { n.castShadow = false; });   // lontani e numerosi: niente ombre
     g.visible = false;
     world.add(g);
@@ -68733,8 +69378,8 @@ const medievalLevel = (function () {
     r.body.position.y += 0.012 * Math.sin(t * 1.7 + cap.phase);
     if (gift.on) {
       const a = _ss(0.2, 1.0, gift.t) * (1 - _ss(GIFT.give, GIFT.give + 0.5, gift.t));
-      r.armR.rotation.x = -1.0 * a;
-      r.foreR.rotation.x = -0.25 * a;
+      r.armR.rotation.x = SoldierModel.GIVE[0] * a;
+      r.foreR.rotation.x = SoldierModel.GIVE[1] * a;
       captainWatchesWizard(g, dt);
       return;
     }
@@ -69755,7 +70400,8 @@ const medievalLevel = (function () {
       const line = WIZ_SPEECH.findIndex(([, t0, dur]) => wt >= t0 && wt < t0 + dur);
       wiz.talk += ((line >= 0 && line < WIZ_SPEECH.length - 1 ? 1 : 0) - wiz.talk) * Math.min(1, dt * 6);
       const cast = _ss(WIZ.raise[0], WIZ.raise[1], wt);
-      WizardModel.pose(g, t, { talk: wiz.talk * (1 - cast), cast });
+      const say = line >= 0 ? WIZ_SPEECH[line] : null;   // la bocca segue le lettere della battuta (05t2)
+      WizardModel.pose(g, t, { talk: wiz.talk * (1 - cast), cast, text: say && say[0], tt: say && wt - say[1], dur: say && say[2] });
       r.crystal.material.emissiveIntensity = 1.4 + 2.5 * cast + (Math.random() - 0.5) * 0.6 * cast;
     }
 
@@ -78506,6 +79152,7 @@ const fanMat = new T.MeshStandardMaterial({ roughness: 0.78, metalness: 0.02, ve
    le coreografie lo portano al cielo e poi ce lo riportano.
    s = lato (+1 destra, -1 sx). */
 function buildFanArm(p, s) {
+  if (p.ue) return CrowdFans.ue.arm(p, s);   // tifoso di Unreal: braccio e gomito sono le sue ossa
   const A = CrowdFans.arm(p, s);
   const grp = new T.Group();             // pivot = spalla
   grp.position.set(s * p.bodyW * 1.02, p.shoulderY * 0.9, 0);
@@ -78528,6 +79175,15 @@ function buildFanArm(p, s) {
 
   const rest = (p.rest && p.rest[s < 0 ? 0 : 1]) || CrowdFans.POSE.hang;
   return { grp, elbow, side: s, rest, pose: { sx: rest.sx, sz: rest.sz, ex: rest.ex } };
+}
+
+/* posa di un braccio: sx/sz spalla, ex gomito; i tifosi di Unreal (05y) hanno in più
+   iy = avambraccio girato in dentro e tw = palmo girato in giù */
+function poseFanArm(a, q) {
+  a.grp.rotation.set(q.sx, 0, a.side * q.sz);
+  if (!a.osso) { a.elbow.rotation.set(q.ex, 0, 0); return; }
+  a.elbow.rotation.set(q.ex, -a.side * (q.iy || 0), 0);
+  a.osso.fore.rotation.y = a.osso.giro - a.side * (q.tw || 0);
 }
 
 /* costruisce il modello di UN tifoso già in `fans` e lo mette in scena.
@@ -78560,8 +79216,7 @@ function spawnFanMesh(p) {
   // braccia articolate (figlie della mesh: seguono posizione, yaw e ondeggio)
   const armL = buildFanArm(p, -1);
   const armR = buildFanArm(p,  1);
-  m.add(armL.grp);
-  m.add(armR.grp);
+  if (!p.ue) m.add(armL.grp, armR.grp);
   p.arms = [armL, armR];
   // posa corrente di ogni braccio (a.pose, lerp verso il target in updateCrowd):
   // sx = rotazione spalla X, sz = splay spalla Z (specchiato per lato), ex = piega gomito
@@ -78571,8 +79226,7 @@ function spawnFanMesh(p) {
     a.tag = p.prop && p.prop[si] && p.prop[si].kind === "drink" ? "cup"
           : p.foamFinger && p.foamFinger.side === a.side ? "ff" : null;
     a.from = { sx: a.pose.sx, sz: a.pose.sz, ex: a.pose.ex };
-    a.grp.rotation.set(a.pose.sx, 0, a.side * a.pose.sz);
-    a.elbow.rotation.set(a.pose.ex, 0, 0);
+    poseFanArm(a, a.pose);
   }
 }
 
@@ -78590,22 +79244,24 @@ function spawnFanMesh(p) {
    Un gesto è una posa che varia nel tempo (g = secondi dall'inizio), con
    entrata e uscita morbide; le braccia ci arrivano dalla posa in cui erano.
    ------------------------------------------------------------ */
-const _fanG = { sx: 0, sz: 0, ex: 0 };
-const fanGP = (sx, sz, ex) => { _fanG.sx = sx; _fanG.sz = sz; _fanG.ex = ex; return _fanG; };
+const _fanG = { sx: 0, sz: 0, ex: 0, iy: 0 };
+const fanGP = (sx, sz, ex, iy) => { _fanG.sx = sx; _fanG.sz = sz; _fanG.ex = ex; _fanG.iy = iy || 0; return _fanG; };
+// posa calcolata sul corpo del tifoso (05y: p.mosse = { beve, mangia0, … } per lato), se c'è
+const fanM = (p, a, k) => p.mosse && p.mosse[k][a.side < 0 ? 0 : 1];
 const fanSS = HumanKit.sstep;
 /* arms: "both" = due mani libere · "all" = tutte e due comunque · "free" =
    una mano libera · "ff" = la manona (o una libera) · "cup" = la bibita */
 const FAN_GEST = {
-  clap:    { arms: "both", dur: [1.3, 2.8], pose: (g, a, p) => { const c = Math.cos(g * p.clapW); return fanGP(-0.92, -0.2 + 0.19 * c, -1.0 - 0.06 * c); } },
+  clap:    { arms: "both", dur: [1.3, 2.8], pose: (g, a, p) => { const c = Math.cos(g * p.clapW); const z = fanM(p, a, "batte"); return fanGP(-0.92, (z === undefined ? -0.39 : z) + 0.19 + 0.19 * c, -1.0 - 0.06 * c); } },
   cheer:   { arms: "all",  dur: [1.0, 1.9], pose: (g, a) => { const s = Math.sin(g * 13 + a.side); return fanGP(-2.7 + 0.12 * s, 0.34, -0.2 - 0.12 * s); } },
   pompom:  { arms: "all",  dur: [1.6, 3.2], pose: (g, a) => { const s = Math.sin(g * 8.5 + (a.side > 0 ? Math.PI : 0)); return fanGP(-1.85 - 0.75 * s, 0.42 + 0.16 * s, -0.55 - 0.3 * s); } },
   wave:    { arms: "free", dur: [1.2, 2.4], pose: (g) => { const s = Math.sin(g * 9); return fanGP(-2.3, 0.4 + 0.28 * s, -0.6 - 0.22 * s); } },
   pump:    { arms: "ff",   dur: [1.4, 2.3], pose: (g) => { const c = Math.max(0, Math.sin(g * 7.5)); return fanGP(-2.25 - 0.5 * c, 0.22, -1.5 + 1.3 * c); } },
   point:   { arms: "ff",   dur: [1.0, 1.9], pose: (g) => fanGP(-1.5 - 0.06 * Math.sin(g * 5), 0.12, -0.12) },
-  scratch: { arms: "free", dur: [1.1, 2.0], pose: (g) => fanGP(-2.4, 0.3, -1.8 + 0.12 * Math.sin(g * 16)) },
+  scratch: { arms: "free", dur: [1.1, 2.0], pose: (g, a, p) => { const s = 0.12 * Math.sin(g * 16), q = fanM(p, a, "gratta"); return q ? fanGP(q[0], q[1], q[2] + s, q[3]) : fanGP(-2.4, 0.3, -1.8 + s); } },
   chat:    { arms: "free", dur: [2.0, 4.2], turn: true, pose: (g) => fanGP(-0.75 - 0.15 * Math.sin(g * 3.1), 0.06 + 0.1 * Math.sin(g * 2.3), -1.4 + 0.3 * Math.sin(g * 4.2)) },
-  drink:   { arms: "cup",  dur: [1.6, 2.5], pose: () => fanGP(-1.15, -0.28, -2.15) },
-  eat:     { arms: "free", dur: [1.6, 2.6], pose: (g) => { const m = 0.5 - 0.5 * Math.cos(g * 5.2); return fanGP(-0.2 - 0.95 * m, -0.1 - 0.18 * m, -0.95 - 1.2 * m); } },
+  drink:   { arms: "cup",  dur: [1.6, 2.5], pose: (g, a, p) => { const q = fanM(p, a, "beve"); return q ? fanGP(q[0], q[1], q[2], q[3]) : fanGP(-1.15, -0.28, -2.15); } },
+  eat:     { arms: "free", dur: [1.6, 2.6], pose: (g, a, p) => { const m = 0.5 - 0.5 * Math.cos(g * 5.2), q = fanM(p, a, "mangia0"), r = fanM(p, a, "mangia1"); return q ? fanGP(q[0] + (r[0] - q[0]) * m, q[1] + (r[1] - q[1]) * m, q[2] + (r[2] - q[2]) * m, q[3] + (r[3] - q[3]) * m) : fanGP(-0.2 - 0.95 * m, -0.1 - 0.18 * m, -0.95 - 1.2 * m); } },
   shake:   { arms: "all",  dur: [1.2, 2.0], pose: (g, a) => { const s = Math.sin(g * 15 + a.side); return fanGP(-1.9 + 0.3 * s, 0.32, -1.25 + 0.35 * s); } }
 };
 // gesti spontanei di ogni tipo (pesi)
@@ -78648,7 +79304,7 @@ function fanStartGesture(p, name) {
   const G = FAN_GEST[name], arms = G && fanPickArms(p, G.arms);
   if (!arms) return false;
   const b = p.bh;
-  for (const a of p.arms) { a.from.sx = a.pose.sx; a.from.sz = a.pose.sz; a.from.ex = a.pose.ex; }
+  for (const a of p.arms) { a.from.sx = a.pose.sx; a.from.sz = a.pose.sz; a.from.ex = a.pose.ex; a.from.iy = a.pose.iy; a.from.tw = a.pose.tw; }
   b.fromW = 1;
   b.name = name; b.G = G; b.act = arms; b.g = 0;
   b.dur = G.dur[0] + Math.random() * (G.dur[1] - G.dur[0]);
@@ -78690,16 +79346,16 @@ function fanArms(p, tt, swayW, UP) {
   const env = b.name ? fanSS(0, 0.28, b.g) * fanSS(b.dur, b.dur - 0.32, b.g) : 0;
   for (const a of p.arms) {
     const r = a.rest, ph = p.phase + a.side;
-    let sx = r.sx + 0.045 * Math.sin(tt * 0.61 + ph), sz = r.sz + 0.03 * Math.sin(tt * 0.47 + ph * 2), ex = r.ex + 0.06 * Math.sin(tt * 0.53 + ph * 1.3);
+    let sx = r.sx + 0.045 * Math.sin(tt * 0.61 + ph), sz = r.sz + 0.03 * Math.sin(tt * 0.47 + ph * 2), ex = r.ex + 0.06 * Math.sin(tt * 0.53 + ph * 1.3), iy = r.iy || 0, tw = r.tw || 0;
+    if (r.tw) { sx = r.sx + (sx - r.sx) * 0.25; sz = r.sz + (sz - r.sz) * 0.4; ex = r.ex + (ex - r.ex) * 0.25; }   // mani posate sulle cosce: quasi ferme
     if (env > 0 && b.act.indexOf(a) >= 0) {
       const q = b.G.pose(b.g, a, p);
-      sx += (q.sx - sx) * env; sz += (q.sz - sz) * env; ex += (q.ex - ex) * env;
+      sx += (q.sx - sx) * env; sz += (q.sz - sz) * env; ex += (q.ex - ex) * env; iy += (q.iy - iy) * env; tw -= tw * env;
     }
-    if (swayW > 0.001) { sx += (UP.sx - sx) * swayW; sz += (UP.sz - sz) * swayW; ex += (UP.ex - ex) * swayW; }
-    if (b.fromW > 0.002) { sx += (a.from.sx - sx) * b.fromW; sz += (a.from.sz - sz) * b.fromW; ex += (a.from.ex - ex) * b.fromW; }
-    a.pose.sx = sx; a.pose.sz = sz; a.pose.ex = ex;
-    a.grp.rotation.set(sx, 0, a.side * sz);
-    a.elbow.rotation.set(ex, 0, 0);
+    if (swayW > 0.001) { sx += (UP.sx - sx) * swayW; sz += (UP.sz - sz) * swayW; ex += (UP.ex - ex) * swayW; iy -= iy * swayW; tw -= tw * swayW; }
+    if (b.fromW > 0.002) { sx += (a.from.sx - sx) * b.fromW; sz += (a.from.sz - sz) * b.fromW; ex += (a.from.ex - ex) * b.fromW; iy += ((a.from.iy || 0) - iy) * b.fromW; tw += ((a.from.tw || 0) - tw) * b.fromW; }
+    a.pose.sx = sx; a.pose.sz = sz; a.pose.ex = ex; a.pose.iy = iy; a.pose.tw = tw;
+    poseFanArm(a, a.pose);
   }
 }
 
@@ -78784,8 +79440,7 @@ function updateCrowd(t, dt) {
       if (p.arms && !p.holderSide) {
         for (const a of p.arms) {
           Object.assign(a.pose, a.rest);
-          a.grp.rotation.set(a.rest.sx, 0, a.side * a.rest.sz);
-          a.elbow.rotation.set(a.rest.ex, 0, 0);
+          poseFanArm(a, a.rest);
         }
       }
       continue;
@@ -78855,7 +79510,8 @@ function updateCrowd(t, dt) {
 
     // ogni tifoso è una mesh a sé: muovo direttamente il suo transform
     p.mesh.position.set(p.x + shift, p.y + jump + bob + swayJump, -p.z);
-    p.mesh.rotation.set(b.lean, p.baseYaw + b.turn * (p.seated ? 0.45 : 1), (tilt + swayTilt) * (p.seated ? 0.5 : 1));
+    if (p.ue) CrowdFans.ue.anima(p, fd, b.lean, b.turn, tilt + swayTilt, excited * 0.8);   // busto, testa e viso (05y)
+    else p.mesh.rotation.set(b.lean, p.baseYaw + b.turn * (p.seated ? 0.45 : 1), (tilt + swayTilt) * (p.seated ? 0.5 : 1));
     // in piedi: piedi piantati, ginocchia che seguono il corpo (i portatori le stendono in 21-hub-8)
     if (p.legs && !p.holderSide) layHolderLegs(p);
 
@@ -79254,7 +79910,7 @@ const CrowdGrowth = (function () {
       p.baseYaw = 0;
       m.position.set(p.x, p.y, -p.z);
       m.rotation.set(0, 0, 0);                                  // dritti verso il campo, come il telo
-      if (!p.legs) {                                            // (il pubblico di base le ha già da quando è nato)
+      if (!p.legs || p.ue) {                                    // i tifosi di Unreal ripiantano i piedi dritti come il corpo; (il pubblico di base le ha già da quando è nato)
         p.legs = buildHolderLegs(p);
         for (const lg of p.legs.legs) lg.foot.y += ROW0_TREAD;  // piedi sulla pedata, non sul parquet
         if (LOW) p.legs.grp.traverse((o) => { o.castShadow = false; });
@@ -80135,6 +80791,7 @@ const _lgB = new T.Vector3(), _lgK = new T.Vector3(), _lgInv = new T.Matrix4();
 const _lgQ = new T.Quaternion(), _lgQy = new T.Quaternion();
 
 function buildHolderLegs(p) {
+  if (p.ue) return CrowdFans.ue.creaPiedi(p);      // tifoso di Unreal: le gambe sono sue, qui solo dove piantare i piedi
   const right = p.holderSide === 1;
   // pantaloni: jeans per chi ha la felpa, tuta nera per l'ultras in canotta
   const pantsMat = new T.MeshStandardMaterial({ color: right ? 0x2e4163 : 0x1c1e24, roughness: 0.88, metalness: 0.02 });
@@ -80176,6 +80833,7 @@ function buildHolderLegs(p) {
    (le gambe ne sono figlie), piedi piantati riportati dal mondo al locale */
 function layHolderLegs(p) {
   if (!p.legs) p.legs = buildHolderLegs(p);
+  if (p.ue) { CrowdFans.ue.piedi(p); return; }
   p.mesh.updateMatrixWorld();
   _lgInv.copy(p.mesh.matrixWorld).invert();
   p.mesh.getWorldQuaternion(_lgQ).invert();
@@ -80217,7 +80875,7 @@ function gripStickHolders() {
   for (const s of sticks) {
     const p = s.fan;
     if (!p || !p.mesh) continue;
-    if (p.arms) for (const a of p.arms) a.grp.visible = false;   // niente braccia doppie
+    if (p.arms && !p.ue) for (const a of p.arms) a.grp.visible = false;   // niente braccia doppie
     if (p.mesh.visible) layHolderLegs(p);                        // in piedi sul parquet
     if (!s.grp.visible || !p.mesh.visible) { s.grp.position.set(0, 0, 0); continue; }
     p.mesh.updateMatrixWorld();
@@ -80232,6 +80890,14 @@ function gripStickHolders() {
     // prese sull'asta (mondo), spostate col corpo
     _gripLo.copy(s.gLo).add(s.grp.position);
     _gripHi.copy(s.gHi).add(s.grp.position);
+    if (p.ue) {                                                  // tifoso di Unreal: le sue braccia arrivano alle prese
+      for (const a of s.arms) a.upper.visible = a.fore.visible = a.elbow.visible = a.hand.visible = false;
+      _bodyX.subVectors(_gripHi, _gripLo);                       // direzione dell'asta
+      CrowdFans.ue.presa(p.ue, 0, _gripLo, _bodyX, _shL);
+      CrowdFans.ue.presa(p.ue, 1, _gripHi, _bodyX, _shR);
+      s.grp.position.addScaledVector(_shL.add(_shR), 0.5);       // braccia un filo più corte di prima: l'asta viene fino ai pugni
+      continue;
+    }
     s.sleeveMat.color.setHex(p.shirt);
     s.skinMat.color.setHex(p.skin);
     // braccio sinistro → presa bassa, destro → presa alta (mani impilate).
