@@ -9,7 +9,7 @@
 <link rel="apple-touch-icon" href="icon/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
 <script>
-window.__BV_ASSETS={};window.__BV_ASSETS_READY=Promise.all([["mani_metahuman.glb","models/mani_metahuman.glb?h=c1b77793f2"],["palestra_cotta.glb","models/palestra_cotta.glb?h=69862d9ff5"],["cotta_garage.glb","models/cotta_garage.glb?h=9ae479f422"],["cotta_secret.glb","models/cotta_secret.glb?h=5893e8814d"],["cotta_shop.glb","models/cotta_shop.glb?h=f2f3749699"],["cotta_techno.glb","models/cotta_techno.glb?h=b2d830aa6a"],["alieno_pelle.glb","models/alieno_pelle.glb?h=37ce412953"],["balestra_pelle.glb","models/balestra_pelle.glb?h=1b57c99225"],["ballerini_pelle.glb","models/ballerini_pelle.glb?h=e4898a8f85"],["braccio_pelle.glb","models/braccio_pelle.glb?h=db2840eda5"],["dominique_pelle.glb","models/dominique_pelle.glb?h=fa599f4095"],["drago_pelle.glb","models/drago_pelle.glb?h=f28204aa9e"],["fumo_pelle.glb","models/fumo_pelle.glb?h=6b667f3f80"],["fuoco_pelle.glb","models/fuoco_pelle.glb?h=63ca23130a"],["giostraio_pelle.glb","models/giostraio_pelle.glb?h=11e47916be"],["ivo_pelle.glb","models/ivo_pelle.glb?h=b145ca036e"],["ruota_pelle.glb","models/ruota_pelle.glb?h=093578a64d"],["soldato_pelle.glb","models/soldato_pelle.glb?h=c1663bed45"],["stregone_pelle.glb","models/stregone_pelle.glb?h=45cd884ecc"],["tifosi_pelle.glb","models/tifosi_pelle.glb?h=4b2dd63fcd"]].map(function(m){
+window.__BV_ASSETS={};window.__BV_ASSETS_READY=Promise.all([["mani_metahuman.glb","models/mani_metahuman.glb?h=c1b77793f2"],["palestra_cotta.glb","models/palestra_cotta.glb?h=69862d9ff5"],["cotta_garage.glb","models/cotta_garage.glb?h=9ae479f422"],["cotta_secret.glb","models/cotta_secret.glb?h=5893e8814d"],["cotta_shop.glb","models/cotta_shop.glb?h=511b735f9f"],["cotta_techno.glb","models/cotta_techno.glb?h=b2d830aa6a"],["alieno_pelle.glb","models/alieno_pelle.glb?h=37ce412953"],["balestra_pelle.glb","models/balestra_pelle.glb?h=1b57c99225"],["ballerini_pelle.glb","models/ballerini_pelle.glb?h=e4898a8f85"],["braccio_pelle.glb","models/braccio_pelle.glb?h=db2840eda5"],["dominique_pelle.glb","models/dominique_pelle.glb?h=fa599f4095"],["drago_pelle.glb","models/drago_pelle.glb?h=f28204aa9e"],["fumo_pelle.glb","models/fumo_pelle.glb?h=6b667f3f80"],["fuoco_pelle.glb","models/fuoco_pelle.glb?h=63ca23130a"],["giostraio_pelle.glb","models/giostraio_pelle.glb?h=11e47916be"],["ivo_pelle.glb","models/ivo_pelle.glb?h=b145ca036e"],["ruota_pelle.glb","models/ruota_pelle.glb?h=093578a64d"],["soldato_pelle.glb","models/soldato_pelle.glb?h=c1663bed45"],["stregone_pelle.glb","models/stregone_pelle.glb?h=45cd884ecc"],["tifosi_pelle.glb","models/tifosi_pelle.glb?h=4b2dd63fcd"]].map(function(m){
 return fetch(m[1]).then(function(r){if(!r.ok)throw new Error(m[0]+" "+r.status);return r.arrayBuffer();})
 .then(function(b){window.__BV_ASSETS[m[0]]=new Uint8Array(b);});}));
 </script>
@@ -5370,12 +5370,22 @@ const GpuLife = (function () {
     safe(() => { e.redo(); e.resident = true; e.stale = false; }, "ridisegno texture");
   }
 
+  /* Sul telefono, durante un viaggio, il disegno di una texture generata si
+     mette in fila (ShaderWarm.later, 04c) invece di fermare tutto: false =
+     va disegnata subito da chi chiama. Se il mondo si libera prima, si salta. */
+  function later(e) {
+    if (!ShaderWarm.later(() => { if (e.wait) { e.wait = false; redo(e); } })) return false;
+    e.wait = true;
+    return true;
+  }
+
   // esce dal livello `owner`: libera i suoi render target registrati
   function release(owner) {
     if (!owner) return 0;
     let n = 0;
     for (const e of tracked) {
       if (e.owner !== owner || !e.resident) continue;
+      e.wait = false;
       e.rt.dispose();
       e.resident = false;
       n++;
@@ -5388,7 +5398,7 @@ const GpuLife = (function () {
     let n = 0;
     for (const e of tracked) {
       if (e.owner !== owner || (e.resident && !e.stale)) continue;
-      redo(e);
+      if (!e.wait && !later(e)) redo(e);
       n++;
     }
     return n;
@@ -5536,7 +5546,7 @@ const GpuLife = (function () {
   };
 
   return {
-    track, release, restore, releaseObjects, copyTarget, withOwner,
+    track, later, release, restore, releaseObjects, copyTarget, withOwner,
     onRestore(fn) { restoreFns.push(fn); },
     get lost() { return lost; }
   };
@@ -5591,6 +5601,22 @@ const GpuLife = (function () {
    Il loop (12-loop) non disegna finché non sono pronti se lo schermo è coperto
    (vortice del teletrasporto, menù); runTransition (14-levels) e il menù
    (11e) tolgono la copertura solo a settled(), con un tetto di attesa.
+
+   A PICCOLI GRUPPI SUL TELEFONO (2026-12-21, misurato via USB su OPPO Reno4 Z:
+   "crasha nella cutscene del braccio"). Non era la cutscene: preparare tutti i
+   programmi di un mondo in un colpo (56-88) teneva l'app ferma 7-21 s
+   all'ingresso; un tocco senza risposta per 5 s e Android la chiudeva (ANR),
+   ma 20 s dopo, cioè mentre usciva il braccio. Ora:
+     ShaderWarm.queue(roots)    come warm, ma su telefono mette in fila
+     ShaderWarm.textures(roots) idem per le texture
+     ShaderWarm.step()          il loop la chiama a ogni frame: prepara per al
+                                massimo SLICE_MS e lascia respirare il sistema
+     ShaderWarm.waiting(t0)     il tetto di 12 s vale da quando la fila non
+                                avanza più, non dall'inizio
+     ShaderWarm.later(fn)       true = fn (disegno di una texture generata,
+                                05h) messo in fila, sarà chiamato da step
+   Ordine della fila: texture generate, programmi, texture, prova generale.
+   Su PC queue = warm e later = false: tutto come prima.
    ============================================================ */
 const ShaderWarm = (function () {
   let rt = null;
@@ -5607,6 +5633,115 @@ const ShaderWarm = (function () {
      il driver finisce, come prima del cancello. */
   const MAX_WAIT_MS = 6000;
   let waitSince = 0;                       // ultimo warm che ha aggiunto materiali
+
+  /* ---------- fila a piccoli gruppi (solo telefono) ---------- */
+  const SLICED = Quality.mobile;
+  const SLICE_MS = 90;                     // lavoro massimo per frame a schermo coperto
+  const SLICE_PIXELS = 1.5e6;              // pixel di texture caricati per frame
+  const IN_FLIGHT = 2;                     // programmi in compilazione insieme (se il driver lavora in parallelo)
+  const STALL_MS = 12000;
+  let bakes = [];                          // disegni di texture generate (GpuLife.later, 04b)
+  let jobs = [];                           // { o, level } oggetti il cui materiale va compilato
+  let texJobs = [];
+  let flying = [];                         // { p, t } programmi lanciati e non ancora pronti
+  let primeRoots = null;                   // radici per la prova generale (prime, sotto)
+  let lastStep = 0;                        // ultima volta che la fila è avanzata
+  const busy = () => bakes.length > 0 || jobs.length > 0 || texJobs.length > 0 || flying.length > 0;
+
+  // solo a schermo coperto: in viaggio (vortice) o riprendendo una run dal menù.
+  // Non durante l'avvio, prima che il loop giri
+  let live = false;
+  function later(fn) {
+    if (!SLICED || !live || !(level.transitioning || game.menuOpen)) return false;
+    bakes.push(fn);
+    lastStep = performance.now();
+    return true;
+  }
+
+  function queue(roots, isLevel) {
+    if (!SLICED) { warm(roots); return; }
+    drawn = 0;
+    lastStep = performance.now();
+    if (isLevel) jobs = jobs.filter((j) => !j.level);     // resti del mondo appena lasciato
+    if (isLevel) primeList = null;
+    for (const r of roots) if (r) r.traverse((o) => { if (o.material) jobs.push({ o, level: !!isLevel }); });
+  }
+
+  /* compile() usa l'oggetto solo per percorrerlo: gli si passa un finto oggetto
+     che consegna i pezzi della fila finché c'è tempo. Le luci si contano una
+     volta sola, dalla scena. */
+  function compileSlice(ms) {
+    const t0 = performance.now(), khr = renderer.extensions.has("KHR_parallel_shader_compile");
+    const slice = {
+      traverseVisible() {},
+      traverse(fn) {
+        while (jobs.length) {
+          const { o } = jobs.shift();
+          const before = renderer.info.programs.length;
+          try { fn(o); } catch (e) { console.warn("Pre-compilazione shader:", e); }
+          if (renderer.info.programs.length > before) {
+            // tutti i nuovi: un trasparente a due facce ne crea due (dietro e davanti)
+            for (const p of renderer.info.programs.slice(before)) {
+              if (khr) flying.push({ p, t: performance.now() });
+              // senza compilazione parallela si aspetta QUI la fine di questo solo
+              // programma: lasciarli accumulare ferma tutto al primo disegno
+              else try { p.getUniforms(); } catch (e) { console.warn("Pre-compilazione shader:", e); }
+            }
+            if (flying.length >= IN_FLIGHT) return;
+          }
+          if (performance.now() - t0 >= ms) return;
+        }
+      }
+    };
+    const prev = renderer.getRenderTarget(), left = jobs.length;
+    try {
+      renderer.setRenderTarget(target());
+      renderer.compile(slice, camera, scene);
+    } catch (e) {
+      console.warn("Pre-compilazione shader:", e);
+    } finally { renderer.setRenderTarget(prev); }
+    if (jobs.length === left) jobs.length = 0;   // mai restare fermi: al peggio si compila al primo disegno
+  }
+
+  function step(covered) {
+    live = true;
+    if (!busy()) {
+      if (!SLICED || !primeRoots) return;
+      if (!covered) { primeRoots = primeList = null; return; }   // schermo già scoperto: troppo tardi per la prova
+      lastStep = performance.now();
+      primeSlice();
+      return;
+    }
+    const now = performance.now();
+    if (flying.length) {
+      flying = flying.filter((f) => {
+        try { return !f.p.isReady() && now - f.t < MAX_WAIT_MS; } catch (e) { return false; }
+      });
+      if (flying.length >= IN_FLIGHT) return;
+    }
+    lastStep = now;
+    if (bakes.length) {
+      const gl = renderer.getContext();
+      do {
+        try { bakes.shift()(); } catch (e) { console.error("Texture generata:", e); }
+        gl.finish();                       // una alla volta: mai accumulare lavoro sulla GPU
+      } while (bakes.length && covered && performance.now() - now < SLICE_MS);
+      return;
+    }
+    if (jobs.length) { compileSlice(covered ? SLICE_MS : 6); return; }
+    let px = 0;
+    while (texJobs.length && px < SLICE_PIXELS) {
+      const tx = texJobs.shift(), img = tx.image;
+      if (!img) continue;
+      px += (img.width || 1) * (img.height || 1) * (img.depth || 1);
+      try { renderer.initTexture(tx); } catch (e) { /* pazienza: si carica al primo disegno */ }
+    }
+  }
+
+  // chi copre lo schermo (da t0) deve aspettare ancora?
+  function waiting(t0) {
+    return !settled() && performance.now() - Math.max(t0, lastStep) < STALL_MS;
+  }
 
   function warm(roots, sc = scene, cam = camera) {
     if (typeof renderer.compile !== "function") return;
@@ -5635,6 +5770,7 @@ const ShaderWarm = (function () {
 
   // domanda al driver se ha finito (non blocca: COMPLETION_STATUS_KHR)
   function ready() {
+    if (busy() || (SLICED && primeRoots)) return false;
     if (!pending.size) return true;
     const props = renderer.properties;
     for (const m of pending) {
@@ -5653,6 +5789,7 @@ const ShaderWarm = (function () {
     return pending.size === 0;
   }
   function rendered() { if (drawn < SETTLE_FRAMES) drawn++; }
+  // vero quando si può tornare a disegnare (la prova generale a fette è lavoro della fila)
   function settled() { return ready() && drawn >= SETTLE_FRAMES && !primeRoots; }
 
   /* PROVA GENERALE DEGLI OGGETTI NASCOSTI (telefono, 2026-12-11: "crasha
@@ -5671,10 +5808,84 @@ const ShaderWarm = (function () {
      conteggio delle luci = tutti gli shader da ricompilare). Il pixel non
      si vede; le ombre si ridisegnano al frame dopo. settled() aspetta
      anche questo. */
-  let primeRoots = null;
   function prime(roots) { primeRoots = (primeRoots || []).concat(roots.filter(Boolean)); }
   const hasLight = (o) => { let l = false; o.traverse((c) => { if (c.isLight) l = true; }); return l; };
+  /* A FETTE sul telefono: in un solo disegno la prova compilava ancora ~4 s di
+     programmi (ombre). Si accendono pochi pezzi per volta con i LAYER (le luci
+     restano tutte: spegnere i gruppi ne cambierebbe il conteggio). */
+  let primeList = null, primeAt = 0, primeN = 4;
+  let primeFirst = 0;                      // i primi N pezzi possono chiedere programmi nuovi
+  // pezzi con la stessa chiave usano gli stessi programmi: ne basta uno
+  function primeKey(o) {
+    const g = o.geometry, m = [].concat(o.material).map((x) => x && x.id).join("+");
+    return [m, o.type, o.isInstancedMesh ? (o.instanceColor ? 2 : 1) : 0, o.castShadow, o.receiveShadow,
+      g ? Object.keys(g.attributes).join() + "/" + Object.keys(g.morphAttributes).map((k) => k + g.morphAttributes[k].length).join() : "",
+      o.customDepthMaterial ? o.customDepthMaterial.id : ""].join("|");
+  }
+  function primeSlice() {
+    const t0 = performance.now(), isDraw = (o) => o.isMesh || o.isPoints || o.isLine || o.isSprite;
+    if (!primeList) {
+      const set = new Set();
+      const visit = (o) => {
+        if (o.isLight || (!o.visible && hasLight(o))) return;
+        if (isDraw(o)) set.add(o);
+        for (const c of o.children) visit(c);
+      };
+      for (const r of primeRoots) visit(r);
+      // prima un campione per ogni chiave (pochi per volta: qui si compila), poi
+      // gli altri a gruppi grossi (solo buffer da caricare)
+      const keys = new Set(), first = [], rest = [];
+      for (const o of set) {
+        const k = primeKey(o);
+        if (keys.has(k)) rest.push(o); else { keys.add(k); first.push(o); }
+      }
+      primeFirst = first.length;
+      primeList = first.concat(rest);
+      primeAt = 0; primeN = 4;
+    }
+    const flipped = [], masks = [], culled = [];
+    const visit = (o) => {
+      if (o.isLight) return;
+      if (!o.visible) { if (hasLight(o)) return; o.visible = true; flipped.push(o); }
+      if (isDraw(o) && o.frustumCulled) { o.frustumCulled = false; culled.push(o); }
+      for (const c of o.children) visit(c);
+    };
+    const prev = renderer.getRenderTarget();
+    try {
+      for (const r of primeRoots) visit(r);
+      scene.traverse((o) => { if (isDraw(o)) { masks.push([o, o.layers.mask]); o.layers.mask = 0; } });
+      const mask = new Map(masks);
+      renderer.setRenderTarget(target());
+      while (primeAt < primeList.length) {
+        const news = primeAt < primeFirst;
+        const had = renderer.info.programs.length;
+        const part = primeList.slice(primeAt, news ? Math.min(primeFirst, primeAt + primeN) : primeAt + 200);
+        primeAt += part.length;
+        for (const o of part) if (mask.has(o)) o.layers.mask = mask.get(o);
+        renderer.shadowMap.needsUpdate = true;
+        renderer.render(scene, camera);
+        renderer.getContext().finish();
+        for (const o of part) if (mask.has(o)) o.layers.mask = 0;
+        const made = renderer.info.programs.length - had;
+        primeN = made > 2 ? Math.max(2, primeN >> 1) : made ? primeN : Math.min(8, primeN * 2);
+        if (performance.now() - t0 >= SLICE_MS) break;
+      }
+    } catch (e) {
+      console.warn("Prova generale degli oggetti nascosti:", e);
+      primeAt = Infinity;
+    } finally {
+      for (const [o, m] of masks) o.layers.mask = m;
+      for (const o of flipped) o.visible = false;
+      for (const o of culled) o.frustumCulled = true;
+      renderer.setRenderTarget(prev);
+      drawn = 0;
+      Quality.refreshShadows();
+    }
+    if (primeAt >= primeList.length) primeRoots = primeList = null;
+  }
+
   function primePending() {
+    if (SLICED) return;                    // a fette, dentro step()
     if (!primeRoots || !ready() || typeof renderer.render !== "function") return;
     const roots = primeRoots;
     primeRoots = null;
@@ -5718,6 +5929,7 @@ const ShaderWarm = (function () {
       seen.add(tx);
       const img = tx.image;
       if (!img || (img.width === 0 && !img.data)) return;   // ancora vuota: ci penserà three
+      if (SLICED) { texJobs.push(tx); return; }
       try { renderer.initTexture(tx); } catch (e) { /* pazienza: si carica al primo disegno */ }
     };
     for (const r of roots) {
@@ -5732,7 +5944,7 @@ const ShaderWarm = (function () {
     }
   }
 
-  return { warm, textures, prime, primePending, ready, rendered, settled };
+  return { warm, queue, later, step, waiting, textures, prime, primePending, ready, rendered, settled };
 })();
 /* ============================================================
    POST-PROCESSING — pipeline HDR scritta a mano
@@ -10758,6 +10970,7 @@ const CrowdFans = (function () {
    ============================================================ */
 
 const GpuBake = (function () {
+  const SLOW_ENV = Quality.mobile;
   const GL2 = !!renderer.capabilities.isWebGL2;
   const MAX_ANISO = Math.min(LOW ? 4 : 16, renderer.capabilities.getMaxAnisotropy() || 1);
 
@@ -10850,6 +11063,17 @@ const GpuBake = (function () {
   const _qCam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const _qGeo = new T.PlaneGeometry(2, 2);
 
+  /* PROGRAMMI TENUTI (telefono, 2026-12-21). three butta il programma quando si
+     libera l'ultimo materiale che lo usa: ogni bake ricompilava da capo lo
+     stesso shader (mappa e normali di ogni pianeta, 100-300 ms l'uno sul
+     telefono). Il primo materiale di ogni shader non si libera, così i bake
+     dopo ritrovano il programma già pronto. Pixel identici. */
+  const kept = new Map();
+  GpuLife.onRestore(() => kept.clear());        // contesto ripreso: i programmi vecchi non esistono più
+  function releaseMat(key, mat) {
+    if (kept.has(key)) mat.dispose(); else kept.set(key, mat);
+  }
+
   function snapValue(v) {
     if (v == null || typeof v !== "object" || v.isTexture) return v;
     if (Array.isArray(v)) return v.map(snapValue);
@@ -10898,10 +11122,9 @@ const GpuBake = (function () {
       renderer.setRenderTarget(rt);
       renderer.render(scn, _qCam);
       renderer.setRenderTarget(prev);
-      mat.dispose();
+      releaseMat(frag + (srgb ? "|c" : "|l"), mat);
     };
-    draw();
-    GpuLife.track(rt, draw);
+    if (!GpuLife.later(GpuLife.track(rt, draw))) draw();
     return tex;
   }
 
@@ -10925,6 +11148,19 @@ const GpuBake = (function () {
       es.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
       return rt;
     };
+    // in viaggio sul telefono (04b later) il target nasce vuoto, con la forma di
+    // quello di PMREMGenerator.fromScene, e si riempie quando tocca a lui
+    if (SLOW_ENV && (level.transitioning || game.menuOpen)) {
+      const rt = new T.WebGLRenderTarget(768, 1024, {
+        magFilter: T.LinearFilter, minFilter: T.LinearFilter, generateMipmaps: false,
+        type: T.HalfFloatType, format: T.RGBAFormat, colorSpace: T.LinearSRGBColorSpace, depthBuffer: false
+      });
+      rt.texture.mapping = T.CubeUVReflectionMapping;
+      rt.texture.name = "PMREM.cubeUv";
+      const redo = () => { const f = make(); GpuLife.copyTarget(f, rt); f.dispose(); };
+      if (!GpuLife.later(GpuLife.track(rt, redo))) redo();
+      return rt.texture;
+    }
     const rt = make();
     // da rifare (GpuLife, 04b): si rigenera e si copia nello STESSO target
     GpuLife.track(rt, () => { const f = make(); GpuLife.copyTarget(f, rt); f.dispose(); });
@@ -39064,13 +39300,13 @@ const MainMenu = (function () {
   /* Prima della dissolvenza il mondo in cui si entra compila i suoi shader e
      disegna un paio di frame SOTTO al menù opaco (04c ShaderWarm.settled): su
      telefono prima lo si vedeva congelato per qualche secondo mentre il menù
-     svaniva. Su PC è pronto subito. Tetto di attesa: 12 s. */
+     svaniva. Su PC è pronto subito. Tetto di attesa: 12 s senza progressi. */
   function close(then) {
     if (!open || closing || waiting) return;
     waiting = true;
     const t0 = performance.now();
     const go = () => {
-      if (!ShaderWarm.settled() && performance.now() - t0 < 12000) { setTimeout(go, 50); return; }
+      if (ShaderWarm.waiting(t0)) { setTimeout(go, 50); return; }
       waiting = false;
       fade(then);
     };
@@ -39228,6 +39464,7 @@ function loop(now) {
   // contesto grafico PERSO (GpuLife, 04b): tutto fermo — fisica, timer, render —
   // finché il browser non lo restituisce; poi si riparte da dove si era
   if (GpuLife.lost) { lastTime = now; Quality.pause(); return; }
+  ShaderWarm.step(level.transitioning || game.menuOpen);   // shader e texture del mondo nuovo, un po' per frame (04c)
   // MENÙ PRINCIPALE aperto (11e-menu): gioco in pausa, niente render dietro l'overlay
   if (MainMenu.blocking()) { lastTime = now; return; }
   // schermo coperto (vortice del teletrasporto, menù) e shader del mondo nuovo
@@ -39545,7 +39782,7 @@ function loop(now) {
    volta che succede X" spariscono. compile() non disegna nulla: nessun
    effetto sull'aspetto. */
 Quality.apply();                     // gradino di partenza: risoluzione, SSAO, bloom, ombre
-ShaderWarm.warm([scene]);            // nel target del post-processing (04c), non verso lo schermo
+ShaderWarm.queue([scene]);           // nel target del post-processing (04c), non verso lo schermo
 ShaderWarm.prime([scene]);           // effetti nascosti (buco nero, portale dell'ultimate...) caricati sotto al menù
 
 requestAnimationFrame(loop);
@@ -40869,10 +41106,11 @@ function runTransition(midFn, label) {
   /* il vortice si toglie quando il mondo nuovo ha gli shader pronti e ha già
      disegnato un paio di frame (04c: lì si caricano texture e programmi); su
      telefono altrimenti si vedeva il livello congelato per qualche secondo.
-     Su PC è pronto subito: 1550 ms come sempre. Tetto di attesa: 12 s. */
+     Su PC è pronto subito: 1550 ms come sempre. Tetto di attesa: 12 s
+     senza progressi (i mondi pesanti su telefono ne chiedono di più). */
   const t0 = performance.now();
   const uncover = () => {
-    if (!ShaderWarm.settled() && performance.now() - t0 < 12000) { setTimeout(uncover, 50); return; }
+    if (ShaderWarm.waiting(t0)) { setTimeout(uncover, 50); return; }
     if (portalFx) portalFx.classList.remove("on");
     level.transitioning = false;
   };
@@ -40942,7 +41180,7 @@ function enterLevel(mod, makes) {
   const off = new Set();
   for (const [o] of realmSaved.vis) if (!o.visible) off.add(o);
   const roots = scene.children.filter((o) => !off.has(o));
-  ShaderWarm.warm(roots);
+  ShaderWarm.queue(roots, true);
   // ...e le texture, anche degli oggetti nascosti: caricate ora a schermo
   // coperto invece che al primo disegno (lo scatto all'inizio dei finali)
   ShaderWarm.textures(roots);
