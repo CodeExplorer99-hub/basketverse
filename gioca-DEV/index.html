@@ -5716,6 +5716,22 @@ yield;
                                 05h) messo in fila, sarà chiamato da step
    Ordine della fila: texture generate, programmi, texture, prova generale.
    Su PC queue = warm e later = false: tutto come prima.
+
+   IN ANTICIPO SOTTO AL MENÙ (telefono, 2026-12-21: dopo NUOVA PARTITA ~7-11 s
+   prima del giardino). Il lavoro di un mondo si può fare prima che serva, a
+   menù aperto, se si sa con che luci verrà disegnato:
+     ShaderWarm.ahead(fn, urgent)  fn() fa un pezzo di lavoro a frame (true = ce
+                                   n'è ancora); solo a menù aperto. Parte quando
+                                   la fila dell'avvio è finita da mezzo secondo
+                                   (sfondo del menù già disegnato) o subito se
+                                   urgent; partito, va avanti un pezzo a frame
+     ShaderWarm.queueAhead(roots, sc, texRoots)  come queue + textures, ma i
+                                   programmi si fanno con le luci, la nebbia e
+                                   l'ambiente di sc (una finta scena: quella del
+                                   mondo in cui si entrerà), davanti alla fila
+     ShaderWarm.cancelAhead()      non serviva (si riprende un'altra partita):
+                                   via dalla fila, niente lavoro durante il gioco
+   Entrando davvero nel mondo, quello che è già pronto non costa più niente.
    ============================================================ */
 const ShaderWarm = (function () {
   let rt = null;
@@ -5744,6 +5760,8 @@ const ShaderWarm = (function () {
   let texJobs = [];
   let flying = [];                         // { p, t } programmi lanciati e non ancora pronti
   let primeRoots = null;                   // radici per la prova generale (prime, sotto)
+  let aheadFn = null, aheadGo = false;     // lavoro in anticipo sotto al menù (ahead); partito
+  let aheadTex = null;                     // texture messe in fila da queueAhead
   let lastStep = 0;                        // ultima volta che la fila è avanzata
   const busy = () => bakes.length > 0 || jobs.length > 0 || texJobs.length > 0 || flying.length > 0;
 
@@ -5757,13 +5775,40 @@ const ShaderWarm = (function () {
     return true;
   }
 
-  function queue(roots, isLevel) {
+  /* fresh (ingresso in un mondo con luci sue, enterLevel): via anche i lavori
+     dell'avvio e della prova generale rimasti, fatti per le luci della palestra
+     (oggetti che lì restano spenti: programmi che non servirebbero a nessuno) */
+  function queue(roots, isLevel, fresh) {
     if (!SLICED) { warm(roots); return; }
     drawn = 0;
     lastStep = performance.now();
-    if (isLevel) jobs = jobs.filter((j) => !j.level);     // resti del mondo appena lasciato
+    if (isLevel) jobs = fresh ? [] : jobs.filter((j) => !j.level);   // resti del mondo appena lasciato
     if (isLevel) primeList = null;
+    if (fresh) { primeRoots = null; aheadFn = null; aheadGo = false; aheadTex = null; }
     for (const r of roots) if (r) r.traverse((o) => { if (o.material) jobs.push({ o, level: !!isLevel }); });
+  }
+
+  function ahead(fn, urgent) {
+    if (!SLICED || !fn) return false;
+    aheadFn = fn;
+    if (urgent) aheadGo = true;
+    return true;
+  }
+  function queueAhead(roots, sc, texRoots) {
+    if (!SLICED) return;
+    lastStep = performance.now();
+    const add = [];
+    for (const r of roots) if (r) r.traverse((o) => { if (o.material) add.push({ o, level: true, sc }); });
+    jobs = add.concat(jobs);               // prima dei resti dell'avvio: è il mondo in cui si sta per entrare
+    const n = texJobs.length;
+    textures(texRoots || []);
+    aheadTex = new Set(texJobs.slice(n));
+  }
+  function cancelAhead() {
+    aheadFn = null; aheadGo = false;
+    jobs = jobs.filter((j) => !j.sc);
+    if (aheadTex) texJobs = texJobs.filter((t) => !aheadTex.has(t));
+    aheadTex = null;
   }
 
   /* compile() usa l'oggetto solo per percorrerlo: gli si passa un finto oggetto
@@ -5771,10 +5816,11 @@ const ShaderWarm = (function () {
      volta sola, dalla scena. */
   function compileSlice(ms) {
     const t0 = performance.now(), khr = renderer.extensions.has("KHR_parallel_shader_compile");
+    const sc = jobs[0].sc || scene;        // luci con cui compilare: di questo pezzo di fila
     const slice = {
       traverseVisible() {},
       traverse(fn) {
-        while (jobs.length) {
+        while (jobs.length && (jobs[0].sc || scene) === sc) {
           const { o } = jobs.shift();
           const before = renderer.info.programs.length;
           try { fn(o); } catch (e) { console.warn("Pre-compilazione shader:", e); }
@@ -5795,7 +5841,7 @@ const ShaderWarm = (function () {
     const prev = renderer.getRenderTarget(), left = jobs.length;
     try {
       renderer.setRenderTarget(target());
-      renderer.compile(slice, camera, scene);
+      renderer.compile(slice, camera, sc);
     } catch (e) {
       console.warn("Pre-compilazione shader:", e);
     } finally { renderer.setRenderTarget(prev); }
@@ -5804,6 +5850,16 @@ const ShaderWarm = (function () {
 
   function step(covered) {
     live = true;
+    // lavoro in anticipo: solo a menù aperto, e dopo la fila se non c'è fretta
+    if (aheadFn && game.menuOpen && !level.transitioning &&
+        (aheadGo || (ready() && performance.now() - lastStep > 500))) {
+      aheadGo = true;
+      lastStep = performance.now();
+      let more = false;
+      try { more = aheadFn(); } catch (e) { console.error("Preparazione in anticipo:", e); }
+      if (!more) { aheadFn = null; aheadGo = false; }
+      return;
+    }
     if (!busy()) {
       if (!SLICED || !primeRoots) return;
       if (!covered) { primeRoots = primeList = null; return; }   // schermo già scoperto: troppo tardi per la prova
@@ -6043,7 +6099,7 @@ const ShaderWarm = (function () {
     }
   }
 
-  return { warm, queue, later, step, waiting, textures, prime, primePending, ready, rendered, settled };
+  return { warm, queue, queueAhead, ahead, cancelAhead, later, step, waiting, textures, prime, primePending, ready, rendered, settled };
 })();
 
 yield;
@@ -37801,6 +37857,7 @@ const SaveSlots = (function () {
       const mod = resumeLevel(data);
       if (mod && level.current !== mod) switchLevel(mod);
       else if (!mod && level.current !== hubLevel) switchLevel(hubLevel);
+      gardenLevel.dropPrepared();      // il giardino preparato sotto al menù (20y) non serve
     } else hubLevel.setSeaOpen(false); // run nuova: il portale del mare si riapre coi 5 canestri
     // run nuova: la storia comincia nel giardino di casa (prologo, 20y-level-garden)
     if (!data) startGardenIntro();
@@ -37992,6 +38049,8 @@ const SaveSlots = (function () {
     render();
     ui.root.classList.add("on");
     ui.root.setAttribute("aria-hidden", "false");
+    // c'è uno slot vuoto: una partita nuova è probabile, il giardino si prepara subito (20y)
+    if (readAll().slots.some((r) => !r)) gardenLevel.prepare(true);
   }
   function hide() {
     if (!ui) return;
@@ -38011,7 +38070,8 @@ const SaveSlots = (function () {
     pick(idx, true);
   }
 
-  return { open, resume, isOpen, hide, save, endRun, tipSeen, markTip };
+  const hasRuns = () => readAll().slots.some((r) => !!r);
+  return { open, resume, isOpen, hide, save, endRun, tipSeen, markTip, hasRuns };
 })();
 
 yield;
@@ -41477,7 +41537,8 @@ function enterLevel(mod, makes) {
   const off = new Set();
   for (const [o] of realmSaved.vis) if (!o.visible) off.add(o);
   const roots = scene.children.filter((o) => !off.has(o));
-  ShaderWarm.queue(roots, true);
+  // fuori dall'hub le luci sono altre: via i lavori dell'avvio rimasti in fila (04c)
+  ShaderWarm.queue(roots, true, mod !== hubLevel);
   // ...e le texture, anche degli oggetti nascosti: caricate ora a schermo
   // coperto invece che al primo disegno (lo scatto all'inizio dei finali)
   ShaderWarm.textures(roots);
@@ -75458,19 +75519,54 @@ const gardenLevel = (function () {
   /* =========================================================
      BUILD / ENTER / EXIT / UPDATE
      ========================================================= */
+  // a pezzi: la preparazione in anticipo (sotto) ne fa uno a frame
+  const BUILD_STEPS = [buildSky, buildGround, buildTufts, buildFence, buildHouse, buildNeighbours, buildPlants, buildRift];
+  let buildAt = 0;
+  function buildStep() {
+    if (!world) { world = new T.Group(); world.name = "gardenWorld"; }
+    // texture cotte e foto degli alieni sono del giardino (GpuLife, 04b) anche se costruite dal menù
+    GpuLife.withOwner(mod, BUILD_STEPS[buildAt++]);
+    if (buildAt >= BUILD_STEPS.length) built = true;
+    return !built;
+  }
   function build() {
-    if (built) return;
-    built = true;
-    world = new T.Group();
-    world.name = "gardenWorld";
-    buildSky();
-    buildGround();
-    buildTufts();
-    buildFence();
-    buildHouse();
-    buildNeighbours();
-    buildPlants();
-    buildRift();
+    while (!built) buildStep();
+  }
+
+  /* PREPARAZIONE IN ANTICIPO (telefono, 2026-12-21: dopo NUOVA PARTITA ~7-11 s
+     prima di entrare qui). Quando una partita nuova è probabile (nessun
+     salvataggio, o schermata degli slot aperta con uno slot vuoto) il giardino si
+     costruisce sotto al menù, un pezzo a frame, e i suoi shader si compilano con
+     le luci che avrà (ShaderWarm.ahead/queueAhead, 04c). Stesso ordine di prima:
+     costruzione, texture cotte, programmi. Entrando resta la prova generale. */
+  let aheadQueued = false;
+  function prepareStep() {
+    if (level.current === mod) return false;
+    if (!built) return buildStep() || true;
+    if (!aheadQueued) {
+      aheadQueued = true;
+      // le luci, la nebbia e l'ambiente che il giardino avrà (enter): sue + quelle che restano accese ovunque
+      const keep = scene.children.filter((o) => HOME_KEEP.has(o));
+      const sc = { isScene: true, environment: envTex, background: null,
+        fog: new T.FogExp2(0xdde6ec, LOW ? 0.0085 : 0.0065),
+        traverseVisible(fn) { for (const o of keep) o.traverseVisible(fn); world.traverseVisible(fn); } };
+      ShaderWarm.queueAhead([world, hoopGroup].concat(keep), sc, [world]);
+    }
+    return false;
+  }
+  function prepare(urgent) {
+    if (level.current === mod || aheadQueued) return;
+    ShaderWarm.ahead(prepareStep, urgent);
+  }
+  // non è servito (si riprende un'altra partita): niente lavoro in gioco, memoria liberata come all'uscita
+  function dropPrepared() {
+    if (!world || level.current === mod) return;
+    ShaderWarm.cancelAhead();
+    aheadQueued = false;
+    try {
+      GpuLife.releaseObjects([world], HOME_KEEP, []);
+      GpuLife.release(mod);
+    } catch (e) { console.error("Memoria del giardino:", e); }
   }
 
   let prevFar = 0, prevEnv = null;
@@ -75536,7 +75632,7 @@ const gardenLevel = (function () {
   /* =========================================================
      REGISTRAZIONE
      ========================================================= */
-  const mod = { id: "garden", enter, exit, update, groundAt, collideBall, handleBasket,
+  const mod = { id: "garden", enter, exit, update, groundAt, collideBall, handleBasket, prepare, dropPrepared,
                 portalPhoto: galaxyView,               // solo per tools/esporta-portali.mjs (foto fissa del portale)
                 tapScreen, cameraOverride,
                 get camView() { return playerSpot.on ? null : CAM_VIEW; },
@@ -75549,6 +75645,8 @@ const gardenLevel = (function () {
     if (level.current !== mod) return false;
     return openRift();
   };
+  // primo avvio senza salvataggi: si entrerà di sicuro qui, prepararlo appena il menù è a posto
+  if (game.menuOpen && !SaveSlots.hasRuns()) prepare(false);
   return mod;
 })();
 
