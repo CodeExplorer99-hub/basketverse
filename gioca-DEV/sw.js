@@ -1,5 +1,5 @@
 /* generato da tools/build.mjs */
-const CACHE = "basketverse-dev-vmxxt701s";
+const CACHE = "basketverse-dev-vmxxtg9tq";
 const ASSETS = [
   "./index.html",
   "./vendor/three.min.js",
@@ -50,6 +50,23 @@ self.addEventListener("activate", (e) => {
     .then(() => self.clients.claim()));
 });
 
+// La pagina si consegna solo quando è arrivata TUTTA: passandola mentre scaricava,
+// una connessione caduta a metà dei suoi 4-5 MB (capita appena si apre l'app) dava
+// una pagina rotta, e l'app Android mostrava "Non riesco a scaricare il gioco".
+// Se il download si interrompe o il sito risponde con un errore: copia in cache.
+async function gamePage(e) {
+  try {
+    const res = await fetch(e.request.url, { cache: "no-cache" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const body = await res.arrayBuffer();
+    const page = () => new Response(body, { headers: { "Content-Type": res.headers.get("Content-Type") || "text/html; charset=utf-8" } });
+    e.waitUntil(caches.open(CACHE).then((c) => c.put("./index.html", page())).catch(() => {}));
+    return page();
+  } catch (err) {
+    return (await caches.match("./index.html")) || fetch(e.request.url);
+  }
+}
+
 self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET") return;
   // Le Range request (audio/video streaming) richiedono 206 Partial Content:
@@ -59,17 +76,9 @@ self.addEventListener("fetch", (e) => {
   // La PAGINA DEL GIOCO (index.html) va presa PRIMA DALLA RETE: con la cache
   // davanti, dopo ogni aggiornamento del sito il telefono apriva ancora la
   // versione vecchia e quella nuova arrivava solo all'apertura successiva.
-  // Senza rete (offline) si ripiega sulla copia in cache.
+  // Senza rete (offline) si ripiega sulla copia in cache (gamePage).
   const url = new URL(e.request.url);
   const isPage = e.request.mode === "navigate" || url.pathname.endsWith("/index.html");
-  if (isPage) {
-    e.respondWith(fetch(e.request.url, { cache: "no-cache" })
-      .then((res) => {
-        if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put("./index.html", copy)); }
-        return res;
-      })
-      .catch(() => caches.match("./index.html")));
-    return;
-  }
+  if (isPage) { e.respondWith(gamePage(e)); return; }
   e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request)));
 });
