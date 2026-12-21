@@ -1,5 +1,5 @@
 /* generato da tools/build.mjs */
-const CACHE = "basketverse-vmxxsafz6";
+const CACHE = "basketverse-vmxxt701s";
 const ASSETS = [
   "./index.html",
   "./vendor/three.min.js",
@@ -31,6 +31,8 @@ const ASSETS = [
   "./ui/statscard.jpg?h=347e4b3afb",
   "./ui/minigun-tv.png?h=42a7642d30",
   "./ui/gemma.png?h=2daf26dfa4",
+  "./ui/menu-verticale.jpg?h=de24f7ee50",
+  "./ui/menu-orizzontale.jpg?h=d724713fd7",
   "./portali/mare.jpg?h=ddd35c1652",
   "./portali/medioevo.jpg?h=d2d93c0650",
   "./portali/galassia.jpg?h=cd7615ade7",
