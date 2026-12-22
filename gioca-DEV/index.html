@@ -13,7 +13,7 @@ window.__BV_MOBILE_CAM__=matchMedia("(pointer:coarse)").matches;})();</script>
 <meta name="theme-color" content="#04060a">
 <title>BasketVerse — Prima Persona</title>
 <link rel="preload" as="script" href="vendor/three.min.js">
-<link rel="preload" as="script" href="gioco/gioco.js?h=5d2870d2be">
+<link rel="preload" as="script" href="gioco/gioco.js?h=fc2acac0dc">
 <link rel="icon" href="icon/icon-64.png">
 <link rel="apple-touch-icon" href="icon/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -767,7 +767,7 @@ window.__BV_ASSETS_ALL.then(function(){window.__BV_ASSETS_DONE=true;},function()
   }
   #devbuy button:hover { background: rgba(60,40,20,.85); }
   #devbuy button:active { transform: scale(.9); }
-  #devbuy #devbuy-ballwheel svg { width: 28px; height: 28px; pointer-events: none; }
+  #devbuy #devbuy-ballwheel svg, #devbuy #devbuy-wheeltut svg { width: 28px; height: 28px; pointer-events: none; }
   #devbuy #devbuy-wheel svg { width: 28px; height: 28px; pointer-events: none; }
   /* tasto $: fa comparire il portale dello shop (13-portal) */
   #devbuy #devbuy-portal { color: #35ff7a; font-size: 21px; font-weight: 700; }
@@ -1130,6 +1130,47 @@ window.__BV_ASSETS_ALL.then(function(){window.__BV_ASSETS_DONE=true;},function()
     content: ""; position: absolute; left: -2px; top: 0;
     border-left: 13px solid transparent; border-right: 13px solid transparent;
     border-bottom: 20px solid #ffd23a;
+  }
+  /* #tut-sides: due mani, una per lato, che premono insieme il bordo della palla
+     (lezione della ruota delle palle). Il JS lo mette al centro della palla e
+     scrive --r (raggio in px). Ogni .tut-side ha l'origine nel punto toccato e
+     le x verso l'esterno (quella di sinistra è specchiata). */
+  #tut-sides {
+    position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 39; pointer-events: none;
+    --r: 40px; --w: clamp(54px, 9vh, 80px);
+    opacity: 0; transition: opacity .2s ease;
+  }
+  #tut-sides.on { opacity: 1; }
+  #tut-sides .tut-side { position: absolute; left: 0; top: 0; transform: translateX(var(--r)); }
+  #tut-sides .tut-side.left { transform: translateX(calc(var(--r) * -1)) scaleX(-1); }
+  #tut-sides .tut-press {                  /* la punta del dito (22,4 nel viewBox) sull'origine */
+    position: absolute; display: block; width: var(--w); height: auto;
+    left: calc(var(--w) * -.344); top: calc(var(--w) * -.0625);
+    transform-origin: 34.4% 4.35%; opacity: 0;
+    filter: drop-shadow(0 3px 4px rgba(0,0,0,.6));
+    will-change: transform, opacity;
+  }
+  #tut-sides .tut-tap {                    /* cerchio che si allarga dove si preme */
+    position: absolute; left: -26px; top: -26px; width: 52px; height: 52px; box-sizing: border-box;
+    border-radius: 50%; border: 4px solid #ffd23a; box-shadow: 0 0 10px rgba(255,210,58,.8);
+    opacity: 0; will-change: transform, opacity;
+  }
+  #tut-sides.on .tut-press { animation: tutPress 1.8s ease-in-out infinite; }
+  #tut-sides.on .tut-tap { animation: tutTap 1.8s ease-out infinite; }
+  @keyframes tutPress {
+    0%       { opacity: 0; transform: translate(38px, 10px) rotate(-62deg) scale(1); }
+    14%      { opacity: 1; transform: translate(38px, 10px) rotate(-62deg) scale(1); }
+    34%      { opacity: 1; transform: translate(0, 0) rotate(-62deg) scale(1); }
+    40%, 60% { opacity: 1; transform: translate(0, 0) rotate(-62deg) scale(.88); }
+    68%      { opacity: 1; transform: translate(0, 0) rotate(-62deg) scale(1); }
+    86%      { opacity: 1; transform: translate(38px, 10px) rotate(-62deg) scale(1); }
+    100%     { opacity: 0; transform: translate(38px, 10px) rotate(-62deg) scale(1); }
+  }
+  @keyframes tutTap {
+    0%, 37% { opacity: 0; transform: scale(.25); }
+    40%     { opacity: 1; transform: scale(.35); }
+    72%     { opacity: 0; transform: scale(1.5); }
+    100%    { opacity: 0; transform: scale(1.5); }
   }
   /* durante un passo del tutorial i tasti di gioco dell'HUD non rispondono */
   body.tut-lock #hud button:not(#closegame):not(#mute):not(#devbuy-tutorial) { pointer-events: none; }
@@ -2302,6 +2343,7 @@ html.ball-wheel #slingtoggle, html.ball-wheel #ultsprite { visibility: hidden !i
   <button id="devbuy-stakanov" class="db-img" title="DEV: la palla diventa STAKANOV (di nuovo = torna il compagno)"><img alt=""></button>
   <button id="devbuy-crono" class="db-img" title="DEV: la palla diventa CRONO (di nuovo = torna il compagno)"><img alt=""></button>
   <button id="devbuy-ballwheel" title="DEV: apre la RUOTA DELLE PALLE"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14.5" fill="#0b0e14" stroke="#dfe6ee" stroke-width="1.6"/><circle cx="16.0" cy="7.4" r="4" fill="#ea6c20"/><circle cx="24.2" cy="13.3" r="4" fill="#33333c" stroke="#ff4a3d" stroke-width="1"/><circle cx="21.1" cy="23.0" r="4" fill="#ffc23a"/><circle cx="10.9" cy="23.0" r="4" fill="#a45cff"/><circle cx="7.8" cy="13.3" r="4" fill="#e09018"/></svg></button>
+  <button id="devbuy-wheeltut" title="DEV: TUTORIAL della ruota delle palle (di nuovo = lo chiude)"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="7" fill="#ea6c20" stroke="#5a2508" stroke-width="1.2"/><path d="M1 13h4V9l6 7-6 7v-4H1zM31 13h-4V9l-6 7 6 7v-4h4z" fill="#fff" stroke="#1a1a1a" stroke-width="1"/></svg></button>
 </div>
 <!-- ▲▲▲ FINE DEV ACQUISTO ▲▲▲ -->
 
@@ -2442,7 +2484,12 @@ html.ball-wheel #slingtoggle, html.ball-wheel #ultsprite { visibility: hidden !i
 <div id="tut-spot" aria-hidden="true"><div class="tut-ring"></div></div>
 <div id="tut-gesture" aria-hidden="true">
   <div class="tut-arrow"></div><div class="tut-arrow down"></div>
-  <div class="tut-finger"><svg viewBox="0 0 64 92"><path d="M15 11 A7 7 0 0 1 29 11 L29 40 A5 5 0 0 1 39 41 A5 5 0 0 1 49 43 A5 5 0 0 1 58 46 L58 66 Q58 84 44 86 L26 86 Q16 84 12 72 L6 60 A5 5 0 0 1 14 54 L15 56 Z" fill="#fff" stroke="#1a1a1a" stroke-width="3" stroke-linejoin="round"/><path d="M18 9 Q22 5 26 9" fill="none" stroke="#c9c9c9" stroke-width="2" stroke-linecap="round"/></svg></div>
+  <div class="tut-finger"><svg viewBox="0 0 64 92"><g id="tut-hand"><path d="M15 11 A7 7 0 0 1 29 11 L29 40 A5 5 0 0 1 39 41 A5 5 0 0 1 49 43 A5 5 0 0 1 58 46 L58 66 Q58 84 44 86 L26 86 Q16 84 12 72 L6 60 A5 5 0 0 1 14 54 L15 56 Z" fill="#fff" stroke="#1a1a1a" stroke-width="3" stroke-linejoin="round"/><path d="M18 9 Q22 5 26 9" fill="none" stroke="#c9c9c9" stroke-width="2" stroke-linecap="round"/></g></svg></div>
+</div>
+<!-- due mani che premono insieme i lati della palla (lezione della ruota delle palle, 21-hub-9e) -->
+<div id="tut-sides" aria-hidden="true">
+  <div class="tut-side left"><div class="tut-tap"></div><svg class="tut-press" viewBox="0 0 64 92"><use href="#tut-hand"/></svg></div>
+  <div class="tut-side"><div class="tut-tap"></div><svg class="tut-press" viewBox="0 0 64 92"><use href="#tut-hand"/></svg></div>
 </div>
 <div id="portalfx"><div id="portalfxlabel"></div></div>
 <!-- CORTOCIRCUITO (schermo del negozio rotto): fondo nero sotto il canvas di
@@ -2692,6 +2739,6 @@ html.ball-wheel #slingtoggle, html.ball-wheel #ultsprite { visibility: hidden !i
   </div>
 </div>
 <script src="vendor/three.min.js"></script>
-<script src="gioco/gioco.js?h=5d2870d2be"></script>
+<script src="gioco/gioco.js?h=fc2acac0dc"></script>
 <script>if("serviceWorker" in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));</script>
 </body></html>

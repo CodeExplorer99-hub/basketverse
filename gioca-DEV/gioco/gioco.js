@@ -2701,10 +2701,11 @@ function baseFov(aspect) {
 
 /* FOV della visuale di gioco col ZOOM DEL LIVELLO: un modulo può dichiarare
    `viewZoom` (1 = standard, <1 = meno zoom / campo più largo; 0.85 = zoom
-   ridotto del 15%). Si scala tan(fov/2), cioè l'ingrandimento vero. */
+   ridotto del 15%). Si scala tan(fov/2), cioè l'ingrandimento vero.
+   L'abilità di GHENNON la allarga di un altro 20% finché è attiva (08k8 viewWide). */
 function viewFov(aspect) {
   const f = baseFov(aspect);
-  const z = (level.active && level.current && level.current.viewZoom) || 1;
+  const z = ((level.active && level.current && level.current.viewZoom) || 1) / GhennonCurl.viewWide();
   if (z === 1) return f;
   return 2 * Math.atan(Math.tan(f * Math.PI / 360) / z) * 180 / Math.PI;
 }
@@ -26776,8 +26777,14 @@ yield;
    - TOCCO SECCO (senza trascinare): riprende la palla come sempre, ma quando si
      alza il dito (tapForNextShot, 09-input_2: 1,5 s dal tiro).
 
+   - VISUALE (utente, 2026-12-23): SOLO ad abilità attiva il campo visivo si allarga
+     del 20% (tan(fov/2) × 1,2: viewFov, 04-scene), con un passaggio morbido; a fine
+     abilità torna normale, anche a tiro in volo. Vale con Ghennon in uso: se con la
+     ruota si passa a un'altra palla la visuale è quella di sempre. Non nel tutorial.
+
    GhennonCurl.start()        parte: 30 s (tocco sullo sprite, 10c)
    GhennonCurl.active()       in corso
+   GhennonCurl.viewWide()     di quanto è allargata la visuale adesso: 1 = normale, 1,2 = piena
    GhennonCurl.timeK()        velocità del tempo della palla: 1 = normale
    GhennonCurl.step(dt)       dal loop, prima della fisica (secondi della palla)
    GhennonCurl.update(dt, realDt)   dal loop, dopo Companion.update: lampeggio, e i
@@ -26788,6 +26795,8 @@ yield;
    ============================================================ */
 const GHENNON_CURL = {
   secs: 30,           // durata in secondi veri
+  wide: 1.2,          // visuale ad abilità attiva (+20%)
+  wideIn: 0.6,        // s del passaggio, in apertura e in chiusura
   slow: 0.8,          // velocità della palla tirata (−20%)
   influence: 0.2,     // tetto di tutte le trascinate insieme, in quota della velocità di lancio
   perSwipe: 0.04,     // quota di una trascinata: cinque nella stessa direzione = tetto
@@ -26807,9 +26816,11 @@ const GhennonCurl = (function () {
   const total = new T.Vector3(), pend = new T.Vector3(), was = new T.Vector3();   // coordinate della fisica
   let press = null;                      // { id, x, y, done } dito appoggiato
   let flashT = 0;
+  let wideK = 0;                         // 0 = visuale normale, 1 = allargata
 
   const active = () => game.ghennonTimer > 0;
   function start() { game.ghennonTimer = C.secs; }
+  const viewWide = () => 1 + (C.wide - 1) * wideK * wideK * (3 - 2 * wideK);
   const inAir = () => on && Companion.look() === "ghennon" && Companion.isShown() && !game.minigunOn &&
     (ball.state === "flying" || ball.state === "done");
   // tiro nuovo: velocità di lancio e spinte da capo
@@ -26879,6 +26890,8 @@ const GhennonCurl = (function () {
 
   function update(dt, realDt) {
     if (active()) game.ghennonTimer = Math.max(0, game.ghennonTimer - realDt);
+    const dk = realDt / C.wideIn, want = active() && Companion.look() === "ghennon";
+    wideK = want ? Math.min(1, wideK + dk) : Math.max(0, wideK - dk);
     if (flashT <= 0) return;
     flashT = Math.max(0, flashT - dt);
     const s = Math.sin(Math.PI * C.blinks * (1 - flashT / C.flash)), k = flashT > 0 ? s * s : 0;
@@ -26887,7 +26900,7 @@ const GhennonCurl = (function () {
     else if (!Companion.isShown()) mat.emissive.set(0, 0, 0);   // da visibile lo riscrive Companion a ogni frame
   }
 
-  return { start, active, timeK, step, update, down, move, up, total, flash: () => flashT,
+  return { start, active, viewWide, timeK, step, update, down, move, up, total, flash: () => flashT,
            canSteer, pressed: () => !!press, swipes: () => count };
 })();
 
@@ -28704,6 +28717,15 @@ if (devTutorialEl) devTutorialEl.addEventListener("click", (e) => {
   if (level.current !== hubLevel) runTransition(exitLevel, "HUB");
   HubTutorial.devStart();
 });
+/* DEV mani sulla palla: TUTORIAL DELLA RUOTA DELLE PALLE (21-hub-9e), per ora si apre
+   solo da qui. Come 📖 fuori dall'hub prima ci porta; di nuovo = lo chiude. */
+const devWheelTutEl = document.getElementById("devbuy-wheeltut");
+if (devWheelTutEl) devWheelTutEl.addEventListener("click", (e) => {
+  e.stopPropagation();
+  if (level.transitioning) return;
+  if (level.current !== hubLevel) runTransition(exitLevel, "HUB");
+  HubTutorial.devWheel();
+});
 /* DEV 🍸: salta direttamente nella serata TECHNO (20x-level-techno.js). */
 const devTechnoEl = document.getElementById("devjump-techno");
 if (devTechnoEl) devTechnoEl.addEventListener("click", (e) => {
@@ -29347,6 +29369,8 @@ function onDown(e) {
       (Subtitles.tap(pointerPos(e)) || TapTargets.tap(pointerPos(e)))) { e.preventDefault(); return; }
   // primo piano di un dialogo (05p2): niente tiri, sguardo o camminata finché non finisce
   if (DialogCam.busy()) { e.preventDefault(); return; }
+  // LEZIONE DELLA RUOTA (21-hub-9e): vale solo il tocco a due dita ai lati della palla (09b2)
+  if (HubTutorial.wantsWheel() && isFieldPress(e)) { TwoFingerTap.down(e); e.preventDefault(); return; }
   // TUTORIAL (21-hub-9e): passa solo l'azione del passo in corso (es. la presa per il tiro)
   if (!isGhostMouse(e) && !HubTutorial.allowDown(pointerPos(e))) { e.preventDefault(); return; }
   // SCHEDA aperta / TIRI FINITI / SCHERMATA D'ACQUISTO: niente tiri/telecamera dietro.
@@ -30301,8 +30325,8 @@ yield;
    insieme (TOGETHER_MS): la ruota si apre appena tocca il secondo e resta aperta.
    Il primo dito può aver già preso la palla, la visuale o il timone, che le stanno
    accanto: lo si annulla, niente tiro e timone com'era.
-   Non vale dove la ruota non si apre (BallWheel.canOpen), durante il tutorial, col
-   cannone, con la minigun e in volo.
+   Non vale dove la ruota non si apre (BallWheel.canOpen), durante il tutorial (tranne
+   la lezione della ruota, HubTutorial.wantsWheel), col cannone, con la minigun e in volo.
 
    TwoFingerTap.down(e)   da onDown (09-input_2), a ogni dito; true = ruota aperta
    ============================================================ */
@@ -30319,7 +30343,7 @@ const TwoFingerTap = (function () {
     for (const t of e.changedTouches) born.set(t.identifier, now);
     if (T2.length !== 2 || !born.has(T2[0].identifier) || !born.has(T2[1].identifier)) return false;
     if (ball.state !== "ready" || game.minigunOn || game.cannonMode || jetFlying() ||
-        HubTutorial.active() || !BallWheel.canOpen()) return false;
+        (HubTutorial.active() && !HubTutorial.wantsWheel()) || !BallWheel.canOpen()) return false;
     const helm = grabbing();
     if (helm && !(level.current.helmHeld && level.current.helmHeld())) return false;   // ha in mano altro (l'ancora)
 
@@ -40231,6 +40255,7 @@ const BallWheel = (function () {
     on = true; k = 0; hover = -1; waitT0 = performance.now();
     layer.classList.add("on");
     document.documentElement.classList.add("ball-wheel");      // via l'HUD (game_3.css)
+    HubTutorial.notify("wheel");                               // lezione della ruota (21-hub-9e): riuscita
   }
   function close() {
     if (!on) return;
@@ -68720,7 +68745,7 @@ const medievalLevel = (function () {
     }
     const k = intro.zoom * intro.zoom * (3 - 2 * intro.zoom);
     camera.position.set(0, VIEW_EYE_Y, 0);
-    camera.fov = baseFov(camera.aspect) + (ZOOM_FOV - baseFov(camera.aspect)) * k;
+    camera.fov = viewFov(camera.aspect) + (ZOOM_FOV - viewFov(camera.aspect)) * k;
     camera.updateProjectionMatrix();
     camera.lookAt(_look.copy(camTargetCur).lerp(intro.center, k));
     return true;
@@ -69219,7 +69244,7 @@ const medievalLevel = (function () {
     /* ---------- camera ---------- */
     if (cine.k <= 0 && at >= ALLY.camIn[0]) {
       cine.look.copy(camTargetCur);                     // parte dalla visuale di gioco
-      cine.fov = baseFov(camera.aspect);
+      cine.fov = viewFov(camera.aspect);
     }
     // entra sulle mura; nel finale provvisorio torna alla visuale di gioco
     cine.k = _ss(ALLY.camIn[0], ALLY.camIn[1], at) * (1 - _ss(ALLY.cheer + 1.2, ALLY.end - 0.3, at));
@@ -69247,7 +69272,7 @@ const medievalLevel = (function () {
     const a = 1 - Math.exp(-2.6 * dt);
     cine.look.lerp(cine.want, a);
     cine.fov += (cine.wantFov - cine.fov) * a;
-    const k = cine.k, base = baseFov(camera.aspect);
+    const k = cine.k, base = viewFov(camera.aspect);
     camera.position.set(0, VIEW_EYE_Y, 0);
     camera.fov = base + (cine.fov - base) * k;
     camera.updateProjectionMatrix();
@@ -69410,7 +69435,7 @@ const medievalLevel = (function () {
   // prima persona durante la salita: la posa la calcola updateClimb
   function climbCamera() {
     camera.position.copy(_eye);
-    camera.fov = baseFov(camera.aspect);
+    camera.fov = viewFov(camera.aspect);
     camera.updateProjectionMatrix();
     camera.lookAt(_eyeLook);
     return true;
@@ -71254,7 +71279,7 @@ const medievalLevel = (function () {
     if (gift.t >= WIZ_T0) return bowCamera();      // stregone: la visuale segue la mira (20b2)
     const k =_ss(0, GIFT.turn, gift.t) * (1 - _ss(GIFT.give, GIFT.give + GIFT.back, gift.t));
     camera.position.copy(BOSS_EYE);
-    camera.fov = baseFov(camera.aspect);
+    camera.fov = viewFov(camera.aspect);
     camera.updateProjectionMatrix();
     _gl2.set(gift.cap.g.position.x, WALL_TOP + 2.05, WALL_Z);
     camera.lookAt(bossLookAt(_gl).lerp(_gl2, k));
@@ -71785,7 +71810,7 @@ const medievalLevel = (function () {
     camera.position.x += (Math.random() - 0.5) * game.shake * 0.05;
     camera.position.y += (Math.random() - 0.5) * game.shake * 0.05;
     camera.quaternion.copy(bow.rig.quaternion).multiply(_bq3.setFromAxisAngle(_bX, -bow.look));
-    camera.fov = baseFov(camera.aspect);
+    camera.fov = viewFov(camera.aspect);
     camera.updateProjectionMatrix();
     return true;
   }
@@ -75089,7 +75114,7 @@ const technoLevel = (function () {
       CAM_VIEW.x + playerSpot.x + (Math.random() - 0.5) * sh * 0.07,
       1.70 + CAM_VIEW.y + playerSpot.y + (Math.random() - 0.5) * sh * 0.07,
       CAM_VIEW.z - playerSpot.z);
-    camera.fov = baseFov(camera.aspect) + game.fovKick * 4;
+    camera.fov = viewFov(camera.aspect) + game.fovKick * 4;
     camera.updateProjectionMatrix();
     const pos = camera.position;
     cameraNormalLook(_look).sub(pos).normalize();
@@ -84150,6 +84175,12 @@ yield;
        sezione dopo parte solo a visuale dritta (fine della telecamera) }
    I tasti dell'HUD restano spenti (tut-lock) in ogni sezione.
 
+   LEZIONE A PARTE — LA RUOTA DELLE PALLE (WHEEL, utente 2026-12-23): per ora si
+   apre solo dal tasto DEV #devbuy-wheeltut. Stesso stile; due mani disegnate
+   (#tut-sides) premono insieme i lati della palla. Passa solo quel gesto
+   (wantsWheel: 09-input_2 e 09b2) e finisce quando la ruota si apre davvero
+   (BallWheel.open → notify "wheel").
+
    API: start(), update(dt) (dall'update dell'hub), allowDown(p) (09-input
    onDown: false = tocco consumato), playerAction() (09-input onDown, prima
    di tutto: via dialogo e scuro), notify(ev) (dalle meccaniche vere),
@@ -84201,9 +84232,20 @@ const HubTutorial = (function () {
         "To use it, quickly move your finger up and then down. But this shot rewards speed!"
       ],
       allow: (p) => ball.state !== "ready" || ballZone(p) === 0,
-      gesture: true,                       // dopo le battute: dito che mostra il gesto
+      gesture: "lob",                      // dopo le battute: dito che mostra il gesto
       done: "lob" }
   ];
+
+  // LA RUOTA DELLE PALLE (11f): lezione a parte, non fa parte del tutorial delle regole
+  const WHEEL = [
+    { id: "wheel", spot: true,
+      tips: ["Press both sides of me at the same time to open the ball wheel!"],
+      enter() { if (ball.state !== "ready") resetBall(); },     // la ruota si apre solo con la palla in mano
+      allow: () => false,                  // il gesto passa da wantsWheel, tutto il resto è fermo
+      gesture: "sides",                    // due mani ai lati della palla, da subito
+      done: "wheel" }
+  ];
+  let list = SECTIONS;                     // la lezione in corso
 
   /* DITO DISEGNATO (#tut-gesture): mostra il gesto del tiro a parabola sulla palla
      alla VELOCITÀ VERA che il gioco richiede (09-input):
@@ -84228,7 +84270,7 @@ const HubTutorial = (function () {
       upEl = gestEl.querySelector(".tut-arrow:not(.down)");
       dnEl = gestEl.querySelector(".tut-arrow.down");
     }
-    const show = on && SECTIONS[cur].gesture && tipT < 0 && ball.state === "ready" && !drag.active;
+    const show = on && list[cur].gesture === "lob" && tipT < 0 && ball.state === "ready" && !drag.active;
     gestEl.classList.toggle("on", !!show);
     if (!show) { gestT0 = -1; return; }
     const now = performance.now();
@@ -84257,6 +84299,20 @@ const HubTutorial = (function () {
     dnEl.style.height = dn + "px";
     dnEl.style.transform = `translate(${ax}px, ${bp.y - up}px) rotate(180deg)`;
     dnEl.style.opacity = (t >= p2 && t < p4) ? 1 : 0;
+  }
+
+  /* DUE MANI (#tut-sides): una per lato, premono insieme il bordo della palla. Il
+     movimento è tutto in CSS (game_2.css); qui si segue la palla sullo schermo. */
+  let sidesEl = null;
+  function sidesFrame() {
+    if (!on || list[cur].gesture !== "sides") return;      // le toglie cancel()
+    if (!sidesEl) sidesEl = document.getElementById("tut-sides");
+    if (!sidesEl) return;
+    const b = ballScreen(!game.slingshotOn), show = ball.state === "ready" && !b.behind;
+    sidesEl.classList.toggle("on", show);
+    if (!show) return;
+    sidesEl.style.transform = `translate(${b.x}px, ${b.y}px)`;
+    sidesEl.style.setProperty("--r", b.r + "px");
   }
 
   // angolo riportato entro mezzo giro
@@ -84295,7 +84351,7 @@ const HubTutorial = (function () {
   // SEZIONE: consiglio + icona + evidenziazione
   function enterSection(i) {
     cur = i;
-    const s = SECTIONS[i];
+    const s = list[i];
     if (s.enter) s.enter();
     lockHud(true);                                   // tasti dell'HUD spenti in ogni sezione
     sayTip(0);
@@ -84304,10 +84360,10 @@ const HubTutorial = (function () {
   // una battuta del consiglio: tocco sul testo o 4 s = battuta dopo
   function sayTip(k) {
     tipI = k; tipT = 0;
-    Subtitles.say("hubTutorial", SECTIONS[cur].tips[k], hideTip);
+    Subtitles.say("hubTutorial", list[cur].tips[k], hideTip);
     showSpeaker(true);
-    showSpot(!!SECTIONS[cur].spot);
-    if (SECTIONS[cur].spot) placeSpot();             // il buco già sulla palla
+    showSpot(!!list[cur].spot);
+    if (list[cur].spot) placeSpot();                 // il buco già sulla palla
     AudioFX.playArcSnap(0.35);                       // la palla "sfrigola" quando parla
     Haptics.pulse(80);
   }
@@ -84315,7 +84371,7 @@ const HubTutorial = (function () {
   // fine battuta (tocco o 4 s): la dopo, o via testo + icona di chi parla + scuro;
   // il blocco dei tasti resta finché la sezione non è completata
   function hideTip() {
-    if (tipI + 1 < SECTIONS[cur].tips.length) { sayTip(tipI + 1); return; }
+    if (tipI + 1 < list[cur].tips.length) { sayTip(tipI + 1); return; }
     dropTip();
   }
   function dropTip() {
@@ -84348,8 +84404,8 @@ const HubTutorial = (function () {
       Math.abs((game.viewPitch || 0) - (game.camHomePitch || 0)) < 0.005;
   }
   function complete() {
-    if (cur + 1 >= SECTIONS.length) { cancel(); return; }
-    if (SECTIONS[cur].resetCam) {
+    if (cur + 1 >= list.length) { cancel(); return; }
+    if (list[cur].resetCam) {
       dropTip();
       if (game.camMove) mobileLookStop();            // un dito ancora sullo sguardo: si chiude qui
       const yaw = game.viewYaw || 0;                 // via breve, entro mezzo giro (come 09b)
@@ -84370,7 +84426,7 @@ const HubTutorial = (function () {
 
   // la meccanica vera segnala un'azione compiuta dal giocatore
   function notify(ev) {
-    if (on && !waiting() && SECTIONS[cur].done === ev) complete();
+    if (on && !waiting() && list[cur].done === ev) complete();
   }
 
   // TIRO (09-input onUp): si annota solo se era a parabola; la sezione la
@@ -84385,7 +84441,7 @@ const HubTutorial = (function () {
     notify("basket");
   }
 
-  function start() { cancel(); on = true; enterSection(0); }
+  function start(lesson) { cancel(); list = lesson || SECTIONS; on = true; enterSection(0); }
 
   function cancel() {
     if (on) Subtitles.clear("hubTutorial");
@@ -84393,12 +84449,20 @@ const HubTutorial = (function () {
     showSpot(false);
     lockHud(false);
     if (gestEl) gestEl.classList.remove("on");     // via il dito disegnato
-    on = false; cur = -1; tipT = -1; pending = false; waitBall = false; waitCam = false; lastLob = false;
+    if (sidesEl) sidesEl.classList.remove("on");   // ...e le due mani
+    on = false; cur = -1; tipT = -1; pending = null; waitBall = false; waitCam = false; lastLob = false;
   }
 
   // DEV 📖 (09-input): tutorial da capo appena si è nell'hub, a viaggio finito
-  let pending = false;
-  function devStart() { cancel(); pending = true; }
+  let pending = null;                              // la lezione che aspetta di partire
+  function devStart() { cancel(); pending = SECTIONS; }
+  // DEV mani sulla palla (09-input): lezione della ruota; di nuovo = la chiude. true = parte
+  function devWheel() {
+    const running = pending === WHEEL || (on && list === WHEEL);
+    cancel();
+    if (!running) pending = WHEEL;
+    return !running;
+  }
 
   // anello attorno alla palla in mano + buco nello scuro, seguono la palla
   function placeSpot() {
@@ -84413,23 +84477,24 @@ const HubTutorial = (function () {
   function update(dt) {
     if (pending && !level.transitioning && !game.menuOpen) {
       HubIntroTalk.cancel();                         // il dialogo d'entrata non si sovrappone
-      start();
+      start(pending);
       return;
     }
     if (on && waitCam && camCentered()) { waitCam = false; nextSection(); }
     if (on && waitBall && ball.state === "ready") { waitBall = false; enterSection(cur + 1); }
     // sezioni completate da uno stato (visuale girata)
-    if (on && !waiting() && SECTIONS[cur].check && SECTIONS[cur].check()) complete();
+    if (on && !waiting() && list[cur].check && list[cur].check()) complete();
     if (on && tipT >= 0 && (tipT += dt) >= TIP_MAX) hideTip();
-    if (on && tipT >= 0 && SECTIONS[cur].spot) placeSpot();
+    if (on && tipT >= 0 && list[cur].spot) placeSpot();
     gestureFrame();
+    sidesFrame();
   }
 
   // il tocco in p è l'azione della sezione in corso?
   function allowDown(p) {
     if (on && waitCam) return false;               // visuale che torna al centro: tocchi fermi
     if (!on || waitBall) return true;              // in attesa: il tocco riprende la palla
-    const s = SECTIONS[cur];
+    const s = list[cur];
     return s.allow ? s.allow(p) : true;
   }
 
@@ -84437,9 +84502,11 @@ const HubTutorial = (function () {
      a fine tutorial il tempo degli eventi NON scorre e non si vede niente che non
      sia ancora stato mostrato: abilità della palla (10c: niente carica, aura, occhi
      socchiusi né attivazione), potenziamenti volanti (10b), portale $ (13-portal). */
-  const quiet = () => on || pending || HubIntroTalk.active();
+  const quiet = () => on || !!pending || HubIntroTalk.active();
+  // lezione della ruota: passa solo il tocco a due dita ai lati della palla (09b2)
+  const wantsWheel = () => on && list === WHEEL;
 
-  return { start, cancel, devStart, update, allowDown, playerAction, notify, shot, basket, active: () => on, quiet };
+  return { start, cancel, devStart, devWheel, wantsWheel, update, allowDown, playerAction, notify, shot, basket, active: () => on, quiet };
 })();
 
 yield;
@@ -85437,7 +85504,7 @@ const hubLevel = (function () {
         CAM_VIEW.x + playerSpot.x + (Math.random() - 0.5) * sh * 0.07,
         1.70 + CAM_VIEW.y + playerSpot.y + (Math.random() - 0.5) * sh * 0.07,
         CAM_VIEW.z - playerSpot.z);
-      camera.fov = baseFov(camera.aspect) + game.fovKick * 4;
+      camera.fov = viewFov(camera.aspect) + game.fovKick * 4;
       camera.updateProjectionMatrix();
       const pos = camera.position;
       cameraNormalLook(_look).sub(pos).normalize();
@@ -85451,7 +85518,7 @@ const hubLevel = (function () {
     const e = zoom.k * zoom.k * (3 - 2 * zoom.k);
     _base.set(CAM_VIEW.x + playerSpot.x, 1.70 + CAM_VIEW.y + playerSpot.y, CAM_VIEW.z - playerSpot.z);
     camera.position.lerpVectors(_base, zoom.eye, e);
-    camera.fov = baseFov(camera.aspect);
+    camera.fov = viewFov(camera.aspect) + (baseFov(camera.aspect) - viewFov(camera.aspect)) * e;   // cartello inquadrato sempre uguale
     camera.updateProjectionMatrix();
     camera.lookAt(_look.copy(camTargetCur).lerp(zoom.center, e));
     return true;
