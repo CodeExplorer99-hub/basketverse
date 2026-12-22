@@ -29337,6 +29337,7 @@ function onDown(e) {
       isGhostMouse(e)) return;
   AudioFX.init(); AudioFX.resume();
   if (level.transitioning) return;      // durante il viaggio nel portale, niente tiri
+  if (TwoFingerTap.down(e)) { e.preventDefault(); return; }   // due dita ai lati della palla: ruota delle palle (09b2)
   if (game.camMove && drag.active) return;   // sguardo in corso: gli altri diti/tasti non contano
   if (HoopKit.down(e)) return;          // STAKANOV: canestro smontato, il dito prende i pezzi (10d3)
 
@@ -29356,13 +29357,7 @@ function onDown(e) {
   // che lo tocca lo afferra e lo gira; niente tiro né visuale finché non si lascia
   if (level.active && level.current && level.current.grabDown &&
       !(e.target instanceof Element && e.target.closest("button")) &&
-      level.current.grabDown(pointerPos(e))) {
-    // il timone sta accanto alla palla: da lì può partire anche il cerchio che apre la ruota (09b2)
-    const p = pointerPos(e);
-    if (level.current.helmHeld && level.current.helmHeld()) BallCircle.begin(p.x, p.y, false);
-    e.preventDefault();
-    return;
-  }
+      level.current.grabDown(pointerPos(e))) { e.preventDefault(); return; }
 
   // MINIGUN imbracciata: niente tiro della palla. Tenendo premuto SULLE MANI le
   // canne iniziano a girare e dopo 2 s parte la raffica (08f). I pulsanti HUD
@@ -29396,9 +29391,9 @@ function onDown(e) {
     // prima si prova a riprendere la palla, poi si guarda se lo sguardo è libero.
     if (!isFieldPress(e)) return;
     if (GhennonCurl.down(e)) { e.preventDefault(); return; }   // GHENNON in volo: il dito lo guida (08k8); tocco secco = palla in mano, al rilascio
-    const zone = ballZone(pointerPos(e));   // zona misurata prima del ritorno in mano
+    const look = ballZone(pointerPos(e)) === 2;   // zona misurata prima del ritorno in mano
     tapForNextShot();
-    if (zone && !shotInAir()) mobileLookBegin(e, zone === 2);
+    if (look && !shotInAir()) mobileLookBegin(e);
     return;
   }
 
@@ -29413,10 +29408,9 @@ function onDown(e) {
   const onBall = zone === 0;
   if (!onBall && FloorMove.tryDown(e, fp)) { e.preventDefault(); return; }
 
-  // Fuori dalla palla il dito (o il mouse) sposta la visuale; nella fascia bloccata no.
-  // Sul telefono, da entrambe, un cerchio attorno alla palla apre la ruota (09b2).
+  // Fuori dalla palla il dito (o il mouse) sposta la visuale; nella fascia bloccata niente.
   if (!onBall && !drag.active) {
-    mobileLookBegin(e, zone === 2);
+    if (zone === 2) mobileLookBegin(e);
     return;
   }
 
@@ -29462,13 +29456,7 @@ function onMove(e) {
   if (isGhostMouse(e)) return;
   if (game.invOpen) { e.preventDefault(); return; }   // primo piano schermo: input congelato
   // TIMONE afferrato (15f): il trascinamento lo gira
-  if (grabbing()) {
-    const p = pointerPos(e);
-    level.current.grabMove(p);
-    BallCircle.move(p.x, p.y);
-    e.preventDefault();
-    return;
-  }
+  if (grabbing()) { level.current.grabMove(pointerPos(e)); e.preventDefault(); return; }
   // STAKANOV: il pezzo del canestro segue il dito (10d3)
   if (HoopKit.held()) { HoopKit.move(e); e.preventDefault(); return; }
   // MINIGUN: col dito ancora premuto la canna segue il trascinamento
@@ -29618,12 +29606,20 @@ function releaseSpin(l) {
   const w0 = (6 + speed * 1.1) * (1 + (l.flick || 0) * 0.9) * Stats.spinBoost(); // TOCCO: più backspin -> ferro più morbido (vedi 01b-stats)
   return { wx: -(hz / hm) * w0, wy: 0, wz: (hx / hm) * w0 };
 }
+// il dito lascia la palla: via barra e linea di mira
+function dragRelease() {
+  drag.active = false;
+  powerWrap.style.opacity = 0;
+  aimDots.visible = false;
+}
+// presa annullata: nessun tiro (09b2, due dita)
+function shotCancel() { dragRelease(); drag.arrow = ""; }
 function onUp(e) {
   if (isGhostMouse(e)) return;
   FloorMove.noteUp(e);                  // primo tocco del doppio clic: era secco?
   if (game.invOpen) { e.preventDefault(); return; }   // primo piano schermo: input congelato
   // TIMONE lasciato (15f): continua a girare con la spinta del gesto
-  if (grabbing()) { BallCircle.cancel(); level.current.grabUp(pointerPos(e)); e.preventDefault(); return; }
+  if (grabbing()) { level.current.grabUp(pointerPos(e)); e.preventDefault(); return; }
   // STAKANOV: pezzo lasciato (10d3)
   if (HoopKit.held()) { HoopKit.up(e); e.preventDefault(); return; }
   // MINIGUN: rilasciando le mani il fuoco cessa e le canne rallentano
@@ -29637,9 +29633,7 @@ function onUp(e) {
   if (GhennonCurl.up(e)) { e.preventDefault(); return; }     // GHENNON in volo: dito staccato (08k8)
   if (!drag.active) return;
   if (game.camMove) { mobileLookEnd(e); e.preventDefault(); return; }
-  drag.active = false;
-  powerWrap.style.opacity = 0;
-  aimDots.visible = false;
+  dragRelease();
   // CRONO: tocco secco su una freccia accesa = scelta del tempo (08k6), non un tiro
   if (drag.arrow) {
     const which = drag.arrow, p = pointerPos(e);
@@ -30043,8 +30037,8 @@ yield;
      lentamente per dare l'effetto mira. Il tiro NON cambia: la direzione si
      calcola dalla visuale "a riposo" (shotViewYaw). Sul PC la camera resta
      ferma durante il tiro, come prima.
-   - SOLO TELEFONO: un cerchio attorno alla palla apre la ruota delle palle
-     (09b2-ball-circle); se il dito parte vicino alla palla la visuale lo aspetta.
+   - SOLO TELEFONO: due dita insieme ai lati della palla aprono la ruota delle
+     palle (09b2-two-finger-tap).
    ============================================================ */
 const MOBILE_SHOT_YAW      = 0.22;   // quota dell'azimut di mira seguita dalla visuale
 const MOBILE_SHOT_PITCH    = 0.12;   // quota dell'elevazione di mira seguita dalla visuale
@@ -30070,7 +30064,7 @@ const MOBILE_DOUBLE_TAP_PX = 60;     // distanza massima fra i due tocchi
 const BALL_GUARD_M = 0.06;           // larghezza della fascia bloccata, in metri alla distanza della palla (6 cm)
 const _mobileBallPos = new T.Vector3();
 
-const mobileLook = { id: null, turn: true };   // turn = false: dito nella fascia bloccata, la visuale non gira
+const mobileLook = { id: null };
 const mobileTap = { id: null, x: 0, y: 0, t: 0, lastT: 0, lastX: 0, lastY: 0 };
 let _mobileCamLevel = null;
 
@@ -30134,15 +30128,11 @@ function isFieldPress(e) {
   return !!e.changedTouches || e.button === 0;
 }
 
-/* Inizio di un gesto di sguardo: da qui il dito gira la visuale. turn = false (dito
-   nella fascia bloccata): la visuale resta ferma, vale solo il cerchio attorno alla
-   palla (09b2). */
-function mobileLookBegin(e, turn = true) {
+/* Inizio di un gesto di sguardo: da qui il dito gira la visuale. */
+function mobileLookBegin(e) {
   if (!isFieldPress(e)) return;
   const t = e.changedTouches ? e.changedTouches[0] : e;
-  if (!BallCircle.begin(t.clientX, t.clientY, turn) && !turn) return;
   mobileLook.id = t.identifier;
-  mobileLook.turn = turn;
   game.camMove = true;
   drag.active = true;
   drag.x = drag.startX = t.clientX;
@@ -30165,23 +30155,14 @@ function mobileLookMove(e) {
   if (!t) return;
   drag.x = t.clientX;
   drag.y = t.clientY;
-  const c = BallCircle.move(t.clientX, t.clientY);   // cerchio attorno alla palla (09b2)
-  if (c === "open" || c === "hold" || !mobileLook.turn) return;
-  if (c === "free") {                  // non era un cerchio: la visuale parte da qui, senza scatti
-    drag.startX = drag.x; drag.startY = drag.y;
-    drag.camYaw0 = game.viewYaw || 0;
-    drag.camPitch0 = game.viewPitch || 0;
-  }
   aimCamera();
   game.camBaseYaw = game.viewYaw;
   game.camBasePitch = game.viewPitch;
 }
 
 function mobileLookStop() {
-  BallCircle.cancel();
   drag.active = false;
   game.camMove = false;
-  if (!mobileLook.turn) return;        // la visuale non si è mossa: la sua base resta quella
   game.camBaseYaw = game.viewYaw || 0;
   game.camBasePitch = game.viewPitch || 0;
 }
@@ -30291,92 +30272,55 @@ function mobileCamUpdate(dt) {
 
 yield;
 /* ============================================================
-   CERCHIO ATTORNO ALLA PALLA — solo telefono: apre la RUOTA DELLE PALLE (11f)
+   DUE DITA AI LATI DELLA PALLA — solo telefono: apre la RUOTA DELLE PALLE (11f)
    ------------------------------------------------------------
-   Richiesta dell'utente (2026-12-22): "su telefono il giocatore deve disegnare un
-   cerchio intorno al pallone, appena chiude il cerchio si apre la ruota fissa; se
-   clicca fuori dalla ruota la chiude, oppure seleziona un pallone".
+   Richiesta dell'utente (2026-12-22, al posto del cerchio attorno alla palla):
+   "per aprirla il giocatore deve cliccare con due dita insieme ai due lati del
+   pallone".
 
-   Il dito parte FUORI dal pallone (sul pallone comincia il tiro) con la palla in
-   mano e gli gira attorno, in un verso o nell'altro, grande o piccolo: si somma
-   l'angolo percorso attorno alla palla e a giro chiuso la ruota si apre, col dito
-   ancora giù. Alzarlo non fa niente: la ruota resta aperta.
+   Con la palla in mano, un dito a sinistra e uno a destra del suo centro, giù
+   insieme (TOGETHER_MS): la ruota si apre appena tocca il secondo e resta aperta.
+   Il primo dito può aver già preso la palla, la visuale o il timone, che le stanno
+   accanto: lo si annulla, niente tiro e timone com'era.
+   Non vale dove la ruota non si apre (BallWheel.canOpen), durante il tutorial, col
+   cannone, con la minigun e in volo.
 
-   È lo stesso dito che gira la visuale (09b): se parte vicino alla palla la visuale
-   aspetta finché il gesto può essere un cerchio, e riparte appena il dito si
-   allontana, tira dritto o torna indietro. Se intanto si è girata, all'apertura
-   torna com'era all'inizio del gesto.
-   In mare il TIMONE sta accanto alla palla: se il cerchio parte da lì il dito lo
-   afferra lo stesso, e a giro chiuso il timone torna com'era alla presa (15f).
-   Non vale dove la ruota non si apre (BallWheel.canOpen) e durante il tutorial.
-
-   BallCircle.begin(x, y, turn)  da mobileLookBegin (o dalla presa del timone); true = gesto seguito
-   BallCircle.move(x, y)         da mobileLookMove; "open" = ruota aperta, "hold" =
-                                 visuale ferma, "free" = visuale libera da adesso, "" = niente
-   BallCircle.cancel()           gesto finito
+   TwoFingerTap.down(e)   da onDown (09-input_2), a ogni dito; true = ruota aperta
    ============================================================ */
-const BallCircle = (function () {
-  const CLOSED = Math.PI * 2 * 0.94;   // giro chiuso: un dito non torna mai sul punto esatto
-  const NEAR = 3;                      // raggi di palla: entro qui la visuale aspetta il cerchio
-  const CORE = 0.4;                    // raggi di palla: passare di qui è attraversarla, non girarle attorno
-  const BACK = 0.6;                    // rad: tornare indietro così = sta guardando, non disegnando
-  let on = false, hold = false, turn = true;
-  let cx = 0, cy = 0, r = 0;           // la palla all'inizio del gesto: se la visuale gira, il cerchio resta quello
-  let sx = 0, sy = 0, d0 = 0, ang = 0, px = 0, py = 0, path = 0, sweep = 0, peak = 0, yaw0 = 0, pitch0 = 0;
+const TwoFingerTap = (function () {
+  const TOGETHER_MS = 300;             // fra il primo e il secondo dito
+  const SIDE_MIN = 0.3, SIDE_MAX = 4.5;   // raggi di palla: distanza di lato dal centro
+  const TALL = 2.5;                    // raggi di palla: quanto più su o più giù del centro
+  const born = new Map();              // dito → quando ha toccato
 
-  function begin(x, y, turns) {
-    cancel();
-    if (!MOBILE_CAM || ball.state !== "ready" || game.minigunOn || HubTutorial.active() || !BallWheel.canOpen()) return false;
+  function down(e) {
+    if (!MOBILE_CAM || !e.changedTouches || !isFieldPress(e)) return false;
+    const now = performance.now(), T2 = e.touches;
+    for (const id of [...born.keys()]) if (now - born.get(id) > TOGETHER_MS) born.delete(id);
+    for (const t of e.changedTouches) born.set(t.identifier, now);
+    if (T2.length !== 2 || !born.has(T2[0].identifier) || !born.has(T2[1].identifier)) return false;
+    if (ball.state !== "ready" || game.minigunOn || game.cannonMode || jetFlying() ||
+        HubTutorial.active() || !BallWheel.canOpen()) return false;
+    const helm = grabbing();
+    if (helm && !(level.current.helmHeld && level.current.helmHeld())) return false;   // ha in mano altro (l'ancora)
+
     const c = ballScreen(!game.slingshotOn);
     if (c.behind) return false;
-    cx = c.x; cy = c.y; r = c.r;
-    sx = px = x; sy = py = y; path = 0; turn = turns;
-    d0 = Math.hypot(x - cx, y - cy);
-    ang = Math.atan2(y - cy, x - cx);
-    sweep = peak = 0;
-    yaw0 = game.viewYaw || 0; pitch0 = game.viewPitch || 0;
-    hold = d0 <= NEAR * r;
-    return (on = true);
-  }
+    const side = (t) => {              // -1 sinistra, 1 destra, 0 = non è accanto alla palla
+      const dx = (t.clientX - c.x) / c.r, dy = (t.clientY - c.y) / c.r;
+      return Math.abs(dx) < SIDE_MIN || Math.abs(dx) > SIDE_MAX || Math.abs(dy) > TALL ? 0 : Math.sign(dx);
+    };
+    if (side(T2[0]) * side(T2[1]) !== -1) return false;
 
-  function move(x, y) {
-    if (!on) return "";
-    const d = Math.hypot(x - cx, y - cy);
-    if (d < CORE * r) return drop();
-    const a = Math.atan2(y - cy, x - cx);
-    sweep += Math.atan2(Math.sin(a - ang), Math.cos(a - ang));
-    ang = a;
-    path += Math.hypot(x - px, y - py); px = x; py = y;
-    const s = Math.abs(sweep);
-    if (s >= CLOSED) return open();
-    if (!hold) return "";
-    peak = Math.max(peak, s);
-    const chord = Math.hypot(x - sx, y - sy);
-    const straight = chord > 0.7 * r &&
-      (chord > 2.2 * d0 * s || (s > 1 && chord > 0.97 * path));   // si allontana, o le passa davanti senza curvare
-    if (straight || peak - s > BACK || d > Math.max(NEAR * r, 1.5 * d0)) { hold = false; return "free"; }
-    return "hold";
-  }
-
-  function drop() {
-    const was = hold;
-    cancel();
-    return was ? "free" : "";
-  }
-
-  function open() {
-    if (grabbing()) { cancel(); level.current.grabUndo(); }
-    else {
-      if (turn) { game.viewYaw = yaw0; game.viewPitch = pitch0; }
-      mobileLookStop();                // il dito lascia la visuale (e chiude questo gesto)
-    }
+    born.clear();
+    if (helm) level.current.grabUndo();
+    if (game.camMove) mobileLookStop();
+    else if (drag.active) shotCancel();
     BallWheel.open();
-    return "open";
+    return true;
   }
 
-  function cancel() { on = hold = false; }
-
-  return { begin, move, cancel };
+  return { down };
 })();
 
 yield;
@@ -34968,9 +34912,9 @@ yield;
      ogni livello, decisi da lui; hub e techno hanno ~8,3 m di campo davanti);
      se ci prova compare una LINEA ROSSA dritta ai piedi dell'asta: l'asta ci si
      ferma contro e non la supera; lasciata sulla linea si pianta lì (2026-12-22);
-   - mentre si trascina un pezzo la VISUALE lo segue (2026-12-22, lookFollow);
-     montato il pezzo torna dov'era, così si vedono quelli rimasti; montato
-     l'ultimo resta girata verso il canestro finché lui non torna al suo posto;
+   - mentre si trascina un pezzo la VISUALE lo segue esattamente, senza un limite di
+     lato (2026-12-22, lookFollow); incastrato il pezzo si centra ALL'ISTANTE sulla
+     zona di quelli rimasti (lookAtRest); montato l'ultimo resta girata verso il canestro finché lui non torna al suo posto;
    - i pezzi fluttuano con una FISICA LORO (drift), non troppo lontani dalla zona
      del canestro ma nemmeno nello stesso punto (STAK.near / STAK.far);
    - MARE: solo se ci si arriva con Stakanov c'è uno SCOGLIO tondo (15e3), l'unico
@@ -35007,10 +34951,10 @@ const STAK = {
   scatter: 0.7,         // s: i pezzi si staccano e si spargono (il tempo parte dopo)
   back: 0.8,            // s: i pezzi tornano al loro posto
   holdH: 0.9,           // m: altezza dell'asta a cui la tiene il dito
-  lookYaw: 0.6,         // la visuale segue il pezzo trascinato: rad di sguardo per rad di dito, di lato...
-  lookPitch: 0.4,       // ...e in su/giù (sotto 1: il pezzo resta sotto il dito e la visuale si ferma con lui)
-  lookMax: 0.55,        // rad: di lato gira al massimo così (~31°), sennò si finirebbe a guardare fuori dal campo
-  lookEase: 6,          // 1/s: quanto è pronta a seguirlo
+  lookPole: 0.4,        // la visuale segue il dito 1 a 1; solo in su/giù con l'asta meno: lì pochi gradi sono tutto il campo
+  lookEase: 20,         // 1/s: quanto è pronta a seguirlo (quasi subito: toglie solo il tremolio del dito)
+  edge: 0.76,           // oltre questa parte di mezzo schermo il dito non ha più strada: la visuale continua a girare...
+  edgeSpeed: 2.4,       // ...fino a così (rad/s) col dito sul bordo
   near: 1.3,            // m: i pezzi fluttuano almeno così lontano dal centro del canestro...
   far: 2.7              // m: ...e non più di così
 };
@@ -35083,8 +35027,8 @@ const HoopKit = (function () {
   let held = false, fingerId = null, moved = false;
   let snapped = false;            // il pezzo in mano è sul suo posto
   const finger = { x: 0, y: 0, x0: 0, y0: 0 };
-  const look = { yaw0: 0, pitch0: 0, az0: 0, el0: 0 };   // visuale e dito alla presa (lookFollow)
-  let rest = null;                // visuale di prima di prendere i pezzi: { yaw, pitch, left = base lasciata da noi }
+  const look = { yaw0: 0, pitch0: 0, az0: 0, el0: 0, nx0: 0 };   // visuale e dito alla presa (lookFollow)
+  let rest = null;                // visuale di quando si è preso il pezzo: { yaw, pitch, left = base lasciata da noi }
   let homeLook = null;            // visuale di quando il canestro era al suo posto: ci si torna con lui (goBack)
   // dove andrebbe l'asta (coord. fisiche); ok = lì si pianta; near = il dito la vuole troppo vicina: sta ferma sulla linea rossa
   const spot = { ok: false, near: false, depth: 0, x: 0, z: 0, y: 0, fx: 0, fz: 1 };
@@ -35280,8 +35224,7 @@ const HoopKit = (function () {
     if (!home) saveHome();                 // già spostato: il posto vero resta quello di prima
     upT = -1;
     stage = 0; held = false; snapped = false;
-    // rismontato dal posto nuovo: fra un pezzo e l'altro si torna alla visuale di adesso
-    if (rest && rest.left === game.camBaseYaw) { rest.yaw = game.camBaseYaw; rest.pitch = game.camBasePitch; } else rest = null;
+    if (rest && rest.left !== game.camBaseYaw) rest = null;      // visuale girata a mano dal giocatore: resta sua
     loosen();
     if (home.dock && hoopGroup.parent !== scene) {               // mare: via dalla balena, dritto e fermo
       scene.add(hoopGroup);
@@ -35329,9 +35272,11 @@ const HoopKit = (function () {
     return Math.hypot(at.x - a.x - vx * k, at.y - a.y - vy * k) <= Math.max(48, px * 0.35 * S());
   }
   /* ---------- la visuale segue il pezzo in mano ----------
-     Gira in proporzione a quanto il dito si è spostato dalla presa: dito fermo =
-     visuale ferma. Si muove la base (camBaseYaw/Pitch), a cui 12-loop riporta già
-     lo sguardo quando non si mira: il ritorno morbido è quello di sempre. */
+     Gira quanto il dito si è spostato dalla presa: dito fermo = visuale ferma. Di lato
+     non c'è un limite: col dito vicino al bordo dello schermo continua a girare. In
+     su/giù vale il tetto di sempre (viewPitchClamp: le mani restano in quadro).
+     Si muove la base (camBaseYaw/Pitch), a cui 12-loop riporta già lo sguardo quando
+     non si mira: il ritorno morbido è quello di sempre. */
   function fingerAngles(out) {             // dito → angoli dal centro dello schermo
     const h = Math.tan(camera.fov * Math.PI / 360);
     out.az = Math.atan((finger.x / window.innerWidth * 2 - 1) * h * camera.aspect);
@@ -35340,26 +35285,43 @@ const HoopKit = (function () {
   }
   const _fa = { az: 0, el: 0 };
   function lookGrab() {
-    // visuale girata a mano dopo l'ultimo pezzo: il posto a cui tornare è quello nuovo
-    if (!rest || rest.left !== game.camBaseYaw) rest = { yaw: game.camBaseYaw || 0, pitch: game.camBasePitch || 0, left: 0 };
+    rest = { yaw: game.camBaseYaw || 0, pitch: game.camBasePitch || 0, left: 0 };
     if (!homeLook) homeLook = { yaw: rest.yaw, pitch: rest.pitch };
     fingerAngles(_fa);
     look.yaw0 = game.viewYaw || 0; look.pitch0 = game.viewPitch || 0;
     look.az0 = _fa.az; look.el0 = _fa.el;
+    look.nx0 = finger.x / window.innerWidth * 2 - 1;
+  }
+  function edgePush() {                    // −1..1: quanto il dito preme sul bordo sinistro/destro
+    const nx = finger.x / window.innerWidth * 2 - 1, side = Math.sign(nx);
+    // pezzo preso già vicino al bordo: conta solo se il dito va ancora più in fuori
+    const from = Math.min(0.92, Math.max(STAK.edge, look.nx0 * side));
+    return side * Math.max(0, Math.min(1, (Math.abs(nx) - from) / (0.97 - from)));
   }
   function lookFollow(dt) {
     fingerAngles(_fa);
-    const yaw = look.yaw0 - (_fa.az - look.az0) * STAK.lookYaw;
-    game.camBaseYaw = Math.max(rest.yaw - STAK.lookMax, Math.min(rest.yaw + STAK.lookMax, yaw));
-    game.camBasePitch = viewPitchClamp(look.pitch0 + (_fa.el - look.el0) * STAK.lookPitch);
+    if (moved && !snapped) look.yaw0 -= edgePush() * STAK.edgeSpeed * dt;
+    game.camBaseYaw = look.yaw0 - (_fa.az - look.az0);
+    game.camBasePitch = viewPitchClamp(look.pitch0 + (_fa.el - look.el0) * (stage === 0 ? STAK.lookPole : 1));
     const k = 1 - Math.exp(-STAK.lookEase * dt);
     game.viewYaw += (game.camBaseYaw - game.viewYaw) * k;
     game.viewPitch += (game.camBasePitch - game.viewPitch) * k;
   }
   function lookRelease(to) {               // to = visuale a cui tornare; null = resta qui
+    if (to) game.viewYaw = to.yaw + Math.atan2(Math.sin(game.viewYaw - to.yaw), Math.cos(game.viewYaw - to.yaw));   // per la via breve
     game.camBaseYaw = to ? to.yaw : game.viewYaw;
     game.camBasePitch = to ? to.pitch : game.viewPitch;
     rest.left = game.camBaseYaw;
+  }
+  function lookAtRest() {                  // subito sulla zona dei pezzi ancora da montare (inverso di cameraNormalLook, 12-loop)
+    _w.set(0, 0, 0);
+    for (let i = stage; i < 3; i++) _w.add(PIECES[i].pos);
+    _w.divideScalar(3 - stage).sub(camera.position);
+    _v.copy(camTargetCur).sub(camera.position);
+    const yaw = Math.atan2(_w.x, _w.z) - Math.atan2(_v.x, _v.z) - baseYaw();
+    game.viewYaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
+    game.viewPitch = viewPitchClamp(Math.atan2(_w.y, Math.hypot(_w.x, _w.z)) - Math.atan2(_v.y, Math.hypot(_v.x, _v.z)));
+    lookRelease(null);
   }
   const touchOf = (list) => { for (const t of list) if (t.identifier === fingerId) return t; return null; };
 
@@ -35396,7 +35358,7 @@ const HoopKit = (function () {
     held = false;
     if (moved && phase === "build") {
       if (stage === 0) aimPole(); else aimMount(p);
-      if (stage === 0 ? spot.ok : snapped) { lock(p); lookRelease(stage < 3 ? rest : null); return; }
+      if (stage === 0 ? spot.ok : snapped) { lock(p); if (stage < 3) lookAtRest(); else lookRelease(null); return; }
       if (stage === 0 && spot.near) {                             // campo finito prima della linea rossa: respinta, torna dov'era
         p.vel.copy(p.base).sub(p.pos).multiplyScalar(1.6).clampLength(0, 3);
         lookRelease(rest);
@@ -35429,6 +35391,8 @@ const HoopKit = (function () {
     const cosA = Math.max(0.3, (dx * _d.x - dz * _d.z) / fl);      // per la profondità davanti al giocatore
     const lim = (o, d, a, b) => (d > 1e-6 ? (b - o) / d : d < -1e-6 ? (a - o) / d : Infinity);
     const far = Math.min(lim(ex, dx, B[0], B[1]), lim(ez, dz, B[2], B[3]));
+    // di lato o alle spalle il campo finisce subito: lì non si pianta, l'asta resta in mano davanti agli occhi
+    if (far < 2.5) { spot.near = true; spot.depth = 0; return; }
     let d = far, gy = hoop.baseY, close = false;
     for (let i = 0; i < 2; i++) {          // due giri: il prato del medioevo sale
       const drop = camera.position.y - gy - STAK.holdH;
@@ -35467,7 +35431,9 @@ const HoopKit = (function () {
     mountPose(p, _w, _q);
     fingerRay(_v);
     camera.getWorldDirection(_d);
-    const k = _d.dot(_s.copy(_w).sub(camera.position)) / Math.max(0.05, _v.dot(_d));
+    // visuale girata lontano dal suo posto: il pezzo resta comunque a distanza, non finisce in faccia
+    const far = _s.copy(_w).sub(camera.position).length();
+    const k = Math.max(0.6 * far, _d.dot(_s)) / Math.max(0.05, _v.dot(_d));
     _v.multiplyScalar(k).add(camera.position);
     const near = Math.max(0.55 * S(), 42 / pxPerMeterAt(k));
     const was = snapped;
@@ -40004,9 +39970,9 @@ yield;
    SOON in YOUR BALLS) si vedono ma non si scelgono, come lì. Finché è aperta il
    tempo del gioco è FERMO (utente 2026-12-22, 12-loop); nella sfida online non si
    apre: il tempo dell'avversario non si ferma.
-   Sul telefono la apre un CERCHIO disegnato col dito attorno alla palla (09b2,
-   utente 2026-12-22) e resta aperta finché non si tocca; sul PC per ora solo il
-   tasto DEV #devbuy-ballwheel (hud.html).
+   Sul telefono la aprono DUE DITA insieme ai due lati della palla (09b2, utente
+   2026-12-22) e resta aperta finché non si tocca; sul PC per ora solo il tasto DEV
+   #devbuy-ballwheel (hud.html).
 
    Scena a parte disegnata sopra il frame, come il contatore dei tiri. Si
    costruisce alla PRIMA apertura (niente lavoro all'avvio) e si mostra quando i
@@ -53239,7 +53205,7 @@ const boatLevel = (function () {
     if (Math.hypot(p.x - c.x, p.y - c.y) > Math.max(6, c.r * 0.2)) turnWheel(da);
     wheelHist();
   }
-  // il dito non voleva il timone ma un cerchio attorno alla palla (09b2): torna com'era alla presa
+  // il dito non voleva il timone ma la ruota delle palle (due dita, 09b2): torna com'era alla presa
   function grabUndo() {
     if (!sail.held) return;
     sail.held = false; sail.w = 0;
@@ -80010,6 +79976,9 @@ yield;
      (riflessi + una quota AMBIENT_KEEP dell'emisferica) e i lampi speculari delle luci vere; l'ombra
      della luce chiave (palla, mani, tifosi) scurisce la parte cotta
      (uBakedShadowK = quota della luce chiave);
+   - il PARQUET (gymFloor) non ha i lampi speculari delle luci vere: facevano
+     tre macchie bianche tonde sul campo (chiave, rim, plafoniera), tolte il
+     2026-12-22. Tiene i riflessi dell'ambiente;
    - schermi LED, nastro, maxischermo, stendardi, EXIT, luci: dal codice.
    Interruttore: BAKED_GYM_ON = false → la palestra di prima, identica.
    Taratura: GymBaked.GAIN moltiplica la luce cotta (1 = luminosità mediana
@@ -80038,6 +80007,7 @@ const GymBaked = (function () {
     m.lightMap = tex;
     m.lightMapIntensity = data.gain * GAIN;
     if (vertexColors) m.vertexColors = true;
+    const noGlints = src.name === "gymFloor";              // parquet: niente macchie di luce riflesse
     m.onBeforeCompile = (sh) => {
       sh.uniforms.uBakedShadowK = { value: shadowK };
       sh.uniforms.uBakedAmb = { value: AMBIENT_KEEP };
@@ -80054,8 +80024,15 @@ const GymBaked = (function () {
           "    vSpotLightCoord[ 0 ] ), uBakedShadowK );",
           "#endif"
         ].join("\n"));
+      if (noGlints) sh.fragmentShader = sh.fragmentShader.replace("#include <lights_fragment_end>", [
+        "#include <lights_fragment_end>",
+        "reflectedLight.directSpecular = vec3( 0.0 );",
+        "#ifdef USE_CLEARCOAT",
+        "  clearcoatSpecularDirect = vec3( 0.0 );",
+        "#endif"
+      ].join("\n"));
     };
-    m.customProgramCacheKey = () => "gymBaked2";
+    m.customProgramCacheKey = () => noGlints ? "gymBaked2floor" : "gymBaked2";
     return m;
   }
 
