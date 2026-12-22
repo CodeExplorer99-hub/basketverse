@@ -25788,7 +25788,7 @@ yield;
    3. BUILD: canestro smontato davvero, una battuta per pezzo (asta, tabellone,
       ferro): si va avanti montandolo. La battuta sparisce col pezzo in mano e
       torna se lo si lascia fuori posto; un tocco la toglie.
-   4. END: rimontato, dice le regole vere: secondi, permanenza, carica.
+   Montato l'ultimo pezzo il tutorial è FINITO: nessuna battuta dopo (utente, 2026-12-23).
    Questa volta è una LEZIONE (HoopKit.start(true), 10d3): niente conto alla
    rovescia e carica non consumata. Il canestro resta poi nel posto nuovo come sempre.
    Una volta per salvataggio (SaveSlots), solo coi consigli accesi. Parte a palla in
@@ -25809,18 +25809,11 @@ const StakanovTalk = (function () {
   const POLE_SEA = "Pole, backboard, rim: always in this order. Drag the pole and plant it on the rock. Out here it won't stand anywhere else.";
   const BOARD = "Now the backboard. Drag it into the yellow circle on the pole.";
   const RIM = "Last piece, the rim. Hook it onto the backboard.";
-  // i numeri sono quelli veri dell'abilità (10d3, 10c: file dopo questo, si leggono al momento)
-  const END = () => [
-    `Good. I didn't rush you this time. From now on you get ${STAK.secs} seconds, or every piece flies back where it was.`,
-    `Finish in time and the hoop stays there for ${STAK.keep} seconds. Then it goes back to its place.`,
-    `To charge me, make ${BALL_ULT.baskets} baskets with me, or just keep me in your hands. It takes longer, but it works.`
-  ];
   const START_DELAY = 0.8;               // s con la palla in mano prima della prima battuta
-  const END_DELAY = 0.6;                 // s dopo l'ultimo pezzo: prima si vede il canestro finito
   const talkDur = (s) => Math.max(4, s.split(/\s+/).length * 0.26 + 1.5);   // come i discorsi di Ivo
 
-  // "" = fermo, "talk" = presentazione, "tap" = aspetta il tocco sul volto, "build" = pezzi, "end" = regole
-  let phase = "", lines = [], line = -1, t = 0, wait = 0, lvl = null;
+  // "" = fermo, "talk" = presentazione, "tap" = aspetta il tocco sul volto, "build" = pezzi
+  let phase = "", line = -1, t = 0, wait = 0, lvl = null;
   let step = -1, shown = false, skipped = false;   // build: pezzo in corso, la sua battuta è a schermo, il giocatore l'ha tolta
   let told = false;                      // già detto, partita senza salvataggio
   let spotEl = null, faceEl = null;
@@ -25848,24 +25841,18 @@ const StakanovTalk = (function () {
     shown = false;
   }
   // discorso in primo piano: una battuta dopo l'altra, da sole o col tocco
-  function talk(p, list) {
-    phase = p; lines = list;
+  function talk() {
+    phase = "talk";
     DialogCam.focus("stakanov", (out) => out.copy(ballMesh.position));
     say(0);
   }
-  function say(i) { line = i; t = 0; speak(lines[i], next); }
+  function say(i) { line = i; t = 0; speak(TALK[i], next); }
   function next() {
-    if (line + 1 < lines.length) { say(line + 1); return; }
+    if (line + 1 < TALK.length) { say(line + 1); return; }
     line = -1;
-    if (phase === "talk") {                          // via il primo piano: il volto sta sull'HUD
-      DialogCam.release("stakanov");
-      phase = "tap";
-      speak(TAP, () => {});
-      return;
-    }
-    stop();
-    told = true;
-    SaveSlots.markTip(KEY);
+    DialogCam.release("stakanov");                   // via il primo piano: il volto sta sull'HUD
+    phase = "tap";
+    speak(TAP, () => {});
   }
   function stop() {
     hush();
@@ -25906,13 +25893,18 @@ const StakanovTalk = (function () {
   function update(dt) {
     if (!phase) {
       if (seen() || !tipsEnabled() || GhennonTalk.paused() || !canStart()) { wait = 0; return; }
-      if ((wait += dt) >= START_DELAY) { lvl = level.current; talk("talk", TALK); }
+      if ((wait += dt) >= START_DELAY) { lvl = level.current; talk(); }
       return;
     }
     const K = HoopKit.state, built = K.phase === "idle" && !!K.home;
-    // interrotto: palla o livello cambiati, cutscene, boss; prima e durante i pezzi anche l'abilità non più usabile
-    const kit = phase === "talk" || phase === "tap" ? HoopKit.canStart() || HoopKit.active()
-      : phase === "build" ? HoopKit.active() || built : true;
+    if (phase === "build" && built) {                // montato l'ultimo pezzo: tutorial finito
+      stop();
+      told = true;
+      SaveSlots.markTip(KEY);
+      return;
+    }
+    // interrotto: palla o livello cambiati, cutscene, boss, abilità non più usabile
+    const kit = HoopKit.active() || (phase !== "build" && HoopKit.canStart());
     if (!inUse() || level.current !== lvl || GhennonTalk.levelBusy() || !kit) {
       if (phase === "build") HoopKit.cancel();
       stop();
@@ -25922,13 +25914,8 @@ const StakanovTalk = (function () {
     if (phase === "tap") {
       if (HoopKit.active()) { hush(); spot(false); phase = "build"; step = -1; }   // volto toccato
       else spot(true);
-    } else if (phase === "build") {
-      if (HoopKit.active()) { buildFrame(); if (step >= 3) wait = 0; }
-      else {                                         // rimontato: le regole, a palla in mano
-        if (shown) hush();
-        if ((wait += dt) >= END_DELAY && ball.state === "ready" && !drag.active && !game.camMove) talk("end", END());
-      }
-    } else if ((t += dt) >= talkDur(lines[line])) next();
+    } else if (phase === "build") buildFrame();
+    else if ((t += dt) >= talkDur(TALK[line])) next();
   }
 
   return { update, wantsTap: () => phase === "tap", active: () => phase !== "", phase: () => phase };
@@ -30227,8 +30214,8 @@ yield;
    - Dito o mouse fuori dalla palla: trascinando gira la
      visuale, che resta dove la lasci. game.camMove qui vale "gesto di sguardo
      in corso". Sul PC vale solo il tasto sinistro.
-   - Doppio tocco/clic veloce fuori dalla palla: la visuale va sul canestro
-     (mobileCamHome), non più al centro fisso (2026-12-23, richiesta utente).
+   - Doppio tocco/clic veloce fuori dalla palla: la visuale gira verso il
+     canestro (mobileCamHomeYaw), all'altezza di partenza (2026-12-23, richiesta utente).
    - DURANTE IL TIRO la visuale è bloccata (2026-12-22, richiesta utente): finché
      la palla è in volo (shotInAir) niente trascinamento, doppio tocco o frecce.
      Torna libera quando la palla è a terra o di nuovo in mano.
@@ -30375,35 +30362,27 @@ function mobileLookEnd(e) {
   mobileLookStop();
 }
 
-/* Sguardo che mette il centro del ferro al centro dello schermo, dalla postazione
-   e dal canestro di ADESSO (inverso di cameraNormalLook, 12-loop). Occhi nella posa
-   di gioco senza ondeggi, così lo yaw è esatto e il tiro dritto va al ferro. In su
-   vale il tetto delle mani (viewPitchClamp, 09-input_2). Canestro assente (negozio,
-   boss del medioevo, risucchiato nel portale) → visuale dritta di sempre. */
-const _homeLook = { yaw: 0, pitch: 0 };
-function mobileCamHome() {
-  _homeLook.yaw = 0;
-  _homeLook.pitch = game.camHomePitch || 0;
-  if (!hoopGroup.visible || hoop.y < -10) return _homeLook;
+/* DIREZIONE del canestro: lo yaw che mette il ferro al centro in orizzontale, dalla
+   postazione e dal canestro di ADESSO. Solo la direzione: l'ALTEZZA dello sguardo
+   resta quella di partenza del livello (camHomePitch; 2026-12-23, richiesta utente).
+   Occhi nella posa di gioco senza ondeggi, così il tiro dritto va al ferro. Canestro
+   assente (negozio, boss del medioevo, risucchiato nel portale) → dritto. */
+function mobileCamHomeYaw() {
+  if (!hoopGroup.visible || hoop.y < -10) return 0;
   const cv = (level.active && level.current && level.current.camView) || null;
-  const ex = (cv ? cv.x : 0) + playerSpot.x;
-  const ey = 1.70 + (cv ? cv.y : VIEW_LIFT) + playerSpot.y;
-  const ez = (cv ? cv.z : 0) - playerSpot.z;
-  const hx = rimCX() - ex, hy = hoop.y - ey, hz = -rimCZ() - ez;               // verso il ferro (z di three)
-  const bx = camTarget.x - ex, by = camTarget.y - ey, bz = camTarget.z - ez;   // sguardo senza rotazioni
-  const turn = Math.atan2(hx, hz) - Math.atan2(bx, bz) - baseYaw();
-  _homeLook.yaw = Math.atan2(Math.sin(turn), Math.cos(turn));
-  _homeLook.pitch = viewPitchClamp(Math.atan2(hy, Math.hypot(hx, hz)) - Math.atan2(by, Math.hypot(bx, bz)));
-  return _homeLook;
+  const ex = (cv ? cv.x : 0) + playerSpot.x, ez = (cv ? cv.z : 0) - playerSpot.z;
+  const turn = Math.atan2(rimCX() - ex, -rimCZ() - ez) -          // verso il ferro (z di three)
+    Math.atan2(camTarget.x - ex, camTarget.z - ez) - baseYaw();   // dallo sguardo senza rotazioni
+  return Math.atan2(Math.sin(turn), Math.cos(turn));
 }
 
 /* Basta spostare la base: il ritorno morbido lo fa il loop. Lo yaw si riporta entro
    mezzo giro dalla meta, così dopo più giri completi la visuale prende la via breve. */
 function mobileCamRecenter() {
-  const to = mobileCamHome(), off = (game.viewYaw || 0) - to.yaw;
-  game.viewYaw = to.yaw + Math.atan2(Math.sin(off), Math.cos(off));
-  game.camBaseYaw = to.yaw;
-  game.camBasePitch = to.pitch;
+  const to = mobileCamHomeYaw(), off = (game.viewYaw || 0) - to;
+  game.viewYaw = to + Math.atan2(Math.sin(off), Math.cos(off));
+  game.camBaseYaw = to;
+  game.camBasePitch = game.camHomePitch;
   HubTutorial.notify("recenter");        // tutorial, sezione della telecamera (21-hub-9e)
 }
 
@@ -40679,7 +40658,7 @@ function loop(now) {
      shop compreso (lì niente più frecce: si punta la porta mirando a sinistra). */
   // Durante lo SGUARDO (game.camMove) il ricentraggio è sospeso: la visuale
   // resta dove l'hai lasciata e diventa la nuova base (camBaseYaw).
-  // Doppio clic/tocco → base sul canestro (mobileCamHome, 09b), il ritorno lo fa il blocco qui sotto.
+  // Doppio clic/tocco → base sul canestro (mobileCamHomeYaw, 09b), il ritorno lo fa il blocco qui sotto.
   mobileCamUpdate(realDt);   // sguardo a trascinamento (+ zoom di mira solo su telefono)
   // Fionda riposta (scaduta, spenta o ceduta alla minigun) con lo sguardo oltre il
   // cono normale: la base torna dentro, così le mani a coppa restano in quadro.
@@ -68398,6 +68377,7 @@ const medievalLevel = (function () {
       if (s === theft.thief) thiefHit(s);
       else if (s.loot) carrierHit(s);
       soldiers.splice(soldiers.indexOf(s), 1);
+      giftShots(KILL_SHOTS);             // uccisi anche loro: stessi tiri di killSoldier
       BallDamage.clear(s, s.g);
       const g = s.g;
       out.push({ obj: g, done: () => dropObj(g) });
@@ -68407,7 +68387,11 @@ const medievalLevel = (function () {
   }
 
   // 2° colpo: cade all'indietro, resta un attimo a terra e sprofonda
+  // Ogni soldato ucciso ridà SEMPRE KILL_SHOTS tiri (utente, 2026-12-23); il tiro
+  // rubato, se il soldato ne aveva uno, torna in più per conto suo (releaseLoot).
+  const KILL_SHOTS = 4;
   function killSoldier(s) {
+    giftShots(KILL_SHOTS);
     soldiers.splice(soldiers.indexOf(s), 1);
     s.g.rotation.order = "YXZ";        // la caduta segue la direzione in cui guarda
     corpses.push({ g: s.g, pos: s.pos, t: 0 });
@@ -84604,11 +84588,11 @@ const HubTutorial = (function () {
     if (list[cur].resetCam) {
       dropTip();
       if (game.camMove) mobileLookStop();            // un dito ancora sullo sguardo: si chiude qui
-      const to = mobileCamHome();                    // sul canestro, come il doppio tocco (09b)
-      const off = (game.viewYaw || 0) - to.yaw;      // via breve, entro mezzo giro
-      game.viewYaw = to.yaw + Math.atan2(Math.sin(off), Math.cos(off));
-      game.camBaseYaw = to.yaw;
-      game.camBasePitch = to.pitch;                  // il ritorno morbido lo fa il loop (12-loop)
+      const to = mobileCamHomeYaw();                 // verso il canestro, come il doppio tocco (09b)
+      const off = (game.viewYaw || 0) - to;          // via breve, entro mezzo giro
+      game.viewYaw = to + Math.atan2(Math.sin(off), Math.cos(off));
+      game.camBaseYaw = to;
+      game.camBasePitch = game.camHomePitch || 0;    // il ritorno morbido lo fa il loop (12-loop)
       waitCam = true;
       return;
     }
