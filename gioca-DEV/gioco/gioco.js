@@ -150,7 +150,7 @@ const MINIGUN_ACTIVE_SECS = 30;   // durata della FINESTRA ATTIVA della minigun:
 const game = {
   shots: 0, makes: 0, score: 0, streak: 0,
   streakPtsCarry: 0,   // decimali del bonus punti da serie non ancora pagati (streakPointsBonus)
-  ultBaskets: 0,       // carica dell'abilità della palla: canestri contati (pronta a BALL_ULT.baskets, 10c)
+  ultCharge: {},       // carica dell'abilità di OGNI palla: { nome: 0..1 } (1 = pronta, 10c)
   /* TIRI DISPONIBILI — valuta della "run", CONDIVISA tra tutti i livelli: si
      parte con SHOTS_START e ogni tiro (palestra, mare, negozio, boss…) scala 1
      tramite spendShot(). Il contatore in alto lo mostra dal vivo (11-shot-counter.js).
@@ -754,6 +754,7 @@ yield;
    CronoTime.active()    in corso
    CronoTime.k()         velocità del tempo: 1 = normale
    CronoTime.step(dt)    dal loop, coi secondi veri: → secondi di gioco
+   CronoTime.hold(s)     tempo FERMO per s secondi veri (ruota delle palle, 11f)
    CronoTime.lag()       secondi persi finora: l'orologio di gioco `t` resta
                          indietro di tanto, senza salti
    ============================================================ */
@@ -774,7 +775,8 @@ const CronoTime = (function () {
     if (active()) game.cronoTimer = Math.max(0, game.cronoTimer - dt);
     return g;
   }
-  return { start, active, k, step, lag: () => lost };
+  function hold(s) { lost += s; }
+  return { start, active, k, step, hold, lag: () => lost };
 })();
 
 
@@ -3465,6 +3467,124 @@ const ShaderWarm = (function () {
   }
 
   return { warm, queue, queueAhead, ahead, cancelAhead, later, step, waiting, textures, prime, primePending, ready, rendered, settled };
+})();
+
+yield;
+/* ============================================================
+   LUCI UGUALI IN OGNI MONDO (caricamenti tra i livelli, telefono 2026-12-22)
+   ------------------------------------------------------------
+   three scrive il NUMERO delle luci dentro ogni programma shader. I mondi ne
+   avevano ciascuno un numero diverso (mare 8 punti e 1 sole, medioevo 6 e 1,
+   giardino 6 e 2, spazio 8 e 2...): a ogni ingresso palla, mani, compagno,
+   effetti e potenziamenti si ricompilavano da capo, ~0,17 s a programma.
+   Due correzioni, nessuna cambia un pixel:
+
+   1) LUCI DI RIEMPIMENTO. fit() accende quante luci NERE (intensity 0)
+      servono perché ogni mondo all'aperto abbia sempre lo stesso conto
+      (CANON): i programmi fatti per il primo mondo valgono per tutti.
+      Restano fuori palestra e garage (faretti veri): lì le riserve sono
+      spente e tutto è come prima.
+   2) UNA LUCE NERA NON SI CALCOLA. Il pezzo di shader delle luci
+      (lights_fragment_begin) salta quelle nere o fuori portata, che prima si
+      calcolavano per intero in ogni pixel (6-9 per mondo: potenziamenti,
+      portale $, palla) per sommare zero. Le luci a punto stanno in un ciclo
+      vero invece che ricopiato N volte: shader più corti da compilare.
+   Va caricato prima di 05h3 (luce cotta), che riparte da questo pezzo.
+
+   3) UNA SOLA NEBBIA. Quella lineare (negozio, covo) e quella esponenziale
+      erano due shader diversi per ogni materiale. linearFog() la scrive dentro
+      quella esponenziale: densità negativa = -(fine × 1000 + inizio), metri
+      interi; lo shader la riconosce e fa lo stesso conto di prima.
+
+   Le chiavi dei programmi SENZA luci (sprite, particelle, ombre...) non
+   contengono più luci e nebbia: lo fa threeSource() in tools/build.mjs.
+
+   LightRig.group            riserve: sta in scena e in HOME_KEEP (14-levels)
+   LightRig.fit()            enterLevel: riserve giuste per il mondo in scena
+   LightRig.linearFog(colore, inizio, fine)   al posto di new T.Fog (metri interi)
+   LightRig.padsFor(roots)   quali riserve avrà il mondo fatto da roots (giardino
+                             preparato sotto al menù, 20y_2), senza accenderle
+   ============================================================ */
+const LightRig = (function () {
+  /* ---------- 2) lo shader ---------- */
+  const C = T.ShaderChunk;
+  const CALL = "RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );";
+  const DIR_ON = "light.direction = directionalLight.direction;\n\t\tlight.visible = true;";
+  const LOOP = /#pragma unroll_loop_start(\s+for \( int i = 0; i < NUM_POINT_LIGHTS; i \+\+ \) \{[\s\S]*?\n\t\})\s+#pragma unroll_loop_end/;
+  const begin = C.lights_fragment_begin;
+  if (begin.includes(CALL) && LOOP.test(begin) && C.lights_pars_begin.includes(DIR_ON)) {
+    C.lights_pars_begin = C.lights_pars_begin.replace(DIR_ON,
+      DIR_ON.replace("true", "( directionalLight.color != vec3( 0.0 ) )"));
+    C.lights_fragment_begin = begin
+      // con ombre dei punti (nessuna nel gioco) il ciclo resta ricopiato: gli serve l'indice fisso
+      .replace(LOOP, (all, body) => "#if NUM_POINT_LIGHT_SHADOWS > 0\n\t" + all + "\n\t#else\n\t" +
+        body.replace(/#if defined\( USE_SHADOWMAP \)[\s\S]*?#endif/, "") + "\n\t#endif")
+      .split(CALL).join("if ( directLight.visible ) " + CALL);
+    // three legge i pezzi da ShaderChunk a ogni compilazione (#include): vale per tutti i materiali
+  } else console.warn("LightRig: shader delle luci diverso da three r160, resta quello originale");
+
+  /* ---------- 3) la nebbia ---------- */
+  const EXP = "float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );";
+  const FOG_OK = C.fog_fragment.includes(EXP);
+  if (FOG_OK) C.fog_fragment = C.fog_fragment.replace(EXP, [
+    "float fogFactor;",
+    "if ( fogDensity < 0.0 ) {",
+    "  float fogEnd = floor( - fogDensity / 1000.0 );",
+    "  fogFactor = smoothstep( - fogDensity - fogEnd * 1000.0, fogEnd, vFogDepth );",
+    "} else fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );"
+  ].join("\n"));
+  function linearFog(color, near, far) {
+    return FOG_OK ? new T.FogExp2(color, -(far * 1000 + near)) : new T.Fog(color, near, far);
+  }
+
+  /* ---------- 1) le riserve ---------- */
+  const CANON = { hemi: 2, dir: 2, dirS: 1, point: 12 };
+  const group = new T.Group();
+  group.name = "luciDiRiserva";
+  const pads = { hemi: [], dir: [], dirS: [], point: [] };
+  const add = (kind, l) => { l.visible = false; pads[kind].push(l); group.add(l); };
+  for (let i = 0; i < CANON.hemi; i++) add("hemi", new T.HemisphereLight(0x000000, 0x000000, 0));
+  for (let i = 0; i < CANON.dir; i++) add("dir", new T.DirectionalLight(0x000000, 0));
+  for (let i = 0; i < CANON.point; i++) add("point", new T.PointLight(0x000000, 0, 1, 2));
+  {
+    const s = new T.DirectionalLight(0x000000, 0);
+    s.castShadow = true;                   // conta come luce con ombra...
+    s.shadow.autoUpdate = false;           // ...ma la sua mappa non si crea e non si disegna mai
+    s.shadow.needsUpdate = false;
+    add("dirS", s);
+  }
+  const NO_FOG = new T.FogExp2(0x000000, 0);   // nebbia a densità zero = nessuna nebbia, stesso shader degli altri
+
+  function count(roots) {
+    const n = { hemi: 0, dir: 0, dirS: 0, point: 0, other: 0 };
+    const visit = (o) => {
+      if (!o.isLight || o.parent === group) return;
+      if (o.isHemisphereLight) n.hemi++;
+      else if (o.isDirectionalLight) o.castShadow ? n.dirS++ : n.dir++;
+      else if (o.isPointLight && !o.castShadow) n.point++;
+      else if (!o.isAmbientLight) n.other++;
+    };
+    for (const r of roots) r.traverseVisible(visit);
+    return n;
+  }
+  function padsFor(roots) {
+    const n = count(roots), out = [], dirs = CANON.dir - CANON.dirS;
+    if (n.other || n.hemi > CANON.hemi || n.dirS > CANON.dirS || n.dir > dirs || n.point > CANON.point) return out;
+    out.push(...pads.hemi.slice(0, CANON.hemi - n.hemi), ...pads.dirS.slice(0, CANON.dirS - n.dirS),
+      ...pads.dir.slice(0, dirs - n.dir), ...pads.point.slice(0, CANON.point - n.point));
+    return out;
+  }
+  function fit() {
+    for (const l of group.children) l.visible = false;
+    if (scene.fog && !scene.fog.isFogExp2) return;      // nebbia lineare: programmi comunque diversi
+    const on = padsFor(scene.children);
+    for (const l of on) l.visible = true;
+    if (on.length && !scene.fog) scene.fog = NO_FOG;
+  }
+  function off() { for (const l of group.children) l.visible = false; }
+
+  scene.add(group);
+  return { group, fit, off, padsFor, linearFog };
 })();
 
 yield;
@@ -9667,7 +9787,8 @@ const Baked = (function () {
   // un tipo di luce: KIND = Point/Spot/Directional, U = uniform dei pesi, SH = espressione dell'ombra
   const loop = (num, info, U, SH) => [
     "#if " + num + " > 0",
-    "  #pragma unroll_loop_start",
+    // luci a punto: ciclo vero (più corto da compilare, 04d); spot e sole hanno bisogno dell'indice fisso
+    num === "NUM_POINT_LIGHTS" ? "" : "  #pragma unroll_loop_start",
     "  for ( int i = 0; i < " + num + "; i ++ ) {",
     "    if ( " + U + "[ i ] > 0.5 ) {",
     "      " + info + ";",
@@ -9678,7 +9799,7 @@ const Baked = (function () {
     "      bkW += bkY; bkWS += bkY * bkS;",
     "    }",
     "  }",
-    "  #pragma unroll_loop_end",
+    num === "NUM_POINT_LIGHTS" ? "" : "  #pragma unroll_loop_end",
     "#endif"
   ].join("\n");
   const FRAG = [
@@ -11876,6 +11997,8 @@ yield;
    PelleCotta.get("ruota") / mesh("ruota") → { ruota, fermo, freccia, lampada }; extras("ruota") → spicchi e misure
    PelleCotta.get("giostraio") → { corpo, testa, dettagli }; mesh("giostraio") idem, con le
                                espressioni in morphAttributes; extras → scheletro e nomi delle espressioni
+   PelleCotta.pronta("crono") → false finché le immagini di una pelle TARDI non sono
+                               arrivate; quandoPronta(id, fn) → fn a pelle arrivata (subito se c'è)
    AlienSkin.get()           → la pelle dell'alieno (scorciatoia)
    Le texture esistono subito (colore neutro, normale piatta): l'immagine
    vera arriva appena decodificata (stesso oggetto texture, nessuno shader
@@ -11889,6 +12012,7 @@ const PelleCotta = (function () {
     dominique: "bvasset:dominique_pelle.glb",  // palla nera (08k2)
     stakanov: "bvasset:stakanov_pelle.glb",    // Stakanov (08k5): set "" = palla, set "attrezzi" = elmetto e martello
     crono: "bvasset:crono_pelle.glb",          // Crono (08k6): palla viola con gli orologi al posto degli occhi
+    ghennon: "bvasset:ghennon_pelle.glb",      // Ghennon (08k7): palla leopardata con le righe gialle
     balestra: "bvasset:balestra_pelle.glb",    // balestra a pallone (05r): qui ci sono anche le mesh
     drago: "bvasset:drago_pelle.glb",          // drago del medioevo (05q): mesh con le ossa, scheletro in extras
     fuoco: "bvasset:fuoco_pelle.glb",          // fotogrammi del fuoco del drago (05q2): una sola immagine di dati
@@ -11905,10 +12029,21 @@ const PelleCotta = (function () {
   const REPEAT = { braccio: true };        // tessere che si ripetono sulla mesh (non un atlante)
   const MEZZE = { tifosi: 512, ballerini: 512 };   // su LOW si dimezza da questa misura in su (le altre da 1024): tante pelli insieme
   const REPEAT_SET = { corda: true };      // idem, ma solo questo set del file
+  /* TARDI: palle costruite durante l'avvio ma col file fra quelli che la versione web
+     scarica DOPO (fuori da BOOT_MODELS, tools/build.mjs: l'avvio non li aspetta).
+     Prima get() trovava il file mancante e la pelle restava vuota per sempre
+     (2026-12-22). Ora le texture nascono subito, con questa tinta, e l'immagine ci
+     entra all'arrivo del file: stesso materiale, nessuno shader nuovo.
+     set del file ("" = quello senza nome) → tinta finché non c'è (o se il download fallisce) */
+  const TARDI = {
+    stakanov: { "": "#e6b23a", attrezzi: "#b9824a" },
+    crono: { "": "#6a1fd6" },
+    ghennon: { "": "#b8722c" }
+  };
 
-  function texture(name, blob, repeat, mezze) {
+  function texture(name, blob, repeat, mezze, tinta) {
     const c = makeCanvas(1, 1), g = c.getContext("2d");
-    g.fillStyle = NEUTRO[name] || "#808080"; g.fillRect(0, 0, 1, 1);
+    g.fillStyle = tinta || NEUTRO[name] || "#808080"; g.fillRect(0, 0, 1, 1);
     const tex = new T.Texture(c);
     tex.colorSpace = name === "colore" ? T.SRGBColorSpace : T.NoColorSpace;
     tex.flipY = false;
@@ -11918,6 +12053,11 @@ const PelleCotta = (function () {
     tex.magFilter = T.LinearFilter;
     tex.anisotropy = LOW ? 2 : 4;
     tex.needsUpdate = true;
+    if (blob) riempi(tex, name, blob, mezze);
+    return tex;
+  }
+  // l'immagine vera nella texture, appena decodificata (then = a cose fatte, anche se va male)
+  function riempi(tex, name, blob, mezze, then) {
     // dispose prima: se la texture è già stata disegnata col pixel neutro (le palle
     // Ivo/Dominique sono in scena da subito) la GPU l'ha allocata 1×1 e immutabile
     // (texStorage2D di three r160): senza rifarla l'immagine vera non ci entra e
@@ -11928,7 +12068,9 @@ const PelleCotta = (function () {
     const done = (img) => {
       tex.dispose(); tex.image = img; tex.needsUpdate = true;
       try { if (!GpuLife.lost && renderer.initTexture) renderer.initTexture(tex); } catch (e) { /* al primo disegno */ }
+      if (then) then();
     };
+    const male = (e) => { console.warn("pelle cotta: immagine", name, e); if (then) then(); };
     try {
       if (typeof createImageBitmap === "function") {
         const o = { imageOrientation: "none", premultiplyAlpha: "none", colorSpaceConversion: "none" };
@@ -11936,14 +12078,14 @@ const PelleCotta = (function () {
           if (!LOW || img.width < (mezze || 1024)) return done(img);
           return createImageBitmap(img, Object.assign({ resizeWidth: img.width >> 1, resizeHeight: img.height >> 1, resizeQuality: "high" }, o))
             .then((half) => { if (img.close) img.close(); done(half); });
-        }).catch((e) => console.warn("pelle cotta: immagine", name, e));
+        }).catch(male);
       } else if (typeof Image === "function" && typeof URL !== "undefined" && URL.createObjectURL) {
         const img = new Image();
         img.onload = () => done(img);
+        img.onerror = male;
         img.src = URL.createObjectURL(blob);
-      }
-    } catch (e) { console.warn("pelle cotta: immagine", name, e); }
-    return tex;
+      } else if (then) then();
+    } catch (e) { male(e); }
   }
 
   // glb → { J: il JSON, bin: i byte, bo: dove comincia il blocco binario }
@@ -12022,10 +12164,46 @@ const PelleCotta = (function () {
     return cache.get(k);
   }
 
+  // pelle di un file ancora in viaggio (TARDI): texture con la sola tinta, riempite all'arrivo
+  const attesa = new Map();                // id → funzioni da chiamare a pelle arrivata
+  const inViaggio = (uri) => uri.startsWith("bvasset:") && !window.__BV_ASSETS_DONE &&
+    !(window.__BV_ASSETS && window.__BV_ASSETS[uri.slice(8)]);
+  function tardi(id) {
+    const out = {}, posti = [];
+    for (const nome of Object.keys(TARDI[id])) {
+      const t = {}, sfx = nome ? "_" + nome : "", rep = REPEAT[id] || REPEAT_SET[nome];
+      for (const [k, im] of [["map", "colore"], ["normal", "normali"], ["orm", "orm"]]) {
+        t[k] = texture(im, null, rep, MEZZE[id], im === "colore" ? TARDI[id][nome] : null);
+        posti.push({ tex: t[k], im, file: im + sfx });
+      }
+      if (nome) out[nome] = t; else Object.assign(out, t);
+    }
+    attesa.set(id, []);
+    whenModels(() => {
+      let restano = posti.length;
+      const fine = () => {
+        if (--restano) return;
+        const fns = attesa.get(id);
+        attesa.delete(id);
+        for (const fn of fns) try { fn(); } catch (e) { console.warn("pelle cotta " + id + ":", e); }
+      };
+      let img = {};
+      try { img = immagini(id); } catch (e) { console.warn("pelle cotta " + id + ":", e); }
+      for (const p of posti) if (img[p.file]) riempi(p.tex, p.im, img[p.file], MEZZE[id], fine); else fine();
+    });
+    return out;
+  }
+  const pronta = (id) => !attesa.has(id);
+  function quandoPronta(id, fn) { if (attesa.has(id)) attesa.get(id).push(fn); else fn(); }
+
   function get(id) {
     if (cache.has(id)) return cache.get(id);
     let out = null;
     const uri = SRC[id];
+    if (uri && TARDI[id] && inViaggio(uri)) {
+      cache.set(id, out = tardi(id));
+      return out;
+    }
     if (uri && embeddedModel(uri)) {
       try {
         const img = immagini(id);
@@ -12058,7 +12236,7 @@ const PelleCotta = (function () {
 
   const has = (id) => !!embeddedModel(SRC[id]);           // il file è nel build?
 
-  return { get, set, mesh, extras, image, has };
+  return { get, set, mesh, extras, image, has, pronta, quandoPronta };
 })();
 const AlienSkin = { get: () => PelleCotta.get("alieno") };
 
@@ -23996,6 +24174,8 @@ const Companion = (function () {
   function showOnly(name) { for (const k in looks) looks[k].group.visible = k === name || k in lent; }
   function setLook(name) {
     if (!looks[name]) return;
+    // la palla che si lascia non resta accesa (palla in fiamme, tiro a parabola): si rivede nella ruota (11f)
+    if (name !== lookName && looks[lookName].mat.emissive) looks[lookName].mat.emissiveIntensity = 0;
     lookName = name;
     showOnly(name);
     for (const a of antennas) a.ready = false;
@@ -24026,6 +24206,30 @@ const Companion = (function () {
   function showcaseTick(dt, t) {
     eyeUniforms.uTime.value = t;
     for (const k in lent) if (looks[k].update) looks[k].update(dt, t);
+  }
+
+  /* RUOTA DELLE PALLE (11f): copia di un aspetto da mostrare mentre si gioca (quello
+     vero resta sulla palla). Geometrie, materiali e texture sono gli stessi; le
+     antenne hanno ossa loro, ferme a riposo. Palpebre: spente. */
+  function copyLook(name) {
+    const L = looks[name], bones = new Map(), skinned = [];
+    if (!L) return null;
+    const copy = (o) => {
+      let n;
+      if (o.isSkinnedMesh) { n = new T.SkinnedMesh(o.geometry, o.material); n.frustumCulled = false; skinned.push([o, n]); }
+      else if (o.isMesh) n = new T.Mesh(o.geometry, o.material);
+      else if (o.isBone) { n = new T.Bone(); bones.set(o, n); }
+      else n = new T.Group();
+      n.position.copy(o.position); n.scale.copy(o.scale);
+      if (!o.isBone) n.quaternion.copy(o.quaternion);
+      n.visible = !lids.includes(o);
+      for (const c of o.children) n.add(copy(c));
+      return n;
+    };
+    const root = copy(L.group);
+    root.position.set(0, 0, 0);
+    for (const [o, n] of skinned) n.bind(new T.Skeleton(o.skeleton.bones.map((b) => bones.get(b)), o.skeleton.boneInverses), o.bindMatrix);
+    return root;
   }
 
   // PROLOGO: false = pallone normale (prima del fulmine), true = il compagno
@@ -24091,12 +24295,14 @@ const Companion = (function () {
       img.data[d + 3] = buf[s + 3];
     }
     c2.putImageData(img, 0, 0);
-    return (portraits[pkey] = cv.toDataURL("image/png"));
+    const url = cv.toDataURL("image/png");
+    if (PelleCotta.pronta(name)) portraits[pkey] = url;   // pelle ancora in arrivo (web, 05j3): non si tiene
+    return url;
   }
 
   return { group: g, update, setAwake, setSquint, setFaceLock, portrait, isAwake: () => awake,
     buildBodyGeo, bodyBump: bump, addLook, setLook, look: () => lookName, addAccessory,
-    lookNames, borrowLook, returnLooks, showcaseTick,
+    lookNames, borrowLook, returnLooks, showcaseTick, copyLook,
     // il compagno è in scena al posto del pallone (niente palla di pietra, non nel sonno del prologo)
     isShown: () => g.visible };
 })();
@@ -25574,7 +25780,7 @@ const Stakanov = (function () {
   function update(dt, t) {
     if (!devEl) return;
     devEl.classList.toggle("on", Companion.look() === "stakanov");
-    if (!iconDone && t > 1) {
+    if (!iconDone && t > 1 && PelleCotta.pronta("stakanov")) {
       iconDone = true;
       try { devEl.querySelector("img").src = Companion.portrait(64, "stakanov"); } catch (e) { console.warn("icona dev di Stakanov:", e); }
     }
@@ -25592,7 +25798,9 @@ yield;
    (stesso giorno): pallone VIOLA di cuoio e cuciture NERE (nell'immagine
    era nero con le righe viola). Due OROLOGI antichi al posto degli occhi,
    infossati in un'orbita di pelle, ognuno con la sua ora (10:10 e 7:10
-   circa, lancette ferme); GHIGNO largo e storto (l'angolo a destra di chi
+   circa, lancette ferme); per SOPRACCIGLIA due FRECCE in rilievo (utente
+   2026-12-22): a sinistra di chi guarda ROSSA verso sinistra, a destra
+   VERDE verso destra; GHIGNO largo e storto (l'angolo a destra di chi
    guarda è più alto) con due file di denti veri; dietro in basso il
    SEDERE dell'immagine, più grande e più basso di quello di Ivo.
 
@@ -25842,6 +26050,62 @@ const Crono = (function () {
     }
   }
 
+  /* ---------------- SOPRACCIGLIA: due frecce in rilievo sopra gli orologi ----------------
+     seguono la pelle (faceBump), fra l'orbita e la cucitura alta. Due strati:
+     un filo scuro largo e basso, sopra la freccia colorata coi bordi tondi. */
+  {
+    const pos = [], col = [], idx = [];
+    const UPB = 19.6 / DEG, INW = 0.012;                  // quanto sta sopra il centro dell'orologio, e verso il naso
+    const LEN = 0.172, NECK = 0.040, SHAFT = 0.026, HEAD = 0.074;   // mezza lunghezza, attacco della punta, mezze altezze (in R)
+    const K = HEAD / (LEN - NECK), SK = Math.sqrt(1 + K * K), NX = LOW ? 8 : 14, NY = LOW ? 8 : 14;
+    const c0 = new T.Vector3(), up = new T.Vector3(), p = new T.Vector3(), k3 = new T.Color();
+    function plate(E, grow, h, color) {
+      const bev = Math.min(0.010, h * 0.6);
+      c0.copy(E.e).multiplyScalar(Math.cos(UPB)).addScaledVector(E.up, Math.sin(UPB));
+      up.copy(E.up).multiplyScalar(Math.cos(UPB)).addScaledVector(E.e, -Math.sin(UPB));
+      k3.set(color);
+      // profilo di una sezione: [posizione −1…1, distanza dal bordo (smusso), altezza]
+      const prof = [[-1, 0, -0.02], [-1, 0, h * 0.55], [-1, bev * 0.4, h * 0.86]];
+      for (let i = 0; i <= NY; i++) prof.push([-1 + 2 * i / NY, bev, h]);
+      prof.push([1, bev * 0.4, h * 0.86], [1, 0, h * 0.55], [1, 0, -0.02]);
+      const M = prof.length;
+      // st = [x, mezza altezza, tetto dell'altezza]
+      const strip = (st) => {
+        const base = pos.length / 3;
+        for (const [x, hh, cap] of st) for (const [v, inset, hv] of prof) {
+          p.copy(c0).addScaledVector(E.xA, (x - INW) * E.sx).addScaledVector(up, Math.sign(v) * Math.max(0, Math.abs(v) * hh - Math.min(inset, hh) * Math.abs(v))).normalize();
+          p.multiplyScalar(R * (1 + faceBump(p) + Math.min(hv, cap)));
+          pos.push(p.x, p.y, p.z); col.push(k3.r, k3.g, k3.b);
+        }
+        for (let a = 0; a < st.length - 1; a++) for (let b = 0; b < M - 1; b++) {
+          const q = base + a * M + b, w = q + M;
+          if (E.sx > 0) idx.push(q, w, q + 1, q + 1, w, w + 1); else idx.push(q, q + 1, w, q + 1, w + 1, w);
+        }
+      };
+      const cap = (x, hh) => [[x, hh, -0.02], [x, hh, h * 0.55], [x + bev * 0.4, hh, h * 0.86], [x + bev, hh, h]];
+      const sh = SHAFT + grow, x0 = -LEN - grow, xn = NECK - grow, xt = LEN + grow * SK / K;
+      const hat = (x) => Math.max(0, (xt - x) * K);
+      const A = cap(x0, sh); for (let i = 1; i <= NX; i++) A.push([x0 + bev + (xn + bev - x0 - bev) * i / NX, sh, h]);
+      const B = cap(xn, hat(xn)); for (let i = 1; i <= NX; i++) { const x = xn + bev + (xt - xn - bev) * i / NX; B.push([x, hat(x), h]); }
+      B.push([xt, 0, -0.02]);
+      strip(A); strip(B);
+    }
+    for (const E of eyes) {
+      plate(E, 0.011, 0.012, "#17130f");
+      plate(E, 0, 0.030, E.sx < 0 ? "#e0140f" : "#0fa32e");
+    }
+    const g = new T.BufferGeometry();
+    g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+    g.setAttribute("color", new T.Float32BufferAttribute(col, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    g.computeBoundingSphere();
+    const brows = new T.Mesh(g, new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0, envMapIntensity: 0.85 }));
+    brows.name = "crono-sopracciglia";
+    brows.receiveShadow = true;
+    grp.add(brows);
+  }
+
   /* ---------------- DENTI: due file di pezzi veri (una mesh sola) ----------------
      ogni dente è una scatola tonda appoggiata sull'arcata, dietro le labbra */
   {
@@ -25914,13 +26178,658 @@ const Crono = (function () {
   function update(dt, t) {
     if (!devEl) return;
     devEl.classList.toggle("on", Companion.look() === "crono");
-    if (!iconDone && t > 1) {
+    if (!iconDone && t > 1 && PelleCotta.pronta("crono")) {
       iconDone = true;
       try { devEl.querySelector("img").src = Companion.portrait(64, "crono"); } catch (e) { console.warn("icona dev di Crono:", e); }
     }
   }
 
   return { group: grp, update, butt, faceBump, seam, inMouth, body };
+})();
+
+yield;
+/* ============================================================
+   GHENNON — la quinta palla aliena (aspetto della palla)
+   ------------------------------------------------------------
+   Copia dell'immagine dell'utente (tavola a 6 viste, 2026-12-22,
+   captures/ghennon-6-viste.webp): pallone di pelle leopardata a scaglie,
+   righe GIALLE piatte e larghe, faccia corrucciata (arcate pesanti che
+   schiacciano gli occhi marroni, borse sotto, due narici, bocca chiusa
+   all'ingiù) e dietro in basso il SEDERE: due palline senza macchie.
+
+   Unreal: la pelle è cotta nel laboratorio (ghennon_pelle.glb) dalla scultura
+   ad alta risoluzione di tools/esporta-palle-unreal.cjs (macchie, scaglie e
+   colori in tools/esporta-ghennon-pelle.cjs) con le STESSE forme di questo
+   file (place, seam). Se il file manca: arancione semplice.
+
+   È un ASPETTO del compagno (08k): Companion.addLook("ghennon").
+   Abilità passiva (si guida in volo con le trascinate): 08k8-ghennon-curl.js.
+   Hitbox = la sfera ball.r: muso, occhi e sedere sono grafica.
+   Frame locale: +z = faccia, +y = su, +x = a destra per chi lo guarda.
+   Unità: R = ball.r. Le misure della faccia sono in proiezione frontale
+   (x, y dell'immagine divisi per il raggio), specchiate: u = |x|.
+
+   DEV: tasto in alto a sinistra #devjump-ghennon (hud.html): clic = la palla
+   diventa Ghennon con l'abilità subito attiva.
+   ============================================================ */
+const Ghennon = (function () {
+  const R = ball.r, DEG = 180 / Math.PI;
+  const ss = (e0, e1, x) => { const k = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return k * k * (3 - 2 * k); };
+  const bell = (x, c, w) => Math.exp(-((x - c) / w) * ((x - c) / w));
+  const mix = (a, b, k) => a + (b - a) * k;
+  const PK = PelleCotta.get("ghennon");
+
+  /* ---------------- contorni chiusi (u, y): curva morbida → poligono ---------------- */
+  function loop(pts, n) {
+    const out = [], L = pts.length;
+    for (let i = 0; i < L; i++) {
+      const a = pts[(i + L - 1) % L], b = pts[i], c = pts[(i + 1) % L], d = pts[(i + 2) % L];
+      for (let k = 0; k < n; k++) {
+        const t = k / n, t2 = t * t, t3 = t2 * t;
+        out.push([0, 1].map((q) => 0.5 * (2 * b[q] + (c[q] - a[q]) * t + (2 * a[q] - 5 * b[q] + 4 * c[q] - d[q]) * t2 + (3 * b[q] - a[q] - 3 * c[q] + d[q]) * t3)));
+      }
+    }
+    return out;
+  }
+  // lati del poligono in fila: ax, ay, ex, ey, 1/lunghezza² (veloce: si legge centinaia di migliaia di volte)
+  function sides(pts) {
+    const n = pts.length, S = new Float64Array(n * 5), xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      const ex = xs[i] - xs[j], ey = ys[i] - ys[j];
+      S.set([xs[j], ys[j], ex, ey, 1 / (ex * ex + ey * ey || 1)], i * 5);
+    }
+    return { pts, S, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+  }
+  // distanza dal poligono: < 0 dentro; near = punto più vicino sul bordo.
+  // far = oltre questa distanza dal riquadro non serve saperla (torna 9): quasi tutta la palla esce subito
+  const near = [0, 0];
+  function sdPoly(P, x, y, far) {
+    if (x < P.x0 - far || x > P.x1 + far || y < P.y0 - far || y > P.y1 + far) return 9;
+    const S = P.S;
+    let m = 1e9, nx = 0, ny = 0, inside = false;
+    for (let i = 0; i < S.length; i += 5) {
+      const px = x - S[i], py = y - S[i + 1], ex = S[i + 2], ey = S[i + 3];
+      let t = (px * ex + py * ey) * S[i + 4];
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const dx = ex * t - px, dy = ey * t - py, q = dx * dx + dy * dy;
+      if (q < m) { m = q; nx = x + dx; ny = y + dy; }
+      if ((ey > py) !== (0 > py) && px < ex * py / ey) inside = !inside;
+    }
+    near[0] = nx; near[1] = ny;
+    return inside ? -Math.sqrt(m) : Math.sqrt(m);
+  }
+  // apertura dell'occhio: palpebra di sopra quasi dritta che scende verso il naso
+  const EYE = sides(loop([[0.158, 0.040], [0.235, 0.082], [0.313, 0.119], [0.428, 0.151], [0.565, 0.165], [0.672, 0.169], [0.703, 0.150],
+    [0.695, 0.085], [0.662, 0.018], [0.588, -0.052], [0.428, -0.088], [0.268, -0.060]], 3));
+  // arcata: dalla palpebra (il bordo sotto sta dietro all'occhio) alla piega sulla fronte
+  const BROW = sides(loop([[0.150, 0.000], [0.092, 0.018], [0.052, 0.060], [0.036, 0.150], [0.034, 0.270], [0.062, 0.380], [0.150, 0.470], [0.280, 0.540],
+    [0.430, 0.575], [0.560, 0.565], [0.690, 0.490], [0.775, 0.385], [0.800, 0.270], [0.770, 0.170], [0.690, 0.090], [0.420, 0.040]], 2));
+
+  /* ---------------- BOCCA: piega chiusa, angoli all'ingiù ---------------- */
+  const mouthY = (u) => -0.362 - 0.36 * u * u;
+  const MW = 0.452;
+  // muso: larghezza e sporgenza dall'alto (radice del naso) al mento
+  function table(T1) {                                    // interpolazione morbida di una tabella [x, y]
+    const n = T1.length, m = T1.map((p, i) => {
+      const a = T1[Math.max(0, i - 1)], b = T1[Math.min(n - 1, i + 1)];
+      return i === 0 || i === n - 1 ? 0 : (b[1] - a[1]) / (b[0] - a[0]);
+    });
+    return (x) => {
+      if (x <= T1[0][0]) return T1[0][1];
+      let i = 0;
+      while (i < n - 2 && x > T1[i + 1][0]) i++;
+      const a = T1[i], b = T1[i + 1], h = b[0] - a[0], t = Math.min(1, (x - a[0]) / h), t2 = t * t, t3 = t2 * t;
+      return (2 * t3 - 3 * t2 + 1) * a[1] + (t3 - 2 * t2 + t) * h * m[i] + (3 * t2 - 2 * t3) * b[1] + (t3 - t2) * h * m[i + 1];
+    };
+  }
+  const muzW = table([[-0.92, 0.24], [-0.70, 0.36], [-0.50, 0.50], [-0.38, 0.50], [-0.28, 0.38], [-0.15, 0.22], [-0.02, 0.10], [0.06, 0.07]]);
+  const muzH = table([[-0.92, 0], [-0.82, 0.014], [-0.70, 0.032], [-0.57, 0.050], [-0.42, 0.050], [-0.29, 0.054], [-0.18, 0.036], [-0.08, 0.014], [0.02, -0.004], [0.06, 0]]);
+  const muzzle = (u, y) => (y > 0.06 || y < -0.92 ? 0 : ss(1.18, 0.66, u / muzW(y)));   // 0…1
+
+  /* ---------------- rilievi della faccia (in R, anche negativi) ---------------- */
+  function faceBump(d) {
+    if (d.z < 0.1) return 0;
+    const u = Math.abs(d.x), y = d.y;
+    let f = muzzle(u, y) * muzH(y);
+    // bocca: solco, orlo del labbro di sopra, labbro di sotto pieno, guancia attorno agli angoli
+    if (y < -0.2 && y > -0.75 && u < 0.7) {
+      const t = y - mouthY(u), on = ss(MW + 0.02, MW - 0.05, u);
+      f -= 0.055 * bell(t, 0, 0.017) * on;
+      f += (0.012 * bell(t, 0.030, 0.022) + 0.011 * bell(t, -0.050, 0.040)) * on;
+      f -= 0.006 * bell(t, -0.125, 0.030) * ss(0.36, 0.15, u);
+      f += 0.014 * bell(Math.hypot(u - MW, y - mouthY(MW)), 0.062, 0.030) * ss(MW - 0.05, MW + 0.02, u);
+    }
+    // narici
+    if (y > -0.22 && y < 0) f -= 0.022 * bell(Math.hypot((u - 0.078) / 1.25, y + 0.115), 0, 0.016);
+    // fra le arcate la fronte è piena: la riga gialla sta in fondo alla valle
+    f += 0.026 * bell(u, 0, 0.10) * ss(0.02, 0.12, y) * ss(0.62, 0.38, y);
+    if (y < 0.78 && y > -0.42 && u < 0.98) {
+      // arcata: monta subito dalla piega, più sporgente verso la palpebra
+      const b = y > -0.05 ? -sdPoly(BROW, u, y, 0.09) : -1;
+      if (b > -0.09) {
+        const low = ss(0.52, 0.16, y);
+        f += ss(-0.004, 0.095, b) * (0.056 + 0.046 * low) * mix(0.42, 1, ss(0.04, 0.34, u)) * ss(0.036, 0.060, u);
+        f -= 0.026 * bell(b, -0.012, 0.015) * ss(0.02, 0.10, y) * ss(0.030, 0.065, u);
+        f -= 0.008 * bell(b, -0.060, 0.012) * ss(0.35, 0.50, y);            // seconda ruga della fronte
+      }
+      const e = sdPoly(EYE, u, y, 0.24);
+      if (e < 0.24) {
+        // (i vertici messi sul contorno, e = 0, stanno sull'orlo di fuori)
+        // borse: orlo della palpebra, piega, borsa, piega; girano attorno all'angolo di fuori
+        const w = e < -1e-6 ? 0 : Math.max(ss(0.09, -0.02, y), ss(0.69, 0.74, u) * ss(0.24, 0.14, y)) * ss(0.13, 0.24, u);
+        f += (0.034 * bell(e, 0.022, 0.026) - 0.014 * bell(e, 0.066, 0.011) + 0.026 * bell(e, 0.112, 0.034) - 0.014 * bell(e, 0.168, 0.014)) * w;
+        if (e < 0.004) f = mix(f, -0.17, ss(-0.004, 0.017, -e));                     // dentro l'occhio: giù, sotto il bulbo
+      }
+    }
+    return f;
+  }
+
+  /* ---------------- SEDERE: due palline quasi intere ----------------
+     un rilievo dal centro non basta (le palline sono strozzate alla base): le
+     direzioni attorno a ogni pallina si stendono sulla sua sfera, quelle subito
+     fuori si stringono fino al bordo. Al centro (x = 0) non si passa mai. */
+  const CH = { x: 0.190, y: -0.700, z: -0.705, r: 0.210 };
+  const CD = Math.hypot(CH.x, CH.y, CH.z), CB = [CH.x / CD, CH.y / CD, CH.z / CD];
+  const CA = Math.acos((1 + CD * CD - CH.r * CH.r) / (2 * CD));             // dove la pallina incontra la palla
+  const CM = Math.acos((Math.cos(CA) - CD) / CH.r);                         // lo stesso bordo visto dalla pallina
+  const T1 = 17 / DEG, T2 = 30 / DEG;
+  /* direzione d (unitaria) → o: punto liscio p, normale n, butt = 1 sulle palline */
+  function base(d, o) {
+    o.butt = 0;
+    o.px = o.nx = d.x; o.py = o.ny = d.y; o.pz = o.nz = d.z;
+    if (d.z > 0.1 || d.y > 0) return o;
+    const sx = d.x < 0 ? -1 : 1, x = Math.abs(d.x), c = x * CB[0] + d.y * CB[1] + d.z * CB[2];
+    if (c < Math.cos(T2)) return o;
+    const th = Math.acos(Math.min(1, c)), s = Math.sin(th);
+    let tx = 1, ty = 0, tz = 0;
+    if (s > 1e-5) { tx = (x - CB[0] * c) / s; ty = (d.y - CB[1] * c) / s; tz = (d.z - CB[2] * c) / s; }
+    const plane = tx < 0 ? Math.atan(-CB[0] / tx) : 9;                      // angolo a cui si tocca x = 0
+    const in1 = plane <= CA ? plane : Math.min(T1, (CA + plane) / 2), out = Math.min(T2, plane);
+    if (th <= in1) {
+      const b = th / in1 * CM, cb = Math.cos(b), sb = Math.sin(b);
+      o.nx = sx * (CB[0] * cb + tx * sb); o.ny = CB[1] * cb + ty * sb; o.nz = CB[2] * cb + tz * sb;
+      o.px = sx * Math.max(0, CH.x + CH.r * sx * o.nx); o.py = CH.y + CH.r * o.ny; o.pz = CH.z + CH.r * o.nz;
+      o.butt = 1;
+    } else if (th < out) {
+      const b = mix(CA, out, (th - in1) / (out - in1)), cb = Math.cos(b), sb = Math.sin(b);
+      o.px = o.nx = sx * (CB[0] * cb + tx * sb); o.py = o.ny = CB[1] * cb + ty * sb; o.pz = o.nz = CB[2] * cb + tz * sb;
+    }
+    return o;
+  }
+  // punto della superficie (in R) per la direzione d; extra(o) = rilievo fine della scultura
+  const _o = {};
+  function place(d, out, extra) {
+    const o = base(d, _o), h = (o.butt ? 0 : faceBump(d)) + (extra ? extra(o) : 0);
+    return out.set(o.px + o.nx * h, o.py + o.ny * h, o.pz + o.nz * h);
+  }
+
+  /* ---------------- RIGHE GIALLE ----------------
+     equatore (si ferma ai lati degli occhi), meridiano (dalla fronte al naso, dal
+     mento in giù, dietro fino al sedere), riga alta davanti che a lato entra
+     nell'arco del fianco, riga bassa. Archi e riga bassa scendono
+     (salgono) sull'equatore dietro il fianco, come nelle viste di lato; al centro
+     del retro resta la sola croce, come nella vista da dietro.
+     → distanza dal bordo della riga più vicina, < 0 = sulla riga (punto unitario) */
+  const HW = 0.036, HC = 0.028;
+  const arcF = table([[0, 65], [30, 61.5], [58, 53.5], [80, 47.5], [96, 47]]);
+  const sideF = table([[63, 21], [76, 36], [90, 45], [103, 47.5], [118, 42], [135, 26], [152, 0]]);
+  const lowF = table([[0, -65.5], [30, -61], [60, -51], [84, -44], [104, -37], [122, -27], [138, -14], [152, 0]]);
+  function curve(el, a, F, a0, a1) {
+    const k = (F(Math.min(a1, a + 0.5)) - F(Math.max(a0, a - 0.5))) / Math.max(1e-3, Math.min(a1, a + 0.5) - Math.max(a0, a - 0.5)) / Math.max(0.15, Math.cos(el / DEG));
+    const q = Math.abs(el - F(Math.min(a1, Math.max(a0, a)))) / DEG / Math.sqrt(1 + k * k);
+    return Math.max(q - HC, (a0 - a) / DEG * Math.cos(el / DEG), (a - a1) / DEG * Math.cos(el / DEG));
+  }
+  function seam(x, y, z) {
+    const el = Math.asin(Math.max(-1, Math.min(1, y))) * DEG, a = Math.atan2(Math.abs(x), z) * DEG;
+    let s = Math.max(Math.abs(y) - HW, (53 - a) / DEG);
+    s = Math.min(s, Math.max(Math.abs(x) - HW, z > 0 ? Math.min(0.015 - y, y + 0.69) : -1));
+    if (y > 0) s = Math.min(s, curve(el, a, arcF, 0, 96), curve(el, a, sideF, 63, 152));
+    else s = Math.min(s, curve(el, a, lowF, 0, 152));
+    return s;
+  }
+
+  /* ---------------- corpo: sfera equirettangolare più fitta sulla faccia ----------------
+     UV di SphereGeometry; i vertici vicini al bordo dell'occhio e al solco
+     della bocca ci vanno sopra (restano tagli netti anche con pochi triangoli). */
+  function warp(n, dens) {
+    const M = 2048, C = new Float64Array(M + 1);
+    for (let i = 0; i < M; i++) C[i + 1] = C[i] + dens((i + 0.5) / M);
+    const out = [0];
+    for (let k = 1, i = 0; k < n; k++) {
+      const q = C[M] * k / n;
+      while (C[i + 1] < q) i++;
+      out.push((i + (q - C[i]) / (C[i + 1] - C[i])) / M);
+    }
+    out.push(1);
+    return out;
+  }
+  function buildBody(W, H) {
+    // u 0,25 = faccia, 0,75 = sedere
+    const us = warp(W, (u) => 1 + 1.9 * bell(u, 0.25, 0.15) + 0.5 * bell(u, 0.75, 0.08));
+    const vs = warp(H, (v) => 1 + 1.4 * bell(v, 0.49, 0.13) + 0.4 * bell(v, 0.77, 0.08));
+    const nV = (W + 1) * (H + 1), snap = 0.8 / W;
+    const pos = new Float32Array(nV * 3), nor = new Float32Array(nV * 3), uv = new Float32Array(nV * 2), idx = [];
+    const d = new T.Vector3(), t1 = new T.Vector3(), t2 = new T.Vector3(), q = new T.Vector3();
+    const pa = new T.Vector3(), pb = new T.Vector3(), pc = new T.Vector3(), pd = new T.Vector3(), X = new T.Vector3(1, 0, 0);
+    const P = (s, a, b, out) => place(q.copy(d).addScaledVector(a, s * b).normalize(), out);
+    const E = 0.004;
+    for (let j = 0; j <= H; j++) for (let i = 0; i <= W; i++) {
+      const k = j * (W + 1) + i, ph = us[i] * 2 * Math.PI, th = vs[j] * Math.PI, st = Math.sin(th);
+      let U = us[i], V = vs[j], moved = false;
+      d.set(-Math.cos(ph) * st, Math.cos(th), Math.sin(ph) * st).normalize();
+      // le righe della griglia si piegano come la bocca e una ci passa dentro: solco pulito
+      if (d.z > 0 && d.y < 0.05 && Math.abs(d.x) < 0.75) {
+        const u = Math.abs(d.x), y0 = mouthY(0), row = Math.PI * (vs[Math.min(H, j + 1)] - vs[j]);
+        if (Math.abs(d.y - y0 + 1e-4) < row * 0.47) d.y = mix(d.y, y0, ss(0.62, 0.50, u));
+        d.y += (mouthY(u) - y0) * ss(0.75, 0.50, u) * bell(d.y, y0, 0.15);
+        d.z = Math.sqrt(Math.max(1e-6, 1 - d.x * d.x - d.y * d.y)); d.normalize();
+        moved = true;
+      }
+      if (d.z > 0.5 && d.y > -0.15 && d.y < 0.25 && Math.abs(sdPoly(EYE, Math.abs(d.x), d.y, snap)) < snap) {
+        d.x = (d.x < 0 ? -1 : 1) * near[0]; d.y = near[1]; d.z = Math.sqrt(1 - d.x * d.x - d.y * d.y);
+        moved = true;
+      }
+      if (moved) {
+        U = Math.atan2(d.z, -d.x) / (2 * Math.PI);        // davanti: d.x = −cos φ, d.z = sin φ con φ in (0, π)
+        V = Math.acos(d.y) / Math.PI;
+      }
+      place(d, pa).multiplyScalar(R).toArray(pos, k * 3);
+      if (d.z < 0.09 && !(d.z < -0.2 && d.y < -0.2)) d.toArray(nor, k * 3);   // fuori da faccia e sedere è una sfera
+      else {
+        t1.crossVectors(d, Math.abs(d.y) < 0.9 ? T.Object3D.DEFAULT_UP : X).normalize();
+        t2.crossVectors(d, t1);
+        P(1, t1, E, pa).sub(P(-1, t1, E, pb)); P(1, t2, E, pc).sub(P(-1, t2, E, pd));
+        const n = pa.cross(pc).normalize();
+        base(d, _o);
+        if (n.x * _o.nx + n.y * _o.ny + n.z * _o.nz < 0) n.negate();
+        n.toArray(nor, k * 3);
+      }
+      // ai poli la U sta a metà della colonna (come SphereGeometry)
+      uv[k * 2] = j === 0 && i < W ? (us[i] + us[i + 1]) / 2 : j === H && i > 0 ? (us[i] + us[i - 1]) / 2 : U;
+      uv[k * 2 + 1] = 1 - V;
+      if (i < W && j < H) {
+        const a = k + 1, b = k, c = k + W + 1, e = c + 1;
+        if (j > 0) idx.push(a, b, e);
+        if (j < H - 1) idx.push(b, c, e);
+      }
+    }
+    const g = new T.BufferGeometry();
+    g.setAttribute("position", new T.BufferAttribute(pos, 3));
+    g.setAttribute("normal", new T.BufferAttribute(nor, 3));
+    g.setAttribute("uv", new T.BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    if (PK) g.computeTangents();
+    g.computeBoundingSphere();
+    return g;
+  }
+
+  const bodyMat = new T.MeshStandardMaterial(PK ? {
+    map: PK.map, normalMap: PK.normal, aoMap: PK.orm, roughnessMap: PK.orm, roughness: 1, metalness: 0, envMapIntensity: 0.85
+  } : { color: 0xb8722c, roughness: 0.55, metalness: 0, envMapIntensity: 0.85 });
+
+  const grp = new T.Group();
+  grp.name = "companion-ghennon";
+  const body = new T.Mesh(LOW ? buildBody(144, 104) : buildBody(212, 152), bodyMat);
+  body.castShadow = true;
+  body.receiveShadow = true;
+  grp.add(body);
+
+  /* ---------------- OCCHI: due bulbi veri dietro il taglio delle palpebre ----------------
+     disegno in proiezione frontale (le stesse u, y del contorno), specchiato:
+     sclera avorio, iride marrone tagliata dalla palpebra, riflesso di finestra */
+  {
+    const U0 = 0.08, UW = 0.72, V0 = -0.22, VH = 0.45;     // riquadro del disegno
+    const S = LOW ? 256 : 512, cv = document.createElement("canvas");
+    cv.width = S; cv.height = Math.round(S * VH / UW);
+    const c = cv.getContext("2d");
+    c.scale(S / UW, -S / UW); c.translate(-U0, -(V0 + VH)); // ora si disegna in (u, y)
+    c.fillStyle = "#c3a485"; c.fillRect(U0, V0, UW, VH);
+    let s = 7331;
+    const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    const IX = 0.415, IY = 0.072, IR = 0.148, PX = 0.408, PY = 0.092, PR = 0.086;
+    const disc = (x, y, r, f) => { c.fillStyle = f; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); };
+    disc(IX, IY, IR + 0.007, "rgba(40,20,12,.55)");
+    const ir = c.createRadialGradient(IX, IY, PR * 0.8, IX, IY, IR);
+    ir.addColorStop(0, "#2a1208"); ir.addColorStop(0.35, "#4f2410"); ir.addColorStop(0.75, "#5e2c13"); ir.addColorStop(0.92, "#4a2311"); ir.addColorStop(1, "#1c0d07");
+    disc(IX, IY, IR, ir);
+    for (let i = 0; i < 150; i++) {                         // fibre dell'iride
+      const a = rnd() * 6.2832, r0 = PR * (0.95 + rnd() * 0.3), r1 = IR * (0.72 + rnd() * 0.22);
+      c.strokeStyle = rnd() < 0.5 ? "rgba(140,74,34,.26)" : "rgba(40,16,8,.30)"; c.lineWidth = 0.0022 + rnd() * 0.002;
+      c.beginPath(); c.moveTo(IX + Math.cos(a) * r0, IY + Math.sin(a) * r0); c.lineTo(IX + Math.cos(a) * r1, IY + Math.sin(a) * r1); c.stroke();
+    }
+    disc(PX, PY, PR, "#060505");
+    // ombra delle palpebre sul bulbo: più scura sotto quella di sopra
+    c.lineJoin = "round";
+    const lid = (from, to, w, al) => {
+      c.strokeStyle = "rgba(38,18,8," + al + ")"; c.lineWidth = w; c.beginPath();
+      for (let i = from; i <= to; i++) { const p = EYE.pts[i % EYE.pts.length]; if (i === from) c.moveTo(p[0], p[1]); else c.lineTo(p[0], p[1]); }
+      c.stroke();
+    };
+    for (let k = 0; k < 6; k++) { lid(0, 20, 0.018 + k * 0.016, 0.13); lid(18, 36, 0.010 + k * 0.008, 0.09); }
+    // riflesso di finestra sull'iride, dalla parte di fuori
+    c.fillStyle = "rgba(255,255,255,.50)";
+    c.beginPath(); c.moveTo(0.452, 0.128); c.lineTo(0.520, 0.134); c.lineTo(0.513, 0.104); c.lineTo(0.456, 0.104); c.closePath(); c.fill();
+    c.fillStyle = "rgba(255,255,255,.22)";
+    c.beginPath(); c.moveTo(0.400, 0.124); c.lineTo(0.444, 0.127); c.lineTo(0.448, 0.106); c.lineTo(0.408, 0.108); c.closePath(); c.fill();
+    const map = new T.CanvasTexture(cv);
+    map.colorSpace = T.SRGBColorSpace;
+    map.anisotropy = 4;
+
+    // bulbo: calotta di raggio 0,58 col centro dentro la palla
+    const RE = 0.58, RC = 0.42, NC = 40, NR = 14, HALF = 40 / DEG, pos = [], nor = [], uv = [], tri = [], idx = [];
+    const ax = new T.Vector3(0.42, 0.04, 0.907).normalize(), n = new T.Vector3(), e1 = new T.Vector3(), e2 = new T.Vector3();
+    e1.crossVectors(T.Object3D.DEFAULT_UP, ax).normalize(); e2.crossVectors(ax, e1);
+    for (const sx of [-1, 1]) {
+      const b0 = pos.length / 3;
+      for (let j = 0; j <= NR; j++) for (let i = 0; i <= NC; i++) {
+        const b = j / NR * HALF, a = i / NC * 2 * Math.PI;
+        n.copy(ax).multiplyScalar(Math.cos(b)).addScaledVector(e1, Math.sin(b) * Math.cos(a)).addScaledVector(e2, Math.sin(b) * Math.sin(a));
+        const x = ax.x * RC + n.x * RE, y = ax.y * RC + n.y * RE, z = ax.z * RC + n.z * RE;
+        pos.push(sx * x * R, y * R, z * R); nor.push(sx * n.x, n.y, n.z);
+        uv.push((x - U0) / UW, (y - V0) / VH);
+        if (i < NC && j < NR) {
+          const q = b0 + j * (NC + 1) + i, w = q + NC + 1;
+          if (sx > 0) tri.push(q, w, w + 1, q, w + 1, q + 1); else tri.push(q, w + 1, w, q, q + 1, w + 1);
+        }
+      }
+    }
+    // solo i triangoli dietro al taglio: più in là il bulbo bucherebbe le pieghe delle borse
+    const hid = (k) => sdPoly(EYE, Math.abs(pos[k * 3]) / R, pos[k * 3 + 1] / R, 0.02) > 0.02;
+    for (let k = 0; k < tri.length; k += 3) if (!(hid(tri[k]) && hid(tri[k + 1]) && hid(tri[k + 2]))) idx.push(tri[k], tri[k + 1], tri[k + 2]);
+    const g = new T.BufferGeometry();
+    g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+    g.setAttribute("normal", new T.Float32BufferAttribute(nor, 3));
+    g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeBoundingSphere();
+    const eyes = new T.Mesh(g, new T.MeshStandardMaterial({ map, roughness: 0.16, metalness: 0, envMapIntensity: 1.0 }));
+    eyes.name = "ghennon-occhi";
+    eyes.receiveShadow = true;
+    grp.add(eyes);
+  }
+
+  Companion.addLook("ghennon", { group: grp, body, mat: bodyMat });
+
+  /* ▼ DEV — tasto in alto a sinistra (#devjump-ghennon, hud.html): la palla diventa
+     GHENNON, con l'abilità subito attiva (passiva, 08k8). strip-dev toglie il tasto. ▼ */
+  const devEl = document.getElementById("devjump-ghennon");
+  if (devEl) {
+    devEl.addEventListener("click", (e) => {
+      e.stopPropagation();
+      Companion.setLook("ghennon");
+    });
+    setTimeout(() => PelleCotta.quandoPronta("ghennon", () => {
+      try { devEl.querySelector("img").src = Companion.portrait(64, "ghennon"); } catch (e) { console.warn("icona dev di Ghennon:", e); }
+    }), 2500);
+  }
+
+  // base, place, seam, muzzle, contorni: li legge l'esportatore per la scultura
+  return { group: grp, base, place, seam, muzzle, mouthY, eyeDist: (u, y) => sdPoly(EYE, u, y, 0.1), browDist: (u, y) => sdPoly(BROW, u, y, 0.1), body };
+})();
+
+yield;
+/* ============================================================
+   GHENNON — ABILITÀ PASSIVA: SI GUIDA IN VOLO (tipo curling)
+   ------------------------------------------------------------
+   Richieste dell'utente (2026-12-22): trascinando più volte il dito sullo
+   schermo durante il tiro (stacca e rimetti) la palla devia leggermente in
+   quella direzione, influenza 20%; sempre attiva, niente ultimate. Per dare il
+   tempo di farlo la palla tirata va il 20% più piano, e a ogni trascinata
+   lampeggia di VERDE.
+
+   - PIÙ PIANO: si rallenta il TEMPO della sola palla (12-loop: fisica, tempo
+     del tiro, rotazione), quindi la parabola è identica a quella mirata. Dura
+     dal lancio al primo contatto col suolo.
+   - TRASCINATA: una spinta per ogni dito appoggiato, nella direzione sullo
+     schermo (destra/sinistra/su/giù della visuale). Le spinte si sommano, ma
+     tutte insieme non superano `influence` della velocità di lancio.
+   - TOCCO SECCO (senza trascinare): riprende la palla come sempre, ma quando si
+     alza il dito (tapForNextShot, 09-input_2: 1,5 s dal tiro).
+
+   GhennonCurl.timeK()        velocità del tempo della palla: 1 = normale
+   GhennonCurl.step(dt)       dal loop, prima della fisica (secondi della palla)
+   GhennonCurl.update(dt)     dal loop, dopo Companion.update: lampeggio
+   GhennonCurl.down/move/up   dagli eventi di 09-input_2: true = gesto suo
+   GhennonCurl.canSteer/pressed/swipes   per il suo tutorial (08k9): si può guidare
+                              adesso, dito appoggiato, trascinate di questo tiro
+   ============================================================ */
+const GHENNON_CURL = {
+  slow: 0.8,          // velocità della palla tirata (−20%)
+  influence: 0.2,     // tetto di tutte le trascinate insieme, in quota della velocità di lancio
+  perSwipe: 0.04,     // quota di una trascinata: cinque nella stessa direzione = tetto
+  ease: 0.12,         // la spinta entra morbida (s)
+  minPx: 24,          // sotto è un tocco, non una trascinata
+  flash: 0.5,         // durata del lampeggio (s)
+  blinks: 2           // lampi per trascinata
+};
+
+const GhennonCurl = (function () {
+  const C = GHENNON_CURL;
+  const mat = Ghennon.body.material, baseColor = mat.color.clone();
+  const TINT = new T.Color(0.22, 1.0, 0.28), GLOW = new T.Color(0.05, 1.0, 0.16);
+  let shotId = -1, v0 = 0, landed = false, count = 0;
+  const total = new T.Vector3(), pend = new T.Vector3(), was = new T.Vector3();   // coordinate della fisica
+  let press = null;                      // { id, x, y, done } dito appoggiato
+  let flashT = 0;
+
+  const inAir = () => Companion.look() === "ghennon" && Companion.isShown() && !game.minigunOn &&
+    (ball.state === "flying" || ball.state === "done");
+  // tiro nuovo: velocità di lancio e spinte da capo
+  function sync() {
+    if (ball.state !== "flying" || shotId === level.shotId) return;
+    shotId = level.shotId;
+    v0 = Math.hypot(ball.vx, ball.vy, ball.vz);
+    landed = false; count = 0;
+    total.set(0, 0, 0); pend.set(0, 0, 0);
+  }
+  const canSteer = () => {
+    sync();
+    return inAir() && ball.state === "flying" && !landed && !ball.scored && !ball.inNet && !ball.inPortal && !level.transitioning;
+  };
+  function timeK() { sync(); return inAir() && !landed ? C.slow : 1; }
+
+  function step(dt) {
+    if (!inAir()) return;
+    if (ball.y <= groundInfo(ball.x, ball.z).y + ball.r + 0.03) landed = true;
+    if (!canSteer()) { pend.set(0, 0, 0); return; }
+    const f = 1 - Math.exp(-dt / C.ease);
+    ball.vx += pend.x * f; ball.vy += pend.y * f; ball.vz += pend.z * f;
+    pend.multiplyScalar(1 - f);
+  }
+
+  function push(dx, dy) {
+    const l = Math.hypot(dx, dy);
+    camera.updateMatrixWorld();
+    const e = camera.matrixWorld.elements, a = dx / l * C.perSwipe * v0, b = -dy / l * C.perSwipe * v0;
+    was.copy(total);
+    total.x += e[0] * a + e[4] * b;      // destra e su della visuale; la fisica ha la z opposta
+    total.y += e[1] * a + e[5] * b;
+    total.z -= e[2] * a + e[6] * b;
+    total.clampLength(0, C.influence * v0);
+    pend.add(total).sub(was);
+    flashT = C.flash;
+    count++;
+  }
+
+  const touchOf = (list, id) => { for (let i = 0; i < list.length; i++) if (list[i].identifier === id) return list[i]; return null; };
+  function down(e) {
+    press = null;
+    if (!canSteer()) return false;
+    const p = e.changedTouches ? e.changedTouches[0] : e;
+    press = { id: e.changedTouches ? p.identifier : "m", x: p.clientX, y: p.clientY, done: false };
+    return true;
+  }
+  function move(e) {
+    if (!press) return false;
+    if (!e.changedTouches && e.buttons === 0) { press = null; return false; }   // mouse lasciato fuori dalla finestra
+    const p = e.changedTouches ? touchOf(e.changedTouches, press.id) : e;
+    if (!p || press.done) return true;
+    const dx = p.clientX - press.x, dy = p.clientY - press.y;
+    if (Math.hypot(dx, dy) < C.minPx) return true;
+    press.done = true;                   // una spinta per dito appoggiato: per un'altra si stacca e si rimette
+    if (canSteer()) push(dx, dy);
+    return true;
+  }
+  function up(e) {
+    if (!press || (e.changedTouches && !touchOf(e.changedTouches, press.id))) return false;
+    const tap = !press.done && e.type !== "touchcancel";
+    press = null;
+    if (tap && ball.state !== "ready" && !level.transitioning) tapForNextShot();
+    return true;
+  }
+
+  function update(dt) {
+    if (flashT <= 0) return;
+    flashT = Math.max(0, flashT - dt);
+    const s = Math.sin(Math.PI * C.blinks * (1 - flashT / C.flash)), k = flashT > 0 ? s * s : 0;
+    mat.color.copy(baseColor).lerp(TINT, k);
+    if (k > 0) { mat.emissive.lerp(GLOW, k); mat.emissiveIntensity += (0.9 - mat.emissiveIntensity) * k; }
+    else if (!Companion.isShown()) mat.emissive.set(0, 0, 0);   // da visibile lo riscrive Companion a ogni frame
+  }
+
+  return { timeK, step, update, down, move, up, total, flash: () => flashT,
+           canSteer, pressed: () => !!press, swipes: () => count };
+})();
+
+yield;
+/* ============================================================
+   GHENNON — SI PRESENTA LA PRIMA VOLTA CHE LO USI (2026-12-22)
+   ------------------------------------------------------------
+   Testi dell'utente, tradotti in inglese. Stesso sistema dei discorsi di Ivo
+   (21-hub-9d, JetTip in 09e): sottotitoli (05p), primo piano su chi parla
+   (DialogCam, 05p2), icona a sinistra (#tut-speaker); un tocco sul testo salta
+   la battuta.
+   1. TALK: le due battute, con Ghennon in mano.
+   2. TIP: il mini tutorial. Finché parla, il DITO DISEGNATO del tutorial delle
+      regole (#tut-gesture) fa sopra di lui tre trascinate di seguito verso
+      destra, staccando ogni volta.
+   3. Finito il dialogo si gioca: il dito torna a ogni tiro di Ghennon, finché
+      si può guidare (08k8), e sparisce per sempre quando il giocatore ci riesce
+      (DONE_SWIPES trascinate nello stesso tiro).
+   Una volta per salvataggio (SaveSlots); il tutorial solo coi consigli accesi
+   (bh_tipsOn). Parte a palla in mano, mai sopra un altro dialogo né in mezzo a
+   uno scontro. Palla o livello cambiati a metà: ricomincia la volta dopo.
+     - update(dt): dal loop, dopo la camera del frame (serve la palla a schermo).
+   ============================================================ */
+const GhennonTalk = (function () {
+  const KEY = "ghennonTalk";
+  const TALK = [
+    "I'm Ghennon, kid. Ivo's a good guy, so I'll help you out. If he trusts you, you must be worth something.",
+    "Now watch why I'm the best."
+  ];
+  const TIP = "Drag me several times in a row in one direction, and you can move me wherever you want.";
+  const START_DELAY = 0.8;               // s con la palla in mano prima della prima battuta
+  const TIP_MAX = 4;                     // s: durata dei consigli (standard dei tutorial)
+  const DONE_SWIPES = 2;                 // "più volte di seguito": tutorial riuscito
+  const talkDur = (s) => Math.max(4, s.split(/\s+/).length * 0.26 + 1.5);   // come i discorsi di Ivo
+
+  let lines = [], line = -1, t = 0, wait = 0;
+  let teach = false;                     // dialogo finito, il giocatore deve ancora guidarlo
+  let fromShot = 0;                      // contano solo i tiri dopo il dialogo
+  let told = false;                      // già detto, partita senza salvataggio
+
+  const seen = () => SaveSlots.running() ? SaveSlots.tipSeen(KEY) : told;
+  function tipsEnabled() {
+    try { return localStorage.getItem("bh_tipsOn") !== "0"; } catch (e) { return true; }
+  }
+  const paused = () => game.menuOpen || game.statsOpen || game.gameOver || game.buyOpen || game.invOpen;
+  const inUse = () => Companion.look() === "ghennon" && Companion.isShown() && !level.transitioning;
+  function canStart() {
+    const m = level.current;
+    return ball.state === "ready" && !drag.active && !game.camMove && !game.minigunOn && !game.cannonMode &&
+      !Subtitles.active() && !DialogCam.busy() && !HubTutorial.quiet() && !jetFlying() &&
+      !(window.krakenFightStarted && window.krakenFightStarted()) &&
+      !(m && ((m.powerupsBlocked && m.powerupsBlocked()) || (m.cutscene && m.cutscene())));   // prologo, cutscene, boss
+  }
+
+  /* ---------- battute ---------- */
+  // icona di chi parla: il ritratto si toglie alla fine, così chi parla dopo ci mette il suo
+  function showSpeaker(v) {
+    const el = document.getElementById("tut-speaker"), img = el && el.querySelector("img");
+    if (!img) return;
+    if (v) { try { img.src = Companion.portrait(192, "ghennon"); } catch (e) { console.warn("icona di Ghennon:", e); } }
+    else img.removeAttribute("src");
+    el.classList.toggle("on", v);
+  }
+  function say(i) {
+    line = i; t = 0;
+    Subtitles.say("ghennon", lines[i], next);        // tocco sul testo = battuta dopo
+    AudioFX.playArcSnap(0.35);                       // la palla "sfrigola" quando parla
+    Haptics.pulse(80);
+  }
+  function start() {
+    lines = tipsEnabled() ? TALK.concat(TIP) : TALK;
+    teach = false;
+    DialogCam.focus("ghennon", (out) => out.copy(ballMesh.position));
+    showSpeaker(true);
+    say(0);
+  }
+  function next() {
+    if (line + 1 < lines.length) { say(line + 1); return; }
+    teach = lines.length > TALK.length;
+    fromShot = level.shotId;
+    stop();
+    told = true;
+    SaveSlots.markTip(KEY);
+  }
+  function stop() {
+    Subtitles.clear("ghennon");
+    DialogCam.release("ghennon");
+    showSpeaker(false);
+    line = -1; wait = 0;
+  }
+
+  /* ---------- dito disegnato: tre trascinate verso destra, poi pausa ---------- */
+  const SWIPE = 260, LIFT = 130, PAUSE = 450, TIMES = 3;   // ms
+  let gest = null, handOn = false, t0 = 0;
+
+  function hand(show, x, y) {
+    if (!gest) {
+      const el = document.getElementById("tut-gesture");
+      gest = { el, finger: el.querySelector(".tut-finger"),
+               arrow: el.querySelector(".tut-arrow:not(.down)"), down: el.querySelector(".tut-arrow.down") };
+    }
+    if (!show) {
+      if (handOn) gest.el.classList.remove("on");
+      handOn = false;
+      return;
+    }
+    const now = performance.now();
+    if (!handOn) { handOn = true; t0 = now; gest.el.classList.add("on"); gest.down.style.opacity = 0; }
+    const len = Math.max(90, Math.min(220, Math.min(window.innerWidth, window.innerHeight) * 0.3));
+    const one = SWIPE + LIFT, c = (now - t0) % (one * TIMES + PAUSE), s = c % one;
+    const moving = c < one * TIMES;
+    const k = Math.min(1, s / SWIPE);
+    const dx = moving ? len * k * k * (3 - 2 * k) : len;
+    const alpha = !moving ? 0 : s < SWIPE ? Math.min(1, s / 50) : 1 - (s - SWIPE) / LIFT;
+    const W = gest.finger.offsetWidth || 64;
+    // la punta del dito (22,4 nel viewBox 64×92) sul punto del gesto
+    gest.finger.style.transform = `translate(${x - len / 2 + dx - W * 22 / 64}px, ${y - W * 4 / 64}px)`;
+    gest.finger.style.opacity = alpha;
+    // freccia (disegnata verso l'alto, larga 22 px) coricata a destra, sopra il dito
+    gest.arrow.style.height = len + "px";
+    gest.arrow.style.transform = `translate(${x - 11}px, ${y - W * 0.45 - len / 2}px) rotate(90deg)`;
+    gest.arrow.style.opacity = moving ? 1 : 0;
+  }
+
+  function update(dt) {
+    if (line >= 0) {
+      if (!inUse()) { stop(); hand(false); return; }
+      if (paused()) { hand(false); return; }
+      if ((t += dt) >= (line < TALK.length ? talkDur(lines[line]) : TIP_MAX)) next();
+      if (line >= TALK.length) { const p = ballScreenPos(); hand(true, p.x, p.y); }
+      else hand(false);
+      return;
+    }
+    if (teach && level.shotId !== fromShot && GhennonCurl.swipes() >= DONE_SWIPES) teach = false;
+    // in volo: al centro, dove arriva il pollice; via mentre il giocatore ha il dito giù
+    hand(teach && !paused() && GhennonCurl.canSteer() && !GhennonCurl.pressed(),
+         window.innerWidth / 2, window.innerHeight * 0.62);
+    if (seen() || !inUse() || paused() || !canStart()) { wait = 0; return; }
+    if ((wait += dt) >= START_DELAY) start();
+  }
+
+  return { update, active: () => line >= 0, teaching: () => teach };
 })();
 
 yield;
@@ -27593,14 +28502,6 @@ if (devTutorialEl) devTutorialEl.addEventListener("click", (e) => {
   if (level.current !== hubLevel) runTransition(exitLevel, "HUB");
   HubTutorial.devStart();
 });
-/* DEV START: salta nel GIARDINO, il prologo della storia (20y-level-garden.js).
-   Già nel giardino: lo fa ripartire da capo (portale chiuso, 20 s di nuovo). */
-const devStartEl = document.getElementById("devjump-start");
-if (devStartEl) devStartEl.addEventListener("click", (e) => {
-  e.stopPropagation();
-  if (level.transitioning) return;
-  runTransition(() => switchLevel(gardenLevel), "START");
-});
 /* DEV 🍸: salta direttamente nella serata TECHNO (20x-level-techno.js). */
 const devTechnoEl = document.getElementById("devjump-techno");
 if (devTechnoEl) devTechnoEl.addEventListener("click", (e) => {
@@ -27680,13 +28581,6 @@ if (devDragonEl) devDragonEl.addEventListener("click", (e) => {
     clearInterval(poll);
     if (level.current === medieval) window.devMedievalBoss(true);
   }, 100);
-});
-/* DEV 🤖: entra nel COLOSSEO, sfida 1 vs 1 col bot GUEST (startArena, 19-level-arena.js). */
-const devVsEl = document.getElementById("devjump-vs");
-if (devVsEl) devVsEl.addEventListener("click", (e) => {
-  e.stopPropagation();
-  if (level.transitioning || level.current === arenaLevel) return;
-  startArena();
 });
 const devPointsEl = document.getElementById("devjump-points");
 if (devPointsEl) devPointsEl.addEventListener("click", (e) => {
@@ -28304,10 +29198,14 @@ function onDown(e) {
   if (ball.state === "done" || ball.state === "flying") {
     // (2026-12-20) appena il dito tocca la palla torna in mano, e lo stesso dito,
     // trascinando, gira la visuale; sulla palla e nella fascia bloccata attorno
-    // (09b ballZone) la visuale resta ferma e il tocco riporta solo la palla in mano
+    // (09b ballZone) la visuale resta ferma e il tocco riporta solo la palla in mano.
+    // (2026-12-22) finché il tiro è in volo la visuale è BLOCCATA (09b shotInAir):
+    // prima si prova a riprendere la palla, poi si guarda se lo sguardo è libero.
     if (!isFieldPress(e)) return;
-    if (ballZone(pointerPos(e)) === 2) mobileLookBegin(e);
+    if (GhennonCurl.down(e)) { e.preventDefault(); return; }   // GHENNON in volo: il dito lo guida (08k8); tocco secco = palla in mano, al rilascio
+    const look = ballZone(pointerPos(e)) === 2;   // zona misurata prima del ritorno in mano
     tapForNextShot();
+    if (look && !shotInAir()) mobileLookBegin(e);
     return;
   }
 
@@ -28380,6 +29278,7 @@ function onMove(e) {
     e.preventDefault();
     return;
   }
+  if (GhennonCurl.move(e)) { e.preventDefault(); return; }   // GHENNON in volo: trascinata (08k8)
   if (!drag.active) return;
   if (game.camMove) { mobileLookMove(e); e.preventDefault(); return; }
   const p = pointerPos(e);
@@ -28534,6 +29433,7 @@ function onUp(e) {
     e.preventDefault();
     return;
   }
+  if (GhennonCurl.up(e)) { e.preventDefault(); return; }     // GHENNON in volo: dito staccato (08k8)
   if (!drag.active) return;
   if (game.camMove) { mobileLookEnd(e); e.preventDefault(); return; }
   drag.active = false;
@@ -28917,10 +29817,13 @@ window.addEventListener("touchcancel", onUp, { passive: false })
 yield;
 /* ============================================================
    CAMERA A TRASCINAMENTO — PC e telefono.
-   - Dito o mouse fuori dalla palla (o palla in volo): trascinando gira la
+   - Dito o mouse fuori dalla palla: trascinando gira la
      visuale, che resta dove la lasci. game.camMove qui vale "gesto di sguardo
      in corso". Sul PC vale solo il tasto sinistro.
    - Doppio tocco/clic veloce fuori dalla palla: la visuale torna dritta.
+   - DURANTE IL TIRO la visuale è bloccata (2026-12-22, richiesta utente): finché
+     la palla è in volo (shotInAir) niente trascinamento, doppio tocco o frecce.
+     Torna libera quando la palla è a terra o di nuovo in mano.
    - Palla in volo o a terra (2026-12-20): appena il dito tocca, la palla torna
      in mano (dopo 1,5 s dal tiro) e lo stesso dito, trascinando, gira la
      visuale — tranne se tocca la palla o la fascia stretta attorno (ballZone).
@@ -28966,6 +29869,10 @@ function shotViewYaw() {
 function shotCamOffset() {
   return MOBILE_CAM || jetFlying() ? (game.viewYaw || 0) - (game.camBaseYaw || 0) : 0;
 }
+
+/* Tiro in corso: dal rilascio finché la palla non è a terra o di nuovo in mano la
+   visuale non si sposta. Con la minigun la palla è da parte: non conta. */
+function shotInAir() { return ball.state === "flying" && !game.minigunOn; }
 
 /* In quale zona cade il punto p (0 tiro, 1 margine, 2 visuale)? Con la palla in
    mano parte dalla mesh, perché con la fionda la palla sta nella sacca, spostata
@@ -29060,7 +29967,7 @@ function mobileCamRecenter() {
 
 function _mobileTapBlocked() {
   return game.menuOpen || game.statsOpen || game.gameOver || game.buyOpen || game.invOpen ||
-         game.cannonMode || level.transitioning || jetFlying();   // in volo la visuale la gira solo la mira (09e)
+         game.cannonMode || level.transitioning || shotInAir() || jetFlying();   // in volo la visuale la gira solo la mira (09e)
 }
 
 /* Mouse: id fisso "m". Gli eventi mouse "fantasma" dopo un tocco non contano,
@@ -32162,9 +33069,10 @@ yield;
    Richiesta dell'utente (2026-12-02): le palle aliene hanno caratteristiche
    uniche (ultimate da attivare o passive sempre accese). Questa è la prima,
    la palla iniziale:
-   - si CARICA coi canestri del giocatore: pronta al 20° canestro
-     (BALL_ULT.baskets), OPPURE da sola a caso con possibilità molto bassa
-     (BALL_ULT.luckySecs). Nessuna barra di avanzamento;
+   - OGNI PALLA HA LA SUA CARICA (utente, 2026-12-22): cresce solo con la palla in
+     uso, coi canestri fatti con lei (7 = piena, BALL_ULT.baskets) e tenendola in
+     mano (2% ogni 4 s, BALL_ULT.holdSecs). Riposta con la ruota (11f) la carica,
+     piena o a metà, si conserva. Nessuna barra di avanzamento;
    - PRONTA = il pallone SOCCHIUDE GLI OCCHI come sotto sforzo
      (Companion.setSquint, palpebre in 08k) ed è CIRCONDATO DA UN'AURA
      BLU-VIOLA (updateAura, qui sotto);
@@ -32198,10 +33106,12 @@ yield;
    il tempo è rallentato lo sprite non ricompare. Mai nell'1 contro 1 online:
    il tempo dell'avversario non si può rallentare.
 
-   Carica: game.ultBaskets (canestri contati da onLevelBasket, 14-levels;
-   salvata nello slot, 11d3). Usata = si riparte da 0.
+   Carica: game.ultCharge = { palla: 0..1 }, salvata nello slot (11d3).
+   Usata = quella palla riparte da 0.
 
-   BallUltimate.onBasket()      un canestro del giocatore
+   BallUltimate.onBasket()      un canestro del giocatore (carica la palla in uso)
+   BallUltimate.charge() / fill()   carica 0..1 della palla in uso / piena subito (DEV)
+   BallUltimate.save() / load(r)    cariche di tutte le palle da e per lo slot (11d3)
    BallUltimate.tapSprite()     tocco sullo sprite sopra la barra del tiro (10e):
                                 true = attivata (palla nera: la ARMA, BallDrop.arm)
    BallUltimate.consume()       la scena della palla nera parte: carica a 0 (10d)
@@ -32210,8 +33120,8 @@ yield;
    window.devBallUltimate()     DEV: carica piena subito (da console)
    ============================================================ */
 const BALL_ULT = {
-  baskets: 20,          // canestri per caricarla
-  luckySecs: 1200,      // oppure si carica DA SOLA a caso: in media una volta ogni 20 min di gioco
+  baskets: 7,           // canestri per caricarla (da soli)
+  holdSecs: 200,        // s in mano per caricarla (da soli): 2% ogni 4 s
   ahead: 3.6,           // portale: metri davanti agli occhi
   up: 1.6,              // portale: metri sopra gli occhi
   size: 0.45,           // portale: scala del portale piccolo del prologo (R 1.35 → ~0.6 m)
@@ -32391,10 +33301,21 @@ const BallUltimate = (function () {
   let phase = 0;            // 0 = fermo, 1 = aperto (in corso)
   let pt = 0, sounds = 0, burst = false;
 
-  const charge = () => game.ultBaskets | 0;
-  const ready = () => charge() >= BALL_ULT.baskets;
-  const usable = () => ready() && (Companion.look() !== "crono" || cronoFree()) &&
+  const charge = () => game.ultCharge[Companion.look()] || 0;
+  const ready = () => charge() >= 1;
+  function setCharge(v, id) { game.ultCharge[id || Companion.look()] = v > 0.9999 ? 1 : v; }   // 7 volte 1/7 = piena
+  function addCharge(v) { if (!ready() && Companion.look() !== "ghennon") setCharge(charge() + v); }
+  // SALVATAGGIO: tutte le palle; gli slot vecchi avevano una carica sola (canestri su 20): va alla palla in uso
+  const save = () => Object.assign({}, game.ultCharge);
+  function load(r) {
+    const ok = (v) => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0);
+    game.ultCharge = {};
+    if (r.ultCharge && typeof r.ultCharge === "object") for (const id of Companion.lookNames()) setCharge(ok(r.ultCharge[id]), id);
+    else setCharge(ok(r.ultBaskets / 20));
+  }
+  const usable = () => ready() && Companion.look() !== "ghennon" && (Companion.look() !== "crono" || cronoFree()) &&
     (Companion.look() !== "stakanov" || HoopKit.canStart());
+  // GHENNON (08k7): niente ultimate, la sua abilità è passiva (si guida in volo, 08k8)
   // STAKANOV: solo dove il canestro si può smontare (10d3; mare: solo con lo scoglio, 15e3; spazio e arena da decidere)
   // CRONO: non mentre il tempo è già rallentato, non contro un avversario vero (orologio di rete)
   const cronoFree = () => !CronoTime.active() && !(level.current === arenaLevel && arenaLevel.online);
@@ -32406,7 +33327,7 @@ const BallUltimate = (function () {
 
   function onBasket() {
     if (ready() || quiet()) return;
-    game.ultBaskets = Math.min(BALL_ULT.baskets, charge() + 1);
+    addCharge(1 / BALL_ULT.baskets);
   }
 
   // ovunque tranne il NEGOZIO (richiesta dell'utente), anche dove i pickup normali non compaiono
@@ -32416,7 +33337,7 @@ const BallUltimate = (function () {
   }
 
   function activate() {
-    game.ultBaskets = 0;
+    consume();
     phase = 1; pt = 0; sounds = 0; burst = false;
     // in alto davanti agli occhi, lungo lo sguardo orizzontale, rivolto al giocatore
     camera.getWorldDirection(_dir);
@@ -32457,7 +33378,7 @@ const BallUltimate = (function () {
   }
 
   // la carica si consuma (PALLA NERA: quando parte la scena, 10d; CRONO: al tocco)
-  function consume() { game.ultBaskets = 0; }
+  function consume() { setCharge(0); }
 
   function stop() {
     phase = 0;
@@ -32467,13 +33388,11 @@ const BallUltimate = (function () {
   }
 
   function update(dt, t) {
-    // CARICA A CASO (utente, 2026-12-02): oltre ai 20 canestri può caricarsi da sola,
-    // con una possibilità molto bassa; tira il dado solo mentre si gioca davvero
     const q = quiet();
-    if (q) game.ultBaskets = 0;        // prima del gioco vero non si carica niente
-    if (phase === 0 && !ready() && !q && !game.menuOpen && !game.gameOver && !level.transitioning &&
-        Companion.isShown() && Math.random() < dt / BALL_ULT.luckySecs)
-      game.ultBaskets = BALL_ULT.baskets;
+    if (q) game.ultCharge = {};        // prima del gioco vero non si carica niente
+    // TENUTA IN MANO (utente, 2026-12-22): si carica piano da sola, solo mentre si gioca davvero
+    else if (ball.state === "ready" && Companion.isShown() && !game.minigunOn && !game.cannonMode &&
+        !game.menuOpen && !game.gameOver && !level.transitioning) addCharge(dt / BALL_ULT.holdSecs);
     // finché è pronta (non durante dialogo d'entrata e tutorial): palla iniziale = occhi
     // socchiusi + aura blu-viola; palla nera = occhi spalancati, denti che digrignano + aura rossa
     const showReady = usable() && phase === 0 && !q;
@@ -32486,7 +33405,7 @@ const BallUltimate = (function () {
     // viaggio nel portale (o tutorial) a metà: tutto chiuso (fuori dal tutorial la carica
     // torna se gli anelli non erano usciti)
     if (level.transitioning || q) {
-      if (!burst && !q) game.ultBaskets = BALL_ULT.baskets;
+      if (!burst && !q) setCharge(1, "celeste");   // il portale è di IVO, anche se intanto si è cambiata palla
       stop();
       return;
     }
@@ -32580,10 +33499,11 @@ const BallUltimate = (function () {
     return tx;
   }
 
-  window.devBallUltimate = () => { game.ultBaskets = BALL_ULT.baskets; };
+  const fill = () => setCharge(1);
+  window.devBallUltimate = fill;
 
   // aura: la nasconde anche lo sfondo del menù (MenuArt, 11e), insieme alla palla che circonda
-  return { onBasket, tapSprite, consume, setFury, update, ready, portalPhoto, aura, get active() { return phase !== 0; } };
+  return { onBasket, charge, fill, save, load, tapSprite, consume, setFury, update, ready, portalPhoto, aura, get active() { return phase !== 0; } };
 })();
 
 yield;
@@ -32592,7 +33512,7 @@ yield;
    ------------------------------------------------------------
    Richiesta dell'utente (2026-12-02), al posto dello sdoppio (archiviato
    in 08k3 per un'altra palla):
-   - la carica è quella di sempre (10c: 20 canestri o a caso; da pronta
+   - la carica è quella di sempre (10c: ogni palla la sua, canestri e tempo in mano; da pronta
      aura rossa + occhi spalancati + denti che digrignano);
    - ATTIVAZIONE (utente, 2026-12-03, al posto del tocco a mezz'aria): si
      TOCCA IL SUO SPRITE sopra la barra del tiro (UltSprite 10e → BallUltimate.tapSprite → BallDrop.arm)
@@ -32775,7 +33695,7 @@ const BallDrop = (function () {
       const nb = document.getElementById("devbuy-nera");
       if (nb) nb.classList.add("on");
     }
-    game.ultBaskets = BALL_ULT.baskets;
+    BallUltimate.fill();
   });
   function drawDevBhIcon() {
     devBhIcon = true;
@@ -33740,7 +34660,7 @@ yield;
    - spazio e arena 1vs1: DA DECIDERE. Altrove l'abilità c'è solo dove il livello
      dichiara `substBounds` (pavimento libero, come la NINJA, 13b).
 
-   Si carica e si attiva come le altre palle (10c: 20 canestri o a caso, tocco
+   Si carica e si attiva come le altre palle (10c: canestri e tempo in mano, tocco
    sullo sprite sopra la barra del tiro, 10e).
 
    Fasi: scatter (i pezzi volano via) → build (6 s: si trascinano, un dito
@@ -34437,11 +35357,11 @@ const HoopKit = (function () {
     devEl.addEventListener("click", (e) => {
       e.stopPropagation();
       Companion.setLook("stakanov");
-      game.ultBaskets = BALL_ULT.baskets;
+      BallUltimate.fill();
     });
-    setTimeout(() => {
+    setTimeout(() => PelleCotta.quandoPronta("stakanov", () => {
       try { devEl.querySelector("img").src = Companion.portrait(64, "stakanov"); } catch (e) { console.warn("icona dev di Stakanov:", e); }
-    }, 2500);
+    }), 2500);
   }
 
   return { canStart, start, active, down, move, up, snapHome, update,
@@ -34588,7 +35508,8 @@ function ultSpritePixels(name) {
     const hx = Math.round(ex - rx * 0.45 - 0.5), hy = nera ? Math.round(ey - 0.6) : Math.round(ey - 0.4);
     put(hx, hy, hex(0xffffff));
   };
-  /* OCCHI di CRONO: due quadranti d'orologio avorio, lancette a ore diverse */
+  /* OCCHI di CRONO: due quadranti d'orologio avorio, lancette a ore diverse;
+     sopra, le SOPRACCIGLIA a freccia: rossa verso sinistra, verde verso destra */
   const clockEye = (s) => {
     const ex = cx + s * 5, ey = cy - 3, R = 3.5;
     for (let y = Math.floor(ey - R - 2); y <= Math.ceil(ey + R + 1); y++)
@@ -34603,6 +35524,12 @@ function ultSpritePixels(name) {
     };
     if (s < 0) { hand(-0.8, -0.8, 2); hand(1, -0.5, 2); }       // come nel modello (08k6)
     else { hand(-0.8, 0.8, 2); hand(0.9, -0.7, 2); }
+    const col = hex(s < 0 ? 0xe0140f : 0x0fa32e), ax = Math.floor(ex - (s < 0 ? 1 : 0)), ay = Math.floor(ey - R - 2);
+    for (let i = -3; i <= 3; i++) for (let k = -3; k <= 3; k++) {   // freccia di 6×5 pixel col filo scuro
+      const on = (a, b) => (b === 0 && a >= -3 && a <= 2) || (Math.abs(b) === 1 && a >= 0 && a <= 1) || (Math.abs(b) === 2 && a === 0);
+      if (on(i, k)) put(ax + i * s, ay + k, col);
+      else if (on(i - 1, k) || on(i + 1, k) || on(i, k - 1) || on(i, k + 1)) put(ax + i * s, ay + k, P.line);
+    }
   };
   /* OCCHI di STAKANOV: bianchi, iride azzurra, palpebra a metà (annoiato) */
   const tiredEye = (s) => {
@@ -36769,7 +37696,7 @@ const SaveSlots = (function () {
         trunk: game.trunkActiveTimer > 0 || !!game.trunkRecharging
       },
       stats,
-      ultBaskets: game.ultBaskets | 0,    // carica dell'abilità della palla (10c)
+      ultCharge: BallUltimate.save(),     // carica dell'abilità di ogni palla (10c)
       ball: Companion.look(),             // palla scelta (IVO = celeste, DOMINIQUE = nera)
       levelsWon: Array.from(completedLevels),
       crowdReturns: CrowdGrowth.returnsCount(),
@@ -36800,7 +37727,7 @@ const SaveSlots = (function () {
     game.makes = num(r.makes, 0, 1e9) | 0;
     game.streak = num(r.streak, 0, 1e6) | 0;
     Gems.setRow(num(r.gemRow, 0, 1e6) | 0);
-    game.ultBaskets = num(r.ultBaskets, 0, BALL_ULT.baskets) | 0;
+    BallUltimate.load(r);
     if (r.stats) for (const k in game.stats) game.stats[k].base = num(r.stats[k], 0, STAT_MAX) | 0;
 
     const it = r.items || {}, ch = r.charge || {}, rc = r.recharging || {};
@@ -37071,7 +37998,7 @@ const SaveSlots = (function () {
   }
 
   const hasRuns = () => readAll().slots.some((r) => !!r);
-  return { open, resume, isOpen, hide, save, endRun, tipSeen, markTip, hasRuns };
+  return { open, resume, isOpen, hide, save, endRun, tipSeen, markTip, hasRuns, running: () => active >= 0 };
 })();
 
 yield;
@@ -37715,7 +38642,10 @@ const BallSelect = (function () {
     // STAKANOV (08k5): abilità = canestro smontato e rimontato altrove (10d3, utente 2026-12-22); testo della scheda ancora da dettare
     stakanov: { name: "STAKANOV", color: "#ffc23a", glow: 0xffb020, stats: [], abilities: [] },
     // CRONO (08k6): abilità = tempo rallentato (01d, utente 2026-12-22); testo della scheda ancora da dettare
-    crono: { name: "CRONO", color: "#a45cff", glow: 0x8a30ff, stats: [], abilities: [] }
+    crono: { name: "CRONO", color: "#a45cff", glow: 0x8a30ff, stats: [], abilities: [] },
+    // GHENNON (08k7): solo il modello (2026-12-22), sotto il nome "COMING SOON" e non si può
+    // scegliere (utente): soon = true, da togliere quando è pronta (il tasto DEV funziona lo stesso); abilità e testo della scheda li decide l'utente
+    ghennon: { name: "GHENNON", color: "#ffc21f", glow: 0xe09018, soon: true, stats: [], abilities: [] }
   };
   const infoOf = (id) => BALLS[id] || { name: id.toUpperCase(), color: "#ffb347", glow: 0xffa040, stats: [], abilities: [] };
 
@@ -37731,7 +38661,7 @@ const BallSelect = (function () {
   }
   try {
     const saved = localStorage.getItem(KEY);
-    if (saved && Companion.lookNames().includes(saved)) applyLook(saved);
+    if (saved && Companion.lookNames().includes(saved) && !infoOf(saved).soon) applyLook(saved);
   } catch (e) { /* storage bloccato: resta il compagno */ }
 
   /* ---------- pannello ---------- */
@@ -37745,6 +38675,7 @@ const BallSelect = (function () {
     roster: panel.querySelector(".mm-balls-roster"),
     use: panel.querySelector(".mm-balls-use"), useTxt: panel.querySelector(".mm-balls-use span")
   } : null;
+  const daRifare = new Set();              // ritratti fatti prima che arrivasse la pelle (web, 05j3): si rifanno alla prossima apertura
   const portraits = {};                     // id → ritratto per la rosa (Companion.portrait, fatto prima di prestare i modelli)
 
   let open_ = false, running = false, raf = 0, last = 0, t0 = 0, resizeTimer = 0;
@@ -38194,6 +39125,7 @@ const BallSelect = (function () {
     ui.stats.innerHTML = "";
     for (const s of I.stats) statRow(s).forEach((n) => ui.stats.appendChild(n));
     ui.abil.innerHTML = "";
+    if (I.soon) ui.abil.appendChild(el("div", "mm-balls-soon", "COMING SOON"));
     for (const ab of I.abilities) {
       const kind = el("span", "mm-balls-ab-kind", [el("span", "", ab.kind)]);
       const head = el("div", "mm-balls-ab-head", ab.name ? [kind, el("span", "mm-balls-ab-name", ab.name)] : [kind]);
@@ -38209,7 +39141,7 @@ const BallSelect = (function () {
       b.classList.toggle("used", ids[i] === Companion.look());
     });
     ui.useTxt.textContent = inUse ? "IN USE" : "SELECT";
-    ui.use.disabled = inUse;
+    ui.use.disabled = inUse || !!I.soon;
     ui.info.classList.remove("swap");
     void ui.info.offsetWidth;                // riparte l'entrata delle scritte
     ui.info.classList.add("swap");
@@ -38239,7 +39171,7 @@ const BallSelect = (function () {
 
   function useFocused() {
     const id = ids[focus];
-    if (!id || Companion.look() === id) return;
+    if (!id || Companion.look() === id || infoOf(id).soon) return;
     applyLook(id);
     try { localStorage.setItem(KEY, id); } catch (e) { /* pazienza */ }
     if (typeof Haptics !== "undefined") Haptics.pulse(80);
@@ -38354,7 +39286,9 @@ const BallSelect = (function () {
       pr = Math.min(window.devicePixelRatio || 1, LOW ? 1.25 : 1.6);
       // ritratti della rosa PRIMA di prestare i modelli (portrait li disegna dentro Companion.group)
       for (const id of Companion.lookNames()) {
-        if (!portraits[id]) try { portraits[id] = Companion.portrait(160, id); } catch (e) { console.warn("ritratto " + id + ":", e); }
+        if (portraits[id] && !daRifare.has(id)) continue;
+        if (PelleCotta.pronta(id)) daRifare.delete(id); else daRifare.add(id);
+        try { portraits[id] = Companion.portrait(160, id); } catch (e) { console.warn("ritratto " + id + ":", e); }
       }
       buildScene();
       buildRoster();
@@ -38392,11 +39326,13 @@ const BallSelect = (function () {
      2026-12-05), slot ripreso = la palla salvata in quello slot */
   function choose(id) {
     if (!Companion.lookNames().includes(id)) return;
+    if (infoOf(id).soon) id = "celeste";             // slot salvato con una palla non ancora pronta (tasto DEV)
     applyLook(id);
     try { localStorage.setItem(KEY, id); } catch (e) { /* pazienza */ }
   }
 
-  return { open, close, isOpen: () => open_, choose };
+  // info: nome, colore e "soon" di una palla (li usa anche la ruota delle palle, 11f)
+  return { open, close, isOpen: () => open_, choose, info: infoOf };
 })();
 
 yield;
@@ -38730,6 +39666,243 @@ const MainMenu = (function () {
 
 yield;
 /* ============================================================
+   RUOTA DELLE PALLE — si cambia palla durante il livello
+   ------------------------------------------------------------
+   Richiesta dell'utente (2026-12-22): "le palle possono essere cambiate durante
+   il livello con una ruota delle armi; intanto creala e mettici tutte le palle
+   esistenti, i loro nomi scritti sotto di loro con lettere 3D, e shortcut dev
+   per vederla".
+
+   Uno spicchio per palla, dalla cima in senso orario: dentro il modello VERO
+   (Companion.copyLook, 08k: stesse geometrie e materiali, niente memoria in più)
+   e sotto il nome in lettere 3D estruse (05d, rosso standard). Le palle nuove
+   (Companion.addLook) compaiono da sole; nome e colore stanno in BALLS (11d7).
+   Bordo colorato = palla in uso; spicchio colorato = quella sotto al dito.
+
+   Tocco su uno spicchio = quella palla (BallSelect.choose, come YOUR BALLS) e la
+   ruota si chiude; centro o fuori = si chiude e basta. Le palle "soon" (COMING
+   SOON in YOUR BALLS) si vedono ma non si scelgono, come lì. Finché è aperta il
+   tempo del gioco è FERMO (utente 2026-12-22, 12-loop); nella sfida online non si
+   apre: il tempo dell'avversario non si ferma. PER ORA la apre solo il tasto DEV #devbuy-ballwheel (hud.html): il
+   comando del giocatore lo decide l'utente.
+
+   Scena a parte disegnata sopra il frame, come il contatore dei tiri. Si
+   costruisce alla PRIMA apertura (niente lavoro all'avvio) e si mostra quando i
+   suoi shader sono pronti, così il gioco non si pianta.
+
+   BallWheel.toggle() / open() / close() / isOpen()
+   BallWheel.draw(dt)        dal loop (12-loop), dopo il contatore; dt = secondi veri
+   BallWheel.at(x, y)        spicchio in quel punto dello schermo (px), -1 = nessuno
+   BallWheel.tap(x, y)       tocco in quel punto
+   ============================================================ */
+const BallWheel = (function () {
+  const FOV = 32, CAM_Z = 1 / Math.tan(FOV * Math.PI / 360);   // a z = 0 mezza altezza dello schermo = 1
+  const WHEEL_Y = -0.05, MAX_R = 0.80;      // centro e raggio (il contatore dei tiri sta sopra)
+  // misure con raggio della ruota = 1
+  const IN_R = 0.29, GAP = 0.022;           // foro al centro, stacco fra gli spicchi (rad)
+  const SLOT_R = 0.64;                      // centro di "palla + nome"
+  const BALL_R = 0.165, BALL_UP = 0.075;    // raggio della palla, quanto sta sopra il centro
+  const NAME_DOWN = 0.205, NAME_H = 0.066, NAME_W = 0.56;   // nome: quanto sta sotto, altezza, larghezza massima
+  const OPEN_T = 0.16, WAIT_MS = 4000;      // apertura (s); attesa massima degli shader
+  const EXPOSURE = 1.1;
+
+  let on = false, k = 0, hover = -1, waitT0 = 0;
+  let ov = null, cam = null, wheel = null, scrim = null, items = [], programs = [], lastAspect = 0;
+  const env = scene.environment;            // riflessi della palestra: uguali in ogni livello
+  const _c = new T.Color();
+
+  /* ---------- strato che prende i tocchi (i listener del tiro sono su window, 09-input) ---------- */
+  const layer = document.createElement("div");
+  layer.id = "ballwheel";
+  document.body.appendChild(layer);
+  for (const n of ["touchstart", "touchmove", "touchend", "touchcancel", "mousedown", "mousemove", "mouseup", "click"]) {
+    layer.addEventListener(n, (e) => { e.stopPropagation(); if (e.cancelable) e.preventDefault(); }, { passive: false });
+  }
+  layer.addEventListener("pointerdown", (e) => { hover = at(e.clientX, e.clientY); });
+  layer.addEventListener("pointermove", (e) => { hover = at(e.clientX, e.clientY); });
+  layer.addEventListener("pointercancel", () => { hover = -1; });
+  layer.addEventListener("pointerup", (e) => { tap(e.clientX, e.clientY); });
+  window.addEventListener("keydown", (e) => { if (on && e.key === "Escape") close(); });
+
+  /* ---------- costruzione (prima apertura) ---------- */
+  function build() {
+    ov = new T.Scene();
+    ov.environment = env;
+    cam = new T.PerspectiveCamera(FOV, 1, 0.05, 10);
+    cam.position.set(0, 0, CAM_Z);
+    ov.add(new T.HemisphereLight(0xdde8ff, 0x403028, 1.3));
+    const key = new T.DirectionalLight(0xfff0e0, 2.6);
+    key.position.set(-1, 1.5, 2);
+    ov.add(key);
+    const flat = (color, opacity) => new T.MeshBasicMaterial({ color, opacity, transparent: true, depthWrite: false, toneMapped: false });
+
+    // velo scuro sul gioco
+    scrim = new T.Mesh(new T.PlaneGeometry(12, 4), flat(0x000000, 0));
+    scrim.position.z = -0.01;
+    scrim.renderOrder = -10;
+    ov.add(scrim);
+
+    wheel = new T.Group();
+    wheel.position.y = WHEEL_Y;
+    ov.add(wheel);
+    const ids = Companion.lookNames(), n = ids.length, step = Math.PI * 2 / n;
+    const fit = Math.min(1, Math.sin(Math.PI / n) / Math.sin(Math.PI / 5));   // più di 5 palle: tutto più piccolo
+    items = ids.map((id, i) => {
+      const I = BallSelect.info(id), a = Math.PI / 2 - i * step;
+      const from = a - step / 2 + GAP / 2, len = step - GAP;
+      const fill = new T.Mesh(new T.RingGeometry(IN_R, 0.975, 48, 1, from, len), flat(0x0b0e14, 0.8));
+      const rim = new T.Mesh(new T.RingGeometry(0.985, 1.01, 48, 1, from, len), flat(0x5a626e, 0.9));
+      fill.renderOrder = -5; rim.renderOrder = -4;
+      const slot = new T.Group();
+      slot.position.set(Math.cos(a) * SLOT_R, Math.sin(a) * SLOT_R, 0);
+      const holder = new T.Group();
+      holder.position.set(0, BALL_UP * fit, 0.24 * fit);
+      const base = BALL_R * fit / ball.r;
+      holder.scale.setScalar(base);
+      holder.add(Companion.copyLook(id));
+      const label = ExtrudedText.makeLabel(slot, { color: 0xff1818, emissive: 0x3a0000 });   // rosso lacca standard
+      label.set([{ text: I.name, h: 1 }]);
+      slot.add(holder);
+      wheel.add(fill, rim, slot);
+      return { id, soon: !!I.soon, col: new T.Color(I.color), fill, rim, holder, base, label, lit: 0 };
+    });
+
+    // nomi tutti con la stessa grandezza di lettera: quella che fa stare il più lungo
+    const dims = items.map((it) => {
+      const g = it.label.group.children[0].geometry;
+      if (!g.boundingBox) g.computeBoundingBox();
+      const b = g.boundingBox, w = b.max.x - b.min.x, h = b.max.y - b.min.y;
+      return w > 0 && h > 0 && isFinite(w + h) ? { w, h } : { w: 1, h: 1 };
+    });
+    const cap = Math.min(...dims.map((d) => d.h)), wide = Math.max(...dims.map((d) => d.w));
+    const s = Math.min(NAME_H / cap, NAME_W / wide) * fit;
+    items.forEach((it, i) => {
+      const m = it.label.group.children[0];
+      m.scale.setScalar(s);
+      // la gamba della Q scende sotto la riga: le lettere restano comunque allineate
+      m.position.set(0, 0, 0.03);
+      it.label.group.position.y = -NAME_DOWN * fit - (dims[i].h - cap) * s / 2;
+    });
+  }
+
+  // shader compilati per lo schermo con le luci di questa scena (il gioco usa gli altri, 04c)
+  function compile() {
+    programs = [];
+    const prev = renderer.getRenderTarget(), tm = renderer.toneMapping;
+    try {
+      renderer.setRenderTarget(null);
+      renderer.toneMapping = T.AgXToneMapping || T.ACESFilmicToneMapping;
+      const mats = renderer.compile(ov, cam);
+      if (mats && typeof mats.forEach === "function") mats.forEach((m) => {
+        const p = renderer.properties && renderer.properties.get(m).currentProgram;
+        if (p && typeof p.isReady === "function") programs.push(p);
+      });
+    } catch (e) { console.warn("Ruota delle palle, shader:", e); }
+    finally { renderer.setRenderTarget(prev); renderer.toneMapping = tm; }
+  }
+  function shadersReady() {
+    if (!programs.length) return true;
+    if (performance.now() - waitT0 < WAIT_MS && programs.some((p) => !p.isReady())) return false;
+    programs = [];
+    return true;
+  }
+
+  function layout() {
+    const asp = window.innerWidth / window.innerHeight;
+    if (asp === lastAspect) return;
+    lastAspect = asp;
+    cam.aspect = asp;
+    cam.updateProjectionMatrix();
+    wheel.scale.setScalar(radius());
+    for (const it of items) it.holder.lookAt(cam.position);   // la faccia verso il giocatore
+  }
+
+  /* ---------- tocchi ---------- */
+  const radius = () => Math.min(MAX_R, 0.95 * window.innerWidth / window.innerHeight);
+  function at(x, y) {
+    if (!items.length) return -1;
+    const w = window.innerWidth, h = window.innerHeight, R = radius();
+    const px = (2 * x / w - 1) * (w / h) / R, py = (1 - 2 * y / h - WHEEL_Y) / R, d = Math.hypot(px, py);
+    if (d < IN_R || d > 1.06) return -1;
+    const n = items.length;
+    return ((Math.round((Math.PI / 2 - Math.atan2(py, px)) / (Math.PI * 2 / n)) % n) + n) % n;
+  }
+  function tap(x, y) {
+    if (!on) return;
+    const it = items[at(x, y)];
+    if (it && it.soon) return;              // COMING SOON: si vede e basta
+    if (it && it.id !== Companion.look()) {
+      BallSelect.choose(it.id);
+      Haptics.pulse(80);
+    }
+    close();
+  }
+
+  /* ---------- apertura ---------- */
+  // mai sopra menù, viaggi e dialoghi, né a metà della scena di Dominique (10d) o del
+  // canestro smontato di Stakanov (10d3): lì cambiare palla romperebbe l'abilità in corso
+  const blocked = () => game.menuOpen || game.statsOpen || game.gameOver || game.buyOpen || game.invOpen ||
+    level.transitioning || DialogCam.busy() || BallDrop.busy() || HoopKit.active() || !Companion.isAwake() ||
+    (level.current === arenaLevel && arenaLevel.online);
+  function open() {
+    if (on || drag.active || blocked()) return;
+    if (!ov) {
+      try { build(); layout(); compile(); }
+      catch (e) { console.error("Ruota delle palle:", e); ov = null; items = []; return; }
+    }
+    on = true; k = 0; hover = -1; waitT0 = performance.now();
+    layer.classList.add("on");
+    document.documentElement.classList.add("ball-wheel");      // via l'HUD (game_3.css)
+  }
+  function close() {
+    if (!on) return;
+    on = false; hover = -1;
+    layer.classList.remove("on");
+    document.documentElement.classList.remove("ball-wheel");
+  }
+
+  function draw(dt) {
+    if (on && blocked()) close();
+    if (!on && k <= 0) return;
+    if (on && !shadersReady()) return;
+    k = Math.max(0, Math.min(1, k + (on ? dt : -dt) / OPEN_T));
+    if (k <= 0) return;
+    layout();
+    const e = 1 - Math.pow(1 - k, 3), ease = 1 - Math.exp(-14 * dt), look = Companion.look();
+    wheel.scale.setScalar(radius() * (0.6 + 0.4 * e));
+    scrim.material.opacity = 0.5 * e;
+    items.forEach((it, i) => {
+      it.lit += ((i === hover && !it.soon ? 1 : 0) - it.lit) * ease;
+      it.fill.material.color.setHex(0x0b0e14).lerp(_c.copy(it.col).multiplyScalar(0.4), it.lit);
+      it.fill.material.opacity = 0.8 * e;
+      it.rim.material.color.setHex(0x5a626e).lerp(it.col, it.id === look ? 1 : it.lit);
+      it.rim.material.opacity = 0.9 * e;
+      it.holder.scale.setScalar(it.base * (1 + 0.14 * it.lit));
+    });
+
+    const auto = renderer.autoClear, tm = renderer.toneMapping, ex = renderer.toneMappingExposure;
+    renderer.autoClear = false;
+    renderer.toneMapping = T.AgXToneMapping || T.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = EXPOSURE;
+    renderer.clearDepth();
+    renderer.render(ov, cam);
+    renderer.autoClear = auto; renderer.toneMapping = tm; renderer.toneMappingExposure = ex;
+  }
+
+  /* ▼ DEV — tasto in basso a destra (#devbuy-ballwheel, hud.html): apre e chiude la
+     ruota. strip-dev toglie il tasto dalla build consegnata. ▼ */
+  const devEl = document.getElementById("devbuy-ballwheel");
+  if (devEl) devEl.addEventListener("click", (e) => { e.stopPropagation(); toggle(); });
+  /* ▲ fine DEV ▲ */
+
+  function toggle() { if (on) close(); else open(); }
+
+  // items: sola lettura (test headless)
+  return { toggle, open, close, isOpen: () => on, draw, at, tap, get items() { return items; } };
+})();
+
+yield;
+/* ============================================================
    GAME LOOP
    ============================================================ */
 const camTarget = new T.Vector3(0, VIEW_LOOK_Y, -4.8);
@@ -38828,6 +40001,19 @@ function loop(now) {
   // ancora in compilazione (04c): si aspetta senza disegnare, altrimenti il
   // primo disegno ferma il thread finché il driver non ha finito
   if ((level.transitioning || game.menuOpen) && !ShaderWarm.ready()) { lastTime = now; Quality.pause(); return; }
+  // RUOTA DELLE PALLE aperta (11f): il tempo è FERMO (utente 2026-12-22). Si ridisegna
+  // la scena com'è, con la ruota sopra; l'orologio di gioco riparte da qui, senza salti
+  if (BallWheel.isOpen()) {
+    const held = now - lastTime;
+    lastTime = now;
+    CronoTime.hold(held / 1000);
+    if (game.shotStartMs) game.shotStartMs += held;
+    Quality.pause();
+    FX.render(scene, camera);
+    ShotCounter.draw(now / 1000 - CronoTime.lag(), 0);
+    BallWheel.draw(Math.min(0.05, held / 1000));
+    return;
+  }
   Quality.frame(now, FRAME_MS);        // qualità ADATTIVA: misura gli FPS veri
   let dt = (now - lastTime) / 1000;
   lastTime = now;
@@ -38838,11 +40024,13 @@ function loop(now) {
   JetFly.camUnapply();                 // volo nella boss dello spazio (09e): via la visuale sulle mani
   const t = now / 1000 - CronoTime.lag();
 
-  const steps = Math.max(1, Math.ceil(dt / SUBSTEP));
-  const h = dt / steps;
+  const ballDt = dt * GhennonCurl.timeK();   // GHENNON tirato (08k8): il tempo della sola palla va più piano
+  GhennonCurl.step(ballDt);                  // e le trascinate del dito la deviano
+  const steps = Math.max(1, Math.ceil(ballDt / SUBSTEP));
+  const h = ballDt / steps;
   for (let i = 0; i < steps; i++) stepPhysics(h);
 
-  checkShotEnd(dt);
+  checkShotEnd(ballDt);
   updateParticles(dt);
 
   // decadimenti
@@ -38945,7 +40133,7 @@ function loop(now) {
     const wMag = Math.hypot(ball.wx, ball.wy, ball.wz);
     if (wMag > 1e-4) {
       _spinAxis.set(-ball.wx / wMag, -ball.wy / wMag, ball.wz / wMag);
-      _spinQ.setFromAxisAngle(_spinAxis, wMag * dt);
+      _spinQ.setFromAxisAngle(_spinAxis, wMag * ballDt);
       ballMesh.quaternion.premultiply(_spinQ);
     }
   }
@@ -39036,6 +40224,8 @@ function loop(now) {
   BlackBall.update(dt, t);   // palla nera (08k2): icona del tasto dev
   Stakanov.update(dt, t);    // Stakanov (08k5): tasto dev
   Crono.update(dt, t);       // Crono (08k6): tasto dev
+  GhennonCurl.update(dt);    // Ghennon (08k8): lampeggio verde a ogni trascinata (dopo Companion.update)
+  GhennonTalk.update(dt);    // Ghennon si presenta la prima volta che lo usi, col suo mini tutorial (08k9)
   BlackBallSplit.update(dt, t);   // palla nera: sdoppio a ogni urto (08k3)
   updateMinigun(dt);   // canne, raffica e colpi della minigun (08f)
 
@@ -39132,6 +40322,7 @@ function loop(now) {
   FX.render(scene, camera);
   // contatore "SHOTS AVAILABLE": overlay 3D disegnato sopra il frame composto
   ShotCounter.draw(t, dt);
+  BallWheel.draw(realDt);          // ruota delle palle (11f) che si chiude; aperta: vedi in cima al loop
   ShaderWarm.rendered();           // frame vero disegnato: conta per scoprire lo schermo (04c)
 }
 
@@ -40414,6 +41605,7 @@ const HOME_KEEP = new Set([
   puShell.light, puFireShell.light, puMagShell.light, puWideShell.light, puTriShell.light,
   puFireEmbers.points,
   shopPortalGroup,   // il portale $ dello shop (13-portal): compare in ogni livello, visibilità propria
+  LightRig.group,    // luci di riserva (04d): stesso conto di luci in ogni mondo
   Companion.group    // il compagno di viaggio (08k): accanto al giocatore in ogni mondo
 ]);
 
@@ -40543,6 +41735,8 @@ function enterLevel(mod, makes) {
   //    three da solo al primo frame, coperto dal vortice del teletrasporto
   GpuLife.restore(mod);
   Quality.refreshShadows();
+  // stesso numero di luci in ogni mondo: gli shader già fatti si riusano (04d)
+  LightRig.fit();
 
   // 6) shader del mondo compilati ORA, col vortice che copre lo schermo: anche
   //    quelli degli oggetti nascosti che compariranno nelle cutscene (Kraken,
@@ -40585,6 +41779,7 @@ function leaveLevel() {
   }
   const worldBg = scene.background !== realmSaved.bg ? scene.background : null;
   if (mod && mod.exit) mod.exit();
+  LightRig.off();
 
   // ripristina la scena base
   for (const [o, v] of realmSaved.vis) o.visible = v;
@@ -40693,7 +41888,7 @@ function onLevelBasket() {
   addStoneCharge();               // canestro nei livelli → carica anche la palla di pietra
   addMinigunCharge();             // canestro nei livelli → carica anche la minigun
   addTrunkCharge();               // canestro nei livelli → carica anche la sostituzione
-  BallUltimate.onBasket();        // canestro → carica l'abilità della palla (10c, pronta al 20°)
+  BallUltimate.onBasket();        // canestro → carica l'abilità della palla in uso (10c, 7 canestri = piena)
   const refund = refundShots();   // canestro → restituisce tanti tiri quanto la serie attuale
   game.crowdHype = 1;
   // Punteggio unificato (swish/distanza)
@@ -57546,7 +58741,7 @@ function buildShopkeeper(opts) {
     lairWorld.visible = true;
     for (const l of lairLights) l.visible = true;
     scene.background = new T.Color(0x050404);
-    scene.fog = new T.Fog(0x0b0908, 9, 27);
+    scene.fog = LightRig.linearFog(0x0b0908, 9, 27);     // nebbia lineare 9→27 m (04d)
     lairPrevEnv = scene.environment;
     if (lairEnv) scene.environment = lairEnv;      // riflessi dello scantinato (REMASTER)
 
@@ -58776,7 +59971,7 @@ function buildShopkeeper(opts) {
     // nebbia leggera: tono caldo scuro intonato alle pareti arancioni, così il
     // fondo stanza si scurisce dolcemente invece di sfumare in un alone chiaro.
     scene.background = new T.Color(0x3a1c08);
-    scene.fog = new T.Fog(0x3a1c08, 20, 52);
+    scene.fog = LightRig.linearFog(0x3a1c08, 20, 52);   // nebbia lineare 20→52 m (04d)
     // REMASTER: riflessi dell'interno del negozio (16-level-shop, build)
     shopPrevEnv = scene.environment;
     if (shopEnv) scene.environment = shopEnv;
@@ -59092,6 +60287,7 @@ function enterSecretLevel() {
   level.current = secretLevel;
   level.makes = 0;
   secretLevel.enter();
+  LightRig.fit();                        // stesse luci degli altri mondi: shader già pronti (04d)
 }
 
 /* Cutscene "cortocircuito" (16c-shop-shortcircuit.js): congela l'input, fa
@@ -74861,9 +76057,10 @@ const gardenLevel = (function () {
       aheadQueued = true;
       // le luci, la nebbia e l'ambiente che il giardino avrà (enter): sue + quelle che restano accese ovunque
       const keep = scene.children.filter((o) => HOME_KEEP.has(o));
+      const pads = LightRig.padsFor(keep.concat(world));   // e le riserve che avrà (04d)
       const sc = { isScene: true, environment: envTex, background: null,
         fog: new T.FogExp2(0xdde6ec, LOW ? 0.0085 : 0.0065),
-        traverseVisible(fn) { for (const o of keep) o.traverseVisible(fn); world.traverseVisible(fn); } };
+        traverseVisible(fn) { for (const o of keep) o.traverseVisible(fn); world.traverseVisible(fn); pads.forEach(fn); } };
       ShaderWarm.queueAhead([world, hoopGroup].concat(keep), sc, [world]);
     }
     return false;
@@ -82623,6 +83820,7 @@ const HubTutorial = (function () {
   let gestEl = null, fingerEl = null, upEl = null, dnEl = null, gestT0 = -1;
 
   function gestureFrame() {
+    if (!on) { gestT0 = -1; return; }      // tutorial chiuso (cancel ha già tolto il dito): lo usa anche Ghennon (08k9)
     if (!gestEl) {
       gestEl = document.getElementById("tut-gesture");
       if (!gestEl) return;

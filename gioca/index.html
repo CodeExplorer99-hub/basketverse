@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#04060a">
 <title>BasketVerse — Prima Persona</title>
 <link rel="preload" as="script" href="vendor/three.min.js">
-<link rel="preload" as="script" href="gioco/gioco.js?h=6753ef3ade">
+<link rel="preload" as="script" href="gioco/gioco.js?h=586fcfb6dd">
 <link rel="icon" href="icon/icon-64.png">
 <link rel="apple-touch-icon" href="icon/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -50,7 +50,7 @@ window.__BV_EARLY = (function () {
 (function(){var A=window.__BV_ASSETS={};function get(l){return Promise.all(l.map(function(m){
 return fetch(m[1]).then(function(r){if(!r.ok)throw new Error(m[0]+" "+r.status);return r.arrayBuffer();})
 .then(function(b){A[m[0]]=new Uint8Array(b);});}));}
-var rest=[["cotta_garage.glb","models/cotta_garage.glb?h=9ae479f422"],["cotta_secret.glb","models/cotta_secret.glb?h=5893e8814d"],["cotta_shop.glb","models/cotta_shop.glb?h=511b735f9f"],["cotta_techno.glb","models/cotta_techno.glb?h=b2d830aa6a"],["alieno_pelle.glb","models/alieno_pelle.glb?h=37ce412953"],["balestra_pelle.glb","models/balestra_pelle.glb?h=1b57c99225"],["ballerini_pelle.glb","models/ballerini_pelle.glb?h=e4898a8f85"],["braccio_pelle.glb","models/braccio_pelle.glb?h=db2840eda5"],["crono_pelle.glb","models/crono_pelle.glb?h=f0b08d6ba1"],["drago_pelle.glb","models/drago_pelle.glb?h=f28204aa9e"],["fuoco_pelle.glb","models/fuoco_pelle.glb?h=63ca23130a"],["giostraio_pelle.glb","models/giostraio_pelle.glb?h=11e47916be"],["ruota_pelle.glb","models/ruota_pelle.glb?h=093578a64d"],["soldato_pelle.glb","models/soldato_pelle.glb?h=c1663bed45"],["stakanov_pelle.glb","models/stakanov_pelle.glb?h=e501fda775"],["stregone_pelle.glb","models/stregone_pelle.glb?h=45cd884ecc"]],more=function(){return get(rest);};
+var rest=[["cotta_garage.glb","models/cotta_garage.glb?h=9ae479f422"],["cotta_secret.glb","models/cotta_secret.glb?h=5893e8814d"],["cotta_shop.glb","models/cotta_shop.glb?h=511b735f9f"],["cotta_techno.glb","models/cotta_techno.glb?h=b2d830aa6a"],["alieno_pelle.glb","models/alieno_pelle.glb?h=37ce412953"],["balestra_pelle.glb","models/balestra_pelle.glb?h=1b57c99225"],["ballerini_pelle.glb","models/ballerini_pelle.glb?h=e4898a8f85"],["braccio_pelle.glb","models/braccio_pelle.glb?h=db2840eda5"],["crono_pelle.glb","models/crono_pelle.glb?h=f0b08d6ba1"],["drago_pelle.glb","models/drago_pelle.glb?h=f28204aa9e"],["fuoco_pelle.glb","models/fuoco_pelle.glb?h=63ca23130a"],["ghennon_pelle.glb","models/ghennon_pelle.glb?h=ed6603d0eb"],["giostraio_pelle.glb","models/giostraio_pelle.glb?h=11e47916be"],["ruota_pelle.glb","models/ruota_pelle.glb?h=093578a64d"],["soldato_pelle.glb","models/soldato_pelle.glb?h=c1663bed45"],["stakanov_pelle.glb","models/stakanov_pelle.glb?h=e501fda775"],["stregone_pelle.glb","models/stregone_pelle.glb?h=45cd884ecc"]],more=function(){return get(rest);};
 window.__BV_ASSETS_READY=get([["mani_metahuman.glb","models/mani_metahuman.glb?h=c1b77793f2"],["palestra_cotta.glb","models/palestra_cotta.glb?h=69862d9ff5"],["dominique_pelle.glb","models/dominique_pelle.glb?h=fa599f4095"],["fumo_pelle.glb","models/fumo_pelle.glb?h=6b667f3f80"],["ivo_pelle.glb","models/ivo_pelle.glb?h=b145ca036e"],["tifosi_pelle.glb","models/tifosi_pelle.glb?h=4b2dd63fcd"]]);
 window.__BV_ASSETS_ALL=window.__BV_ASSETS_READY.then(more,function(e){return more().then(function(){throw e;});});
 window.__BV_ASSETS_ALL.then(function(){window.__BV_ASSETS_DONE=true;},function(){});})();
@@ -486,8 +486,6 @@ window.__BV_ASSETS_ALL.then(function(){window.__BV_ASSETS_DONE=true;},function()
   }
   #devjump button:hover { background: rgba(30,40,60,.85); }
   #devjump button:active { transform: scale(.9); }
-  /* scritta piccola al posto dell'icona (START = prologo nel giardino) */
-  #devjump button.dj-text { font-size: 8.5px; font-weight: 800; letter-spacing: .4px; font-family: inherit; }
   /* drago ROSSO: l'emoji è verde su ogni sistema, il filtro la ricolora */
   #devjump-dragon span { filter: brightness(.75) grayscale(1) sepia(1) saturate(7) hue-rotate(-45deg); pointer-events: none; }
   /* immagine al posto dell'emoji (Dominique, disegnata da 10d) */
@@ -761,6 +759,7 @@ window.__BV_ASSETS_ALL.then(function(){window.__BV_ASSETS_DONE=true;},function()
   }
   #devbuy button:hover { background: rgba(60,40,20,.85); }
   #devbuy button:active { transform: scale(.9); }
+  #devbuy #devbuy-ballwheel svg { width: 28px; height: 28px; pointer-events: none; }
   #devbuy #devbuy-wheel svg { width: 28px; height: 28px; pointer-events: none; }
   /* tasto $: fa comparire il portale dello shop (13-portal) */
   #devbuy #devbuy-portal { color: #35ff7a; font-size: 21px; font-weight: 700; }
@@ -1824,6 +1823,8 @@ window.__BV_ASSETS_ALL.then(function(){window.__BV_ASSETS_DONE=true;},function()
   }
   /* riga "come si attiva": blu per Ivo, rosso per Dominique (= colore della palla) */
   #mainmenu .mm-balls-ab p.mm-balls-ab-how { color: var(--ball-col); }
+  /* palla annunciata ma non ancora pronta (Ghennon) */
+  #mainmenu .mm-balls-soon { font-size: max(20px, calc(34 * var(--u))); font-weight: 800; font-style: italic; letter-spacing: .06em; color: var(--ball-col); }
 
   /* destra: statistiche, rosa, SELEZIONA */
   #mainmenu .mm-balls-side {
@@ -2254,6 +2255,16 @@ html.no-powers #trunk-badge, html.no-powers #trunk-ring,
 html.no-powers #slingtoggle, html.no-powers #devbuy-stone,
 html.no-powers #devbuy-minigun, html.no-powers #devbuy-trunk,
 html.no-powers #ultsprite { display: none !important; }
+
+/* RUOTA DELLE PALLE (11f-ball-wheel.js): la ruota è disegnata nel canvas; questo
+   strato prende i tocchi e, da aperta, l'HUD sparisce per non coprirla. */
+#ballwheel { position: fixed; inset: 0; z-index: 55; display: none; touch-action: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+#ballwheel.on { display: block; }
+html.ball-wheel #hud, html.ball-wheel #devjump, html.ball-wheel #devbuy, html.ball-wheel #devbuy-stone,
+html.ball-wheel #devbuy-minigun, html.ball-wheel #devbuy-trunk, html.ball-wheel #devbuy-tutorial,
+html.ball-wheel #slingshot-badge, html.ball-wheel #warmup-ring, html.ball-wheel #stone-badge, html.ball-wheel #stone-ring,
+html.ball-wheel #minigun-badge, html.ball-wheel #minigun-ring, html.ball-wheel #trunk-badge, html.ball-wheel #trunk-ring,
+html.ball-wheel #slingtoggle, html.ball-wheel #ultsprite { visibility: hidden !important; }
 </style>
 <style>/* prepara-gioco-sito: UI dev nascosta */
 .ss-dev{display:none!important}
@@ -2643,6 +2654,6 @@ html.no-powers #ultsprite { display: none !important; }
   </div>
 </div>
 <script src="vendor/three.min.js"></script>
-<script src="gioco/gioco.js?h=6753ef3ade"></script>
+<script src="gioco/gioco.js?h=586fcfb6dd"></script>
 <script>if("serviceWorker" in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));</script>
 </body></html>
