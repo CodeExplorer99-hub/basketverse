@@ -13,7 +13,7 @@ window.__BV_MOBILE_CAM__=matchMedia("(pointer:coarse)").matches;})();</script>
 <meta name="theme-color" content="#04060a">
 <title>BasketVerse — Prima Persona</title>
 <link rel="preload" as="script" href="vendor/three.min.js">
-<link rel="preload" as="script" href="gioco/gioco.js?h=80805dd9f2">
+<link rel="preload" as="script" href="gioco/gioco.js?h=5d2870d2be">
 <link rel="icon" href="icon/icon-64.png">
 <link rel="apple-touch-icon" href="icon/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -309,6 +309,7 @@ window.__BV_ASSETS_ALL.then(function(){window.__BV_ASSETS_DONE=true;},function()
   #ultsprite.dominique { --a: 255, 40, 20; --b: 170, 0, 14; }
   #ultsprite.crono { --a: 164, 92, 255; --b: 106, 24, 224; }
   #ultsprite.stakanov { --a: 255, 180, 40; --b: 255, 120, 16; }
+  #ultsprite.ghennon { --a: 60, 255, 90; --b: 15, 168, 56; }
   #ultsprite.show { display: block; animation: usIn .4s cubic-bezier(.2, 1.6, .4, 1); }
   #ultsprite img {
     position: absolute; inset: 0; width: 100%; height: 100%;
@@ -2288,7 +2289,7 @@ html.ball-wheel #slingtoggle, html.ball-wheel #ultsprite { visibility: hidden !i
   <button id="devjump-dragon" title="DEV: medioevo + boss fight del DRAGO (subito con la balestra in mano)"><span>🐉</span></button>
   <button id="devjump-bh" class="dj-img" title="DEV: DOMINIQUE con l'abilità carica (buco nero: tocca lo sprite sopra la barra del tiro, poi tira)"><img alt=""></button>
   <button id="devjump-stak" class="dj-img" title="DEV: STAKANOV con l'abilità carica (tocca lo sprite sopra la barra del tiro)"><img alt=""></button>
-  <button id="devjump-ghennon" class="dj-img" title="DEV: GHENNON con la sua abilità (tira, poi trascina il dito per guidare la palla in volo)"><img alt=""></button>
+  <button id="devjump-ghennon" class="dj-img" title="DEV: GHENNON con l'abilità carica (tocca lo sprite sopra la barra del tiro, poi tira e trascina il dito per guidare la palla in volo)"><img alt=""></button>
   <button id="devjump-points"title="DEV: +1000 punti" style="font-size:22px;font-weight:700;line-height:1">+</button>
   <!-- ▲▲▲ FINE DEV SHORTCUTS TEMPORANEE ▲▲▲ -->
 </div>
@@ -2691,6 +2692,6 @@ html.ball-wheel #slingtoggle, html.ball-wheel #ultsprite { visibility: hidden !i
   </div>
 </div>
 <script src="vendor/three.min.js"></script>
-<script src="gioco/gioco.js?h=80805dd9f2"></script>
+<script src="gioco/gioco.js?h=5d2870d2be"></script>
 <script>if("serviceWorker" in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));</script>
 </body></html>

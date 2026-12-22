@@ -26364,14 +26364,14 @@ yield;
    file (place, seam). Se il file manca: arancione semplice.
 
    È un ASPETTO del compagno (08k): Companion.addLook("ghennon").
-   Abilità passiva (si guida in volo con le trascinate): 08k8-ghennon-curl.js.
+   Abilità da attivare (30 s: si guida in volo con le trascinate): 08k8-ghennon-curl.js.
    Hitbox = la sfera ball.r: muso, occhi e sedere sono grafica.
    Frame locale: +z = faccia, +y = su, +x = a destra per chi lo guarda.
    Unità: R = ball.r. Le misure della faccia sono in proiezione frontale
    (x, y dell'immagine divisi per il raggio), specchiate: u = |x|.
 
    DEV: tasto in alto a sinistra #devjump-ghennon (hud.html): clic = la palla
-   diventa Ghennon con l'abilità subito attiva. In basso a destra
+   diventa Ghennon con l'abilità già CARICA. In basso a destra
    #devbuy-ghennon (dal 2026-12-22 al posto di quello della palla nera): clic =
    Ghennon, di nuovo = torna il compagno. Ghennon.update(dt, t) dal loop.
    ============================================================ */
@@ -26714,12 +26714,13 @@ const Ghennon = (function () {
   Companion.addLook("ghennon", { group: grp, body, mat: bodyMat });
 
   /* ▼ DEV — tasto in alto a sinistra (#devjump-ghennon, hud.html): la palla diventa
-     GHENNON, con l'abilità subito attiva (passiva, 08k8). strip-dev toglie il tasto. ▼ */
+     GHENNON, con l'abilità già CARICA (08k8). strip-dev toglie il tasto. ▼ */
   const devEl = document.getElementById("devjump-ghennon");
   if (devEl) {
     devEl.addEventListener("click", (e) => {
       e.stopPropagation();
       Companion.setLook("ghennon");
+      BallUltimate.fill();
     });
     setTimeout(() => PelleCotta.quandoPronta("ghennon", () => {
       try { devEl.querySelector("img").src = Companion.portrait(64, "ghennon"); } catch (e) { console.warn("icona dev di Ghennon:", e); }
@@ -26749,13 +26750,20 @@ const Ghennon = (function () {
 
 yield;
 /* ============================================================
-   GHENNON — ABILITÀ PASSIVA: SI GUIDA IN VOLO (tipo curling)
+   GHENNON — ABILITÀ: SI GUIDA IN VOLO (tipo curling)
    ------------------------------------------------------------
    Richieste dell'utente (2026-12-22): trascinando più volte il dito sullo
    schermo durante il tiro (stacca e rimetti) la palla devia leggermente in
-   quella direzione, influenza 20%; sempre attiva, niente ultimate. Per dare il
-   tempo di farlo la palla tirata va il 20% più piano, e a ogni trascinata
-   lampeggia di VERDE.
+   quella direzione, influenza 20%. Per dare il tempo di farlo la palla tirata
+   va il 20% più piano, e a ogni trascinata lampeggia di VERDE.
+   Dal 2026-12-23 NON è più passiva: si carica e si ATTIVA come quella delle altre
+   palle (BallUltimate 10c, sprite 10e) e dura 30 secondi veri; da spenta Ghennon
+   è una palla normale.
+
+   - DURATA: vale per ogni tiro PARTITO mentre è attiva, fino a dove atterra,
+     anche se intanto i 30 secondi finiscono. Viaggio col portale = finita
+     (TIMED_POWERUP_TIMERS, 10b). Nel suo tutorial (08k9) i tiri si guidano
+     senza consumare la carica, finché il giocatore non ci riesce.
 
    - PIÙ PIANO: si rallenta il TEMPO della sola palla (12-loop: fisica, tempo
      del tiro, rotazione), quindi la parabola è identica a quella mirata. Dura
@@ -26768,14 +26776,18 @@ yield;
    - TOCCO SECCO (senza trascinare): riprende la palla come sempre, ma quando si
      alza il dito (tapForNextShot, 09-input_2: 1,5 s dal tiro).
 
+   GhennonCurl.start()        parte: 30 s (tocco sullo sprite, 10c)
+   GhennonCurl.active()       in corso
    GhennonCurl.timeK()        velocità del tempo della palla: 1 = normale
    GhennonCurl.step(dt)       dal loop, prima della fisica (secondi della palla)
-   GhennonCurl.update(dt)     dal loop, dopo Companion.update: lampeggio
+   GhennonCurl.update(dt, realDt)   dal loop, dopo Companion.update: lampeggio, e i
+                              30 s coi secondi veri
    GhennonCurl.down/move/up   dagli eventi di 09-input_2: true = gesto suo
    GhennonCurl.canSteer/pressed/swipes   per il suo tutorial (08k9): si può guidare
                               adesso, dito appoggiato, trascinate di questo tiro
    ============================================================ */
 const GHENNON_CURL = {
+  secs: 30,           // durata in secondi veri
   slow: 0.8,          // velocità della palla tirata (−20%)
   influence: 0.2,     // tetto di tutte le trascinate insieme, in quota della velocità di lancio
   perSwipe: 0.04,     // quota di una trascinata: cinque nella stessa direzione = tetto
@@ -26784,22 +26796,27 @@ const GHENNON_CURL = {
   flash: 0.5,         // durata del lampeggio (s)
   blinks: 2           // lampi per trascinata
 };
+game.ghennonTimer = 0;
 
 const GhennonCurl = (function () {
   const C = GHENNON_CURL;
   const mat = Ghennon.body.material, baseColor = mat.color.clone();
   const TINT = new T.Color(0.22, 1.0, 0.28), GLOW = new T.Color(0.05, 1.0, 0.16);
   let shotId = -1, v0 = 0, landed = false, count = 0;
+  let on = false;                        // questo tiro si guida: partito ad abilità attiva (o nel tutorial)
   const total = new T.Vector3(), pend = new T.Vector3(), was = new T.Vector3();   // coordinate della fisica
   let press = null;                      // { id, x, y, done } dito appoggiato
   let flashT = 0;
 
-  const inAir = () => Companion.look() === "ghennon" && Companion.isShown() && !game.minigunOn &&
+  const active = () => game.ghennonTimer > 0;
+  function start() { game.ghennonTimer = C.secs; }
+  const inAir = () => on && Companion.look() === "ghennon" && Companion.isShown() && !game.minigunOn &&
     (ball.state === "flying" || ball.state === "done");
   // tiro nuovo: velocità di lancio e spinte da capo
   function sync() {
     if (ball.state !== "flying" || shotId === level.shotId) return;
     shotId = level.shotId;
+    on = active() || GhennonTalk.teaching();
     v0 = Math.hypot(ball.vx, ball.vy, ball.vz);
     landed = false; count = 0;
     total.set(0, 0, 0); pend.set(0, 0, 0);
@@ -26860,7 +26877,8 @@ const GhennonCurl = (function () {
     return true;
   }
 
-  function update(dt) {
+  function update(dt, realDt) {
+    if (active()) game.ghennonTimer = Math.max(0, game.ghennonTimer - realDt);
     if (flashT <= 0) return;
     flashT = Math.max(0, flashT - dt);
     const s = Math.sin(Math.PI * C.blinks * (1 - flashT / C.flash)), k = flashT > 0 ? s * s : 0;
@@ -26869,7 +26887,7 @@ const GhennonCurl = (function () {
     else if (!Companion.isShown()) mat.emissive.set(0, 0, 0);   // da visibile lo riscrive Companion a ogni frame
   }
 
-  return { timeK, step, update, down, move, up, total, flash: () => flashT,
+  return { start, active, timeK, step, update, down, move, up, total, flash: () => flashT,
            canSteer, pressed: () => !!press, swipes: () => count };
 })();
 
@@ -26887,7 +26905,8 @@ yield;
       destra, staccando ogni volta.
    3. Finito il dialogo si gioca: il dito torna a ogni tiro di Ghennon, finché
       si può guidare (08k8), e sparisce per sempre quando il giocatore ci riesce
-      (DONE_SWIPES trascinate nello stesso tiro).
+      (DONE_SWIPES trascinate nello stesso tiro). Fino ad allora i suoi tiri si
+      guidano GRATIS: niente sprite da toccare, niente carica consumata (08k8).
    Una volta per salvataggio (SaveSlots); il tutorial solo coi consigli accesi
    (bh_tipsOn). Parte a palla in mano, mai sopra un altro dialogo né in mezzo a
    uno scontro. Palla o livello cambiati a metà: ricomincia la volta dopo.
@@ -33293,7 +33312,7 @@ function burstPowerupsFrom(px, py, pz) {
    quindi vale per qualsiasi viaggio tramite portale.
    NUOVO potenziamento a tempo = aggiungere qui il suo timer. Basta.
    ============================================================ */
-const TIMED_POWERUP_TIMERS = ["aimGuideTimer", "fireballTimer", "magnetBoostTimer", "hoopWidenTimer", "tripleHoopTimer", "cronoTimer"];
+const TIMED_POWERUP_TIMERS = ["aimGuideTimer", "fireballTimer", "magnetBoostTimer", "hoopWidenTimer", "tripleHoopTimer", "cronoTimer", "ghennonTimer"];
 
 function resetTimedPowerups() {
   // spegne ogni effetto a tempo attivo
@@ -33377,6 +33396,11 @@ yield;
    (CronoTime, 01d). Fino alla fine dell'effetto lo sprite non ricompare. Mai nell'1 contro 1 online:
    il tempo dell'avversario non si può cambiare.
 
+   GHENNON (08k7, utente 2026-12-23: prima era passiva): stessa carica e stesso
+   sprite, aura VERDE (il colore del suo lampeggio); il tocco accende per 30 secondi
+   la guida in volo con le trascinate (GhennonCurl, 08k8). Fino alla fine dell'effetto
+   lo sprite non ricompare.
+
    Carica: game.ultCharge = { palla: 0..1 }, salvata nello slot (11d3).
    Usata = quella palla riparte da 0.
 
@@ -33439,7 +33463,9 @@ const BallUltimate = (function () {
     crono: { a: new T.Color(0.52, 0.12, 1.0), b: new T.Color(0.30, 0.02, 0.72), rim: new T.Color(0.86, 0.66, 1.0),
       ma: new T.Color(0xa45cff), mb: new T.Color(0x6a18e0) },
     stakanov: { a: new T.Color(1.0, 0.62, 0.08), b: new T.Color(1.0, 0.36, 0.02), rim: new T.Color(1.0, 0.88, 0.55),
-      ma: new T.Color(0xffb020), mb: new T.Color(0xff7a10) }
+      ma: new T.Color(0xffb020), mb: new T.Color(0xff7a10) },
+    ghennon: { a: new T.Color(0.08, 1.0, 0.22), b: new T.Color(0.0, 0.55, 0.12), rim: new T.Color(0.70, 1.0, 0.72),
+      ma: new T.Color(0x3cff5a), mb: new T.Color(0x0fa838) }
   };
   const auraU = { uTime: { value: 0 }, uOpen: { value: 0 },
     uColA: { value: new T.Color() }, uColB: { value: new T.Color() }, uRim: { value: new T.Color() } };
@@ -33575,7 +33601,7 @@ const BallUltimate = (function () {
   const charge = () => game.ultCharge[Companion.look()] || 0;
   const ready = () => charge() >= 1;
   function setCharge(v, id) { game.ultCharge[id || Companion.look()] = v > 0.9999 ? 1 : v; }   // 7 volte 1/7 = piena
-  function addCharge(v) { if (!ready() && Companion.look() !== "ghennon") setCharge(charge() + v); }
+  function addCharge(v) { if (!ready()) setCharge(charge() + v); }
   // SALVATAGGIO: tutte le palle; gli slot vecchi avevano una carica sola (canestri su 20): va alla palla in uso
   const save = () => Object.assign({}, game.ultCharge);
   function load(r) {
@@ -33584,9 +33610,9 @@ const BallUltimate = (function () {
     if (r.ultCharge && typeof r.ultCharge === "object") for (const id of Companion.lookNames()) setCharge(ok(r.ultCharge[id]), id);
     else setCharge(ok(r.ultBaskets / 20));
   }
-  const usable = () => ready() && Companion.look() !== "ghennon" && (Companion.look() !== "crono" || cronoFree()) &&
-    (Companion.look() !== "stakanov" || HoopKit.canStart());
-  // GHENNON (08k7): niente ultimate, la sua abilità è passiva (si guida in volo, 08k8)
+  const usable = () => ready() && (Companion.look() !== "crono" || cronoFree()) &&
+    (Companion.look() !== "stakanov" || HoopKit.canStart()) && (Companion.look() !== "ghennon" || !GhennonCurl.active());
+  // GHENNON: non mentre la guida in volo è già accesa (08k8)
   // STAKANOV: solo dove il canestro si può smontare (10d3; mare: solo con lo scoglio, 15e3; spazio e arena da decidere)
   // CRONO: non mentre il tempo è già cambiato, non contro un avversario vero (orologio di rete)
   const cronoFree = () => !CronoTime.active() && !(level.current === arenaLevel && arenaLevel.online);
@@ -33632,7 +33658,8 @@ const BallUltimate = (function () {
   }
   // tocco sullo sprite: IVO = portale dei potenziamenti; DOMINIQUE = armata, la scena
   // parte al tiro (BallDrop, 10d); CRONO = si accendono le frecce, si sceglie toccandone una (Crono, 08k6);
-  // STAKANOV = il canestro si smonta in tre pezzi da rimontare altrove (HoopKit, 10d3)
+  // STAKANOV = il canestro si smonta in tre pezzi da rimontare altrove (HoopKit, 10d3);
+  // GHENNON = per 30 secondi si guida in volo (GhennonCurl, 08k8)
   function tapSprite() {
     if (!spriteWanted()) return false;
     if (Companion.look() === "nera") BallDrop.arm();
@@ -33640,6 +33667,11 @@ const BallUltimate = (function () {
     else if (Companion.look() === "stakanov") {
       if (!HoopKit.start()) return false;
       consume();
+    }
+    else if (Companion.look() === "ghennon") {
+      GhennonCurl.start();
+      consume();
+      Haptics.pulse(90);
     }
     else activate();
     return true;
@@ -34913,8 +34945,8 @@ yield;
      se ci prova compare una LINEA ROSSA dritta ai piedi dell'asta: l'asta ci si
      ferma contro e non la supera; lasciata sulla linea si pianta lì (2026-12-22);
    - mentre si trascina un pezzo la VISUALE lo segue esattamente, senza un limite di
-     lato (2026-12-22, lookFollow); incastrato il pezzo si centra ALL'ISTANTE sulla
-     zona di quelli rimasti (lookAtRest); montato l'ultimo resta girata verso il canestro finché lui non torna al suo posto;
+     lato (2026-12-22, lookFollow); incastrato il pezzo si sposta SUBITO verso la
+     zona di quelli rimasti, scorrendo e mai a scatto (2026-12-23, lookAtRest); montato l'ultimo resta girata verso il canestro finché lui non torna al suo posto;
    - i pezzi fluttuano con una FISICA LORO (drift), non troppo lontani dalla zona
      del canestro ma nemmeno nello stesso punto (STAK.near / STAK.far);
    - MARE: solo se ci si arriva con Stakanov c'è uno SCOGLIO tondo (15e3), l'unico
@@ -34953,6 +34985,7 @@ const STAK = {
   holdH: 0.9,           // m: altezza dell'asta a cui la tiene il dito
   lookPole: 0.4,        // la visuale segue il dito 1 a 1; solo in su/giù con l'asta meno: lì pochi gradi sono tutto il campo
   lookEase: 20,         // 1/s: quanto è pronta a seguirlo (quasi subito: toglie solo il tremolio del dito)
+  panSecs: 0.35,        // s: incastrato un pezzo, la visuale scorre verso quelli rimasti (+0,1 s per rad di strada)
   edge: 0.76,           // oltre questa parte di mezzo schermo il dito non ha più strada: la visuale continua a girare...
   edgeSpeed: 2.4,       // ...fino a così (rad/s) col dito sul bordo
   near: 1.3,            // m: i pezzi fluttuano almeno così lontano dal centro del canestro...
@@ -35029,6 +35062,7 @@ const HoopKit = (function () {
   const finger = { x: 0, y: 0, x0: 0, y0: 0 };
   const look = { yaw0: 0, pitch0: 0, az0: 0, el0: 0, nx0: 0 };   // visuale e dito alla presa (lookFollow)
   let rest = null;                // visuale di quando si è preso il pezzo: { yaw, pitch, left = base lasciata da noi }
+  let pan = null;                 // visuale che scorre verso i pezzi rimasti: { yaw0, pitch0, yaw, pitch, k, secs }
   let homeLook = null;            // visuale di quando il canestro era al suo posto: ci si torna con lui (goBack)
   // dove andrebbe l'asta (coord. fisiche); ok = lì si pianta; near = il dito la vuole troppo vicina: sta ferma sulla linea rossa
   const spot = { ok: false, near: false, depth: 0, x: 0, z: 0, y: 0, fx: 0, fz: 1 };
@@ -35308,20 +35342,30 @@ const HoopKit = (function () {
     game.viewPitch += (game.camBasePitch - game.viewPitch) * k;
   }
   function lookRelease(to) {               // to = visuale a cui tornare; null = resta qui
+    pan = null;
     if (to) game.viewYaw = to.yaw + Math.atan2(Math.sin(game.viewYaw - to.yaw), Math.cos(game.viewYaw - to.yaw));   // per la via breve
     game.camBaseYaw = to ? to.yaw : game.viewYaw;
     game.camBasePitch = to ? to.pitch : game.viewPitch;
     rest.left = game.camBaseYaw;
   }
-  function lookAtRest() {                  // subito sulla zona dei pezzi ancora da montare (inverso di cameraNormalLook, 12-loop)
+  function lookAtRest() {                  // parte verso la zona dei pezzi ancora da montare (inverso di cameraNormalLook, 12-loop)
     _w.set(0, 0, 0);
     for (let i = stage; i < 3; i++) _w.add(PIECES[i].pos);
     _w.divideScalar(3 - stage).sub(camera.position);
     _v.copy(camTargetCur).sub(camera.position);
-    const yaw = Math.atan2(_w.x, _w.z) - Math.atan2(_v.x, _v.z) - baseYaw();
-    game.viewYaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
-    game.viewPitch = viewPitchClamp(Math.atan2(_w.y, Math.hypot(_w.x, _w.z)) - Math.atan2(_v.y, Math.hypot(_v.x, _v.z)));
-    lookRelease(null);
+    const turn = Math.atan2(_w.x, _w.z) - Math.atan2(_v.x, _v.z) - baseYaw();
+    const yaw = Math.atan2(Math.sin(turn), Math.cos(turn));          // entro mezzo giro
+    const pitch = viewPitchClamp(Math.atan2(_w.y, Math.hypot(_w.x, _w.z)) - Math.atan2(_v.y, Math.hypot(_v.x, _v.z)));
+    lookRelease({ yaw, pitch });
+    pan = { yaw0: game.viewYaw, pitch0: game.viewPitch, yaw, pitch, k: 0, secs: STAK.panSecs + 0.1 * Math.abs(yaw - game.viewYaw) };
+  }
+  function lookPan(dt) {                   // parte e arriva morbida, stesso tempo su PC e telefono
+    if (held || drag.active || game.camMove || game.camBaseYaw !== pan.yaw) { pan = null; return; }   // la visuale l'ha presa il giocatore
+    pan.k = Math.min(1, pan.k + dt / pan.secs);
+    const k = smooth(pan.k);
+    game.viewYaw = pan.yaw0 + (pan.yaw - pan.yaw0) * k;
+    game.viewPitch = pan.pitch0 + (pan.pitch - pan.pitch0) * k;
+    if (pan.k >= 1) pan = null;
   }
   const touchOf = (list) => { for (const t of list) if (t.identifier === fingerId) return t; return null; };
 
@@ -35493,7 +35537,7 @@ const HoopKit = (function () {
   }
   function snapHome() {
     if (phase === "idle" && !home) return;
-    held = false; rest = homeLook = null;
+    held = false; rest = homeLook = pan = null;
     tidy();
     restoreHome();
     phase = "idle"; upT = -1;
@@ -35602,6 +35646,7 @@ const HoopKit = (function () {
       }
       if (T0 >= STAK.scatter) { phase = "build"; T0 = 0; shownSec = -1; }
     } else if (phase === "build") {
+      if (pan) lookPan(dt);
       PIECES.forEach((p, i) => {
         if (i < stage) {                                         // montato (o in arrivo)
           mountPose(p, _w, _q);
@@ -35666,7 +35711,7 @@ yield;
    FINISCE LA BARRA DEL TIRO (in cima al misuratore POWER, #powerwrap),
    circondato da un'AURA colorata: BLU per IVO (palla iniziale, 08k),
    ROSSA per DOMINIQUE (palla nera, 08k2), VIOLA per CRONO (08k6),
-   AMBRA per STAKANOV (08k5). Gli sprite li ho disegnati io,
+   AMBRA per STAKANOV (08k5), VERDE per GHENNON (08k7). Gli sprite li ho disegnati io,
    a pixel, qui sotto (ultSpritePixels: puro calcolo, niente immagini).
 
    Compare quando l'abilità è PRONTA e si può usare (BallUltimate.canFire,
@@ -35674,18 +35719,18 @@ yield;
    sullo sprite = attivazione (prende il posto del vecchio tocco sulla palla):
    IVO → portale dei potenziamenti; DOMINIQUE → armata, la scena del buco
    nero parte al tiro (10d); CRONO → si accendono le frecce (08k6);
-   STAKANOV → il canestro si smonta (10d3).
+   STAKANOV → il canestro si smonta (10d3); GHENNON → 30 s di guida in volo (08k8).
 
    UltSprite.update(dt, look, show)   dal BallUltimate.update (10c)
    ============================================================ */
 
 /* Pixel dello sprite: N×N RGBA (Uint8ClampedArray), fondo trasparente.
    name = "celeste" (IVO) | "nera" (DOMINIQUE) | "crono" (CRONO) |
-   "stakanov" (STAKANOV). Funzione pura. */
+   "stakanov" (STAKANOV) | "ghennon" (GHENNON). Funzione pura. */
 function ultSpritePixels(name) {
   const N = 36;
   const out = new Uint8ClampedArray(N * N * 4);
-  const nera = name === "nera", crono = name === "crono", stak = name === "stakanov";
+  const nera = name === "nera", crono = name === "crono", stak = name === "stakanov", ghen = name === "ghennon";
   const hex = (h) => [(h >> 16) & 255, (h >> 8) & 255, h & 255];
   const P = nera ? {
     body: [0x6c6c7a, 0x474752, 0x2e2e36, 0x1c1c22, 0x111115].map(hex),
@@ -35696,11 +35741,16 @@ function ultSpritePixels(name) {
   } : stak ? {
     body: [0xfff0a0, 0xffd23f, 0xe8ad1c, 0xb87d0e, 0x855607].map(hex),
     line: hex(0x2a1a04), seam: hex(0x3a2504), rim: hex(0xd88a10), rim2: hex(0xffd77a)
+  } : ghen ? {
+    body: [0xf8b860, 0xe89238, 0xd07a26, 0xa8591a, 0x7c3e10].map(hex),
+    line: hex(0x1c0c03), seam: hex(0xffd61f), rim: hex(0x2fae46), rim2: hex(0x9dffaa)
   } : {
     body: [0xffd592, 0xffa04a, 0xea6c20, 0xb4460f, 0x82300a].map(hex),
     line: hex(0x2a0f04), seam: hex(0x3a1405), rim: hex(0x4a5cff), rim2: hex(0x8fb0ff)
   };
-  const cx = 18, cy = nera || crono ? 19 : stak ? 21.6 : 22.6, r = 12.4;
+  const cx = 18, cy = nera || crono || ghen ? 19 : stak ? 21.6 : 22.6, r = 12.4;
+  const SPOTS = [[-4.4, -8.6, 1.7], [4.6, -8.6, 1.7], [-8.2, -5.6, 1.5], [8.4, -5.4, 1.5], [-2.2, -6, 1.1], [2.8, -5.8, 1.1],
+    [-9, 3.4, 1.5], [9, 3.4, 1.5], [-7.4, 6.8, 1.7], [7.4, 6.8, 1.7], [-3.6, 9.4, 1.5], [3.8, 9.4, 1.5], [-5, 3.8, 1.1], [5, 3.8, 1.1]];   // macchie di GHENNON: x, y dal centro, raggio
   const BAYER = [0, 0.5, 0.75, 0.25];
   const put = (x, y, c, a = 255) => {
     if (x < 0 || y < 0 || x >= N || y >= N) return;
@@ -35715,7 +35765,7 @@ function ultSpritePixels(name) {
     const t = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / (vx * vx + vy * vy)));
     return Math.hypot(px - (ax + vx * t), py - (ay + vy * t));
   };
-  const antennae = nera || crono || stak ? [] : [-1, 1].map((s) => ({
+  const antennae = nera || crono || stak || ghen ? [] : [-1, 1].map((s) => ({
     pts: [[cx + s * 4.2, cy - r + 2.5], [cx + s * 4.8, cy - r - 2.6], [cx + s * 6.2, cy - r - 5.0], [cx + s * 8.4, cy - r - 6.3]],
     tip: [cx + s * 9.4, cy - r - 6.9]
   }));
@@ -35748,8 +35798,15 @@ function ultSpritePixels(name) {
     const lam = nx * L[0] + ny * L[1] + nz * L[2];
     const v = lam + dith * 0.22;
     let c = v > 0.93 ? P.body[0] : v > 0.66 ? P.body[1] : v > 0.36 ? P.body[2] : v > 0.08 ? P.body[3] : P.body[4];
+    // GHENNON: macchie di leopardo (rosette: anello scuro, centro bruciato), niente grana
+    if (ghen) {
+      for (const [mx, my, mr] of SPOTS) {
+        const q = Math.hypot(px - cx - mx, py - cy - my);
+        if (q < mr) { c = q < mr - 1.1 ? P.body[4] : hex(0x26140a); break; }
+      }
+    }
     // grana a puntini (radi, sulla parte in luce)
-    if ((((x * 73856093) ^ (y * 19349663)) >>> 0) % 9 === 0 && v > 0.36 && v < 0.93) c = P.body[Math.min(4, (v > 0.66 ? 2 : 3))];
+    else if ((((x * 73856093) ^ (y * 19349663)) >>> 0) % 9 === 0 && v > 0.36 && v < 0.93) c = P.body[Math.min(4, (v > 0.66 ? 2 : 3))];
     // riflesso dell'aura sul bordo in basso a destra
     if (d > r - 2.3 && nx + ny > 0.55) c = d > r - 1.7 ? P.rim2 : P.rim;
     // cuciture: equatore + curve ai lati (+ meridiano in mezzo per DOMINIQUE);
@@ -35759,6 +35816,10 @@ function ultSpritePixels(name) {
     let seam = Math.abs(ny) * r < 0.6 && Math.abs(dy) < 0.6;
     for (const psi of curves) if (Math.abs(Math.sin(lon - psi)) * rho < 0.62 && Math.cos(lon - psi) > 0) seam = true;
     if (crono && Math.abs(Math.abs(ny) - (0.76 - 0.32 * nx * nx)) * r < 0.55) seam = true;
+    // GHENNON: riga in mezzo (in alto fino agli occhi, in basso sotto la bocca), ai lati
+    // l'equatore e i due archi; la faccia in mezzo resta libera
+    if (ghen) seam = (Math.abs(dx) < 1 && (dy < -2 || dy > 8.6)) || (Math.abs(dy + 0.5) < 0.6 && Math.abs(dx) > 9.6) ||
+      Math.abs(Math.abs(ny) - (0.90 - 0.62 * nx * nx)) * r < 0.5 && Math.abs(dx) > 1;
     if (seam) c = P.seam;
     put(x, y, c);
   }
@@ -35853,7 +35914,34 @@ function ultSpritePixels(name) {
     const my = Math.round(cy + 6);
     for (let x = cx - 4; x < cx + 4; x++) put(x, my, P.line);
   };
+  /* OCCHI di GHENNON: avorio, iride marrone, schiacciati da un'arcata pesante che
+     scende verso il naso; BOCCA chiusa con gli angoli all'ingiù */
+  const grumpyEye = (s) => {
+    const ex = cx + s * 5.4, ey = cy - 0.6;
+    for (let y = Math.floor(ey - 6); y <= Math.ceil(ey + 4); y++)
+      for (let x = Math.floor(ex - 6); x <= Math.ceil(ex + 6); x++) {
+        const px = x + 0.5 - ex, py = y + 0.5 - ey, inward = -px * s;
+        const lid = -1.5 + inward * 0.42;                       // filo della palpebra
+        if (Math.abs(px) < 4.9 && py < lid && py > lid - 3.1) {   // arcata
+          put(x, y, py > lid - 1 ? P.line : py > lid - 2 ? P.body[3] : P.body[1]);
+          continue;
+        }
+        const e = Math.hypot(px / 3.9, py / 2.8);
+        if (py < lid || e > 1.3) continue;
+        const iris = Math.hypot(px - s * -0.5, py - 0.1);
+        put(x, y, e > 1 ? P.line : iris < 0.95 ? hex(0x0d0603) : iris < 2 ? hex(0x7a3d16) : hex(0xf0e2c8));
+      }
+    put(Math.floor(ex - s * 0.5 - 1), Math.floor(ey - 0.2), hex(0xffffff));
+  };
+  const frown = () => {
+    for (let x = cx - 5; x < cx + 5; x++) {
+      const u = Math.abs(x + 0.5 - cx), y = Math.round(cy + 5 + 0.09 * u * u);
+      put(x, y - 1, P.body[1]); put(x, y, P.line); put(x, y + 1, P.body[3]);
+    }
+    put(cx - 2, cy + 2, P.line); put(cx + 1, cy + 2, P.line);     // narici
+  };
   if (crono) { clockEye(-1); clockEye(1); }
+  else if (ghen) { grumpyEye(-1); grumpyEye(1); frown(); }
   else if (stak) { tiredEye(-1); tiredEye(1); helmetAndMouth(); }
   else { eye(-1); eye(1); }
 
@@ -35949,15 +36037,16 @@ const UltSprite = (function () {
       el.classList.remove("go");
       show = false;
     }
-    const name = look === "nera" || look === "crono" || look === "stakanov" ? look : "celeste";
+    const name = look === "nera" || look === "crono" || look === "stakanov" || look === "ghennon" ? look : "celeste";
     if (show && name !== shownLook) {
       shownLook = name;
       img.src = url(name);
       el.classList.toggle("dominique", name === "nera");
       el.classList.toggle("crono", name === "crono");
       el.classList.toggle("stakanov", name === "stakanov");
+      el.classList.toggle("ghennon", name === "ghennon");
       el.classList.toggle("ivo", name === "celeste");
-      el.setAttribute("aria-label", name === "nera" ? "Dominique" : name === "crono" ? "Crono" : name === "stakanov" ? "Stakanov" : "Ivo");
+      el.setAttribute("aria-label", name === "nera" ? "Dominique" : name === "crono" ? "Crono" : name === "stakanov" ? "Stakanov" : name === "ghennon" ? "Ghennon" : "Ivo");
     }
     if (show !== vis) { vis = show; el.classList.toggle("show", show); }
   }
@@ -38929,8 +39018,8 @@ const BallSelect = (function () {
     stakanov: { name: "STAKANOV", color: "#ffc23a", glow: 0xffb020, stats: [], abilities: [] },
     // CRONO (08k6): abilità = tempo più veloce o più lento, a scelta (01d, utente 2026-12-22); testo della scheda ancora da dettare
     crono: { name: "CRONO", color: "#a45cff", glow: 0x8a30ff, stats: [], abilities: [] },
-    // GHENNON (08k7): solo il modello (2026-12-22), sotto il nome "COMING SOON" e non si può
-    // scegliere (utente): soon = true, da togliere quando è pronta (il tasto DEV funziona lo stesso); abilità e testo della scheda li decide l'utente
+    // GHENNON (08k7): sotto il nome "COMING SOON" e non si può
+    // scegliere (utente): soon = true, da togliere quando è pronta (il tasto DEV funziona lo stesso). Abilità = si guida in volo per 30 s (08k8); testo della scheda li decide l'utente
     ghennon: { name: "GHENNON", color: "#ffc21f", glow: 0xe09018, soon: true, stats: [], abilities: [] }
   };
   const infoOf = (id) => BALLS[id] || { name: id.toUpperCase(), color: "#ffb347", glow: 0xffa040, stats: [], abilities: [] };
@@ -40513,7 +40602,7 @@ function loop(now) {
   Stakanov.update(dt, t);    // Stakanov (08k5): tasto dev
   Crono.update(dt, t);       // Crono (08k6): frecce accese, tasto dev
   Ghennon.update(dt, t);     // Ghennon (08k7): tasto dev
-  GhennonCurl.update(dt);    // Ghennon (08k8): lampeggio verde a ogni trascinata (dopo Companion.update)
+  GhennonCurl.update(dt, realDt);   // Ghennon (08k8): i 30 s dell'abilità e il lampeggio verde a ogni trascinata (dopo Companion.update)
   CronoTalk.update(dt);      // Crono si presenta la prima volta che lo usi (08k6b)
   GhennonTalk.update(dt);    // Ghennon si presenta la prima volta che lo usi, col suo mini tutorial (08k9)
   BlackBallSplit.update(dt, t);   // palla nera: sdoppio a ogni urto (08k3)
