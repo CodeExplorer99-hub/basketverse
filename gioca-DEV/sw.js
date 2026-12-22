@@ -1,9 +1,9 @@
 /* generato da tools/build.mjs */
-const CACHE = "basketverse-dev-vmxza853c";
+const CACHE = "basketverse-dev-vmxzaribv";
 const ASSETS = [
   "./index.html",
   "./vendor/three.min.js",
-  "./gioco/gioco.js?h=22a7ddadb3",
+  "./gioco/gioco.js?h=ff42ba1247",
   "./manifest.webmanifest",
   "./icon/icon-64.png",
   "./icon/icon-192.png",

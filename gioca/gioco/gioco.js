@@ -753,6 +753,7 @@ yield;
    sprite 10e). Viaggio col portale = finita (TIMED_POWERUP_TIMERS, 10b).
 
    CronoTime.start(k)    parte (o riparte da 30 s) alla velocità k: CRONO_TIME.slow o .fast
+                         start(k, secs): durata diversa (prova del tutorial, 08k6b)
    CronoTime.active()    in corso
    CronoTime.k()         velocità del tempo: 1 = normale
    CronoTime.step(dt)    dal loop, coi secondi veri: → secondi di gioco
@@ -771,7 +772,7 @@ const CronoTime = (function () {
   let lost = 0, speed = CRONO_TIME.slow;
   const active = () => game.cronoTimer > 0;
   const k = () => active() ? speed : 1;
-  function start(v) { speed = v; game.cronoTimer = CRONO_TIME.secs; }
+  function start(v, secs) { speed = v; game.cronoTimer = secs || CRONO_TIME.secs; }
   function step(dt) {
     const g = dt * k();
     lost += dt - g;
@@ -25804,6 +25805,10 @@ yield;
    Crono.arm() / armed()   frecce accese, in attesa della scelta
    Crono.arrowAt(p)        freccia sotto il dito: "slow", "fast" o "" (09-input_2)
    Crono.choose(which)     parte il tempo scelto
+   Crono.arm({ which, secs, done })  PROVA del tutorial (08k6b): accese solo le frecce
+                           in which, niente carica, dura secs s, poi done(scelta)
+   Crono.trialTap(p)       tocco durante la prova, anche in primo piano (09-input_2)
+   Crono.disarm()          frecce spente senza scegliere
 
    DEV: tasto in basso a destra #devbuy-crono (hud.html, blocco DEV
    ACQUISTO): clic = la palla diventa Crono, di nuovo = torna il compagno.
@@ -26113,14 +26118,16 @@ const Crono = (function () {
       halo.visible = false;
       halo.renderOrder = 9;
       grp.add(halo);
-      arrows.push({ which: red ? "slow" : "fast", mat, halo, c });
+      arrows.push({ which: red ? "slow" : "fast", mat, halo, c, lit: 0 });   // lit = quanto brilla, 0..1
     }
   }
 
   /* ---------------- ABILITÀ: frecce accese e scelta ---------------- */
-  let armedLvl = null, lit = 0;                           // lit = quanto brillano, 0..1
-  function arm() { armedLvl = level.current; Haptics.pulse(90); }
+  let armedLvl = null, trial = null;                      // trial = prova del tutorial (08k6b)
+  function arm(prova) { armedLvl = level.current; trial = prova || null; Haptics.pulse(90); }
+  function disarm() { armedLvl = null; trial = null; }
   const armed = () => armedLvl !== null;
+  const isOn = (a) => armed() && (!trial || trial.which.includes(a.which));
   const _ap = new T.Vector3();
   function arrowAt(p) {
     if (!armed() || ball.state !== "ready" || !Companion.isShown()) return "";
@@ -26128,6 +26135,7 @@ const Crono = (function () {
     let best = "", bd = Math.max(26, ballScreenRadius(ballScreenPos()) * 0.42);
     grp.updateWorldMatrix(true, false);
     for (const a of arrows) {
+      if (!isOn(a)) continue;
       grp.localToWorld(_ap.copy(a.c)).project(camera);
       const d = Math.hypot((_ap.x * 0.5 + 0.5) * window.innerWidth - p.x, (-_ap.y * 0.5 + 0.5) * window.innerHeight - p.y);
       if (d < bd) { bd = d; best = a.which; }
@@ -26135,20 +26143,30 @@ const Crono = (function () {
     return best;
   }
   function choose(which) {
-    if (!armed() || !BallUltimate.usable()) return;
-    armedLvl = null;
-    BallUltimate.consume();
-    CronoTime.start(CRONO_TIME[which]);
+    if (!armed() || (!trial && !BallUltimate.usable())) return;
+    const prova = trial;
+    disarm();
+    if (!prova) BallUltimate.consume();
+    CronoTime.start(CRONO_TIME[which], prova ? prova.secs : CRONO_TIME.secs);
     Haptics.pulse(90);
+    if (prova) prova.done(which);
+  }
+  function trialTap(p) {
+    const which = trial && arrowAt(p);
+    if (!which) return false;
+    choose(which);
+    return true;
   }
   function updateGlow(dt, t) {
-    if (armed() && (!BallUltimate.usable() || level.current !== armedLvl || level.transitioning || !Companion.isShown())) armedLvl = null;
-    if (!armed() && lit === 0) return;
-    lit = Math.max(0, Math.min(1, lit + (armed() ? dt / 0.35 : -dt / 0.25)));
-    const k = lit * (0.78 + 0.22 * Math.sin(t * 5.2));    // pulsano insieme
+    if (armed() && ((!trial && !BallUltimate.usable()) || level.current !== armedLvl || level.transitioning || !Companion.isShown())) disarm();
+    const pulse = 0.78 + 0.22 * Math.sin(t * 5.2);        // pulsano insieme
     for (const a of arrows) {
+      const on = isOn(a);
+      if (!on && a.lit === 0) continue;
+      a.lit = Math.max(0, Math.min(1, a.lit + (on ? dt / 0.35 : -dt / 0.25)));
+      const k = a.lit * pulse;
       a.mat.emissiveIntensity = 2.4 * k;
-      a.halo.visible = lit > 0;
+      a.halo.visible = a.lit > 0;
       a.halo.material.opacity = 0.75 * k;
       a.halo.scale.setScalar(R * (0.85 + 0.15 * k));
     }
@@ -26233,74 +26251,101 @@ const Crono = (function () {
     }
   }
 
-  return { group: grp, update, butt, faceBump, seam, inMouth, body, arm, armed, arrowAt, choose, arrows };
+  return { group: grp, update, butt, faceBump, seam, inMouth, body, arm, disarm, armed, arrowAt, choose, trialTap, arrows };
 })();
 
 yield;
 /* ============================================================
-   CRONO — SI PRESENTA LA PRIMA VOLTA CHE LO USI (2026-12-22)
+   CRONO — SI PRESENTA E FA PROVARE LE FRECCE (2026-12-22)
    ------------------------------------------------------------
-   Testo dell'utente, tradotto in inglese. Stesso sistema di Ghennon (08k9):
-   sottotitoli (05p), primo piano su chi parla (DialogCam, 05p2), icona a
-   sinistra (#tut-speaker); un tocco sul testo salta la battuta.
-   Una volta per salvataggio (SaveSlots). Parte a palla in mano, coi tempi e i
-   divieti di Ghennon (GhennonTalk.canStart). Palla o livello cambiati a metà:
-   ricomincia la volta dopo.
-   L'ultima battuta spiega le due frecce (utente, stesso giorno): verde = tempo
-   accelerato, rossa = rallentato.
+   Testi e svolgimento dell'utente, testi tradotti in inglese. Stesso sistema
+   di Ghennon (08k9): sottotitoli (05p), primo piano su chi parla (DialogCam,
+   05p2), icona a sinistra (#tut-speaker).
+   1. TALK: due battute, un tocco sul testo le salta.
+   2. TRY: spiega le frecce, che si ACCENDONO COME PROVA (Crono.arm con prova,
+      08k6): niente carica consumata. La battuta resta finché il giocatore non
+      ne tocca una; il tempo cambia per TRIAL_SECS secondi veri e si gioca.
+   3. OTHER: finita la prova, appena la palla è in mano, "prova l'altra": è
+      accesa solo quella non ancora provata. Altri TRIAL_SECS e finisce.
+   La prova esiste SOLO in questo tutorial: poi l'abilità è quella di sempre
+   (carica, sprite, 30 s).
+   Una volta per salvataggio (SaveSlots). Parte a palla in mano, coi divieti di
+   Ghennon (GhennonTalk.canStart) e mai nel negozio (lì l'abilità non c'è, 10c).
+   Palla o livello cambiati a metà: ricomincia da capo la volta dopo.
      - update(dt): dal loop, dopo la camera del frame.
    ============================================================ */
 const CronoTalk = (function () {
   const KEY = "cronoTalk";
-  const LINES = [
+  const TALK = [
     "Hey kid, do you know what time it is? All of them at once, when you're with Crono.",
-    "Let me show you what I can do.",
-    "Tap the green arrow and time speeds up. Tap the red one and time slows down."   // frecce: 08k6
+    "Let me show you what I can do."
   ];
+  const TRY = "Tap the green arrow and time speeds up. Tap the red one and time slows down.";
+  const OTHER = "Now try the other one.";
   const START_DELAY = 0.8;               // s con la palla in mano prima della prima battuta
-  const DUR = LINES.map((s) => Math.max(4, s.split(/\s+/).length * 0.26 + 1.5));   // come i discorsi di Ivo
+  const TRIAL_SECS = 10;                 // s veri di ogni prova
+  const DUR = TALK.map((s) => Math.max(4, s.split(/\s+/).length * 0.26 + 1.5));   // come i discorsi di Ivo
 
-  let line = -1, t = 0, wait = 0;
+  // "" = fermo, "talk" = battute, "pick" = aspetta il tocco su una freccia, "play" = prima prova in corso
+  let phase = "", line = 0, t = 0, wait = 0, lvl = null;
   let told = false;                      // già detto, partita senza salvataggio
 
   const seen = () => SaveSlots.running() ? SaveSlots.tipSeen(KEY) : told;
-  const inUse = () => Companion.look() === "crono" && Companion.isShown() && !level.transitioning;
+  const holding = () => Companion.look() === "crono" && level.current === lvl && !level.transitioning;
+  const canStart = () => Companion.look() === "crono" && Companion.isShown() && !level.transitioning &&
+    !(level.current && level.current.id === "shop") &&
+    !Crono.armed() && !CronoTime.active() && GhennonTalk.canStart();
 
-  function say(i) {
-    line = i; t = 0;
-    Subtitles.say("crono", LINES[i], next);          // tocco sul testo = battuta dopo
+  function speak(text, onSkip) {
+    DialogCam.focus("crono", (out) => out.copy(ballMesh.position));
+    GhennonTalk.showSpeaker(true, "crono");
+    Subtitles.say("crono", text, onSkip);
     AudioFX.playArcSnap(0.35);                       // la palla "sfrigola" quando parla
     Haptics.pulse(80);
   }
-  function start() {
-    DialogCam.focus("crono", (out) => out.copy(ballMesh.position));
-    GhennonTalk.showSpeaker(true, "crono");
-    say(0);
-  }
-  function next() {
-    if (line + 1 < LINES.length) { say(line + 1); return; }
-    stop();
-    told = true;
-    SaveSlots.markTip(KEY);
-  }
-  function stop() {
+  function hush() {
     Subtitles.clear("crono");
     DialogCam.release("crono");
     GhennonTalk.showSpeaker(false);
-    line = -1; wait = 0;
+  }
+  function say(i) { phase = "talk"; line = i; t = 0; speak(TALK[i], next); }   // tocco sul testo = battuta dopo
+  function next() {
+    if (line + 1 < TALK.length) say(line + 1);
+    else pick(TRY, ["slow", "fast"]);
+  }
+  // frecce accese come prova: la battuta non si salta, si va avanti toccandone una
+  function pick(text, which) {
+    phase = "pick";
+    speak(text, () => {});
+    Crono.arm({ which, secs: TRIAL_SECS, done: (w) => picked(w, which) });
+  }
+  let left = "";                         // la freccia ancora da provare
+  function picked(w, which) {
+    hush();
+    if (which.length > 1) { left = w === "slow" ? "fast" : "slow"; phase = "play"; return; }
+    phase = ""; wait = 0;                // ultima prova partita: il tutorial è finito
+    told = true;
+    SaveSlots.markTip(KEY);
+  }
+  function abort() {
+    if (phase !== "play") hush();
+    Crono.disarm();
+    phase = ""; wait = 0;
   }
 
   function update(dt) {
-    if (line >= 0) {
-      if (!inUse()) stop();
-      else if (!GhennonTalk.paused() && (t += dt) >= DUR[line]) next();
+    if (phase) {
+      if (!holding() || (phase !== "play" && !Companion.isShown())) { abort(); return; }
+      if (GhennonTalk.paused()) return;
+      if (phase === "talk") { if ((t += dt) >= DUR[line]) next(); }
+      else if (phase === "play" && canStart()) pick(OTHER, [left]);
       return;
     }
-    if (seen() || !inUse() || GhennonTalk.paused() || Crono.armed() || !GhennonTalk.canStart()) { wait = 0; return; }
-    if ((wait += dt) >= START_DELAY) start();
+    if (seen() || GhennonTalk.paused() || !canStart()) { wait = 0; return; }
+    if ((wait += dt) >= START_DELAY) { lvl = level.current; say(0); }
   }
 
-  return { update, active: () => line >= 0 };
+  return { update, active: () => phase !== "", phase: () => phase };
 })();
 
 yield;
@@ -26715,9 +26760,11 @@ yield;
    - PIÙ PIANO: si rallenta il TEMPO della sola palla (12-loop: fisica, tempo
      del tiro, rotazione), quindi la parabola è identica a quella mirata. Dura
      dal lancio al primo contatto col suolo.
-   - TRASCINATA: una spinta per ogni dito appoggiato, nella direzione sullo
-     schermo (destra/sinistra/su/giù della visuale). Le spinte si sommano, ma
-     tutte insieme non superano `influence` della velocità di lancio.
+   - TRASCINATA: una spinta per ogni dito appoggiato: destra/sinistra della
+     visuale, dito in su = palla più in alto, in giù = più in basso (verticale
+     del mondo, anche a sguardo inclinato). È velocità aggiunta a quella della
+     palla: gravità, aria e rimbalzi restano quelli veri. Le spinte si sommano,
+     ma tutte insieme non superano `influence` della velocità di lancio.
    - TOCCO SECCO (senza trascinare): riprende la palla come sempre, ma quando si
      alza il dito (tapForNextShot, 09-input_2: 1,5 s dal tiro).
 
@@ -26777,9 +26824,9 @@ const GhennonCurl = (function () {
     camera.updateMatrixWorld();
     const e = camera.matrixWorld.elements, a = dx / l * C.perSwipe * v0, b = -dy / l * C.perSwipe * v0;
     was.copy(total);
-    total.x += e[0] * a + e[4] * b;      // destra e su della visuale; la fisica ha la z opposta
-    total.y += e[1] * a + e[5] * b;
-    total.z -= e[2] * a + e[6] * b;
+    total.x += e[0] * a;                 // di lato: destra della visuale; la fisica ha la z opposta
+    total.z -= e[2] * a;
+    total.y += b;                        // su/giù: verticale VERA, comunque sia inclinato lo sguardo
     total.clampLength(0, C.influence * v0);
     pend.add(total).sub(was);
     flashT = C.flash;
@@ -29271,6 +29318,9 @@ function onDown(e) {
   if (game.menuOpen || game.statsOpen || game.gameOver) return;
   // TUTORIAL (21-hub-9e): qualsiasi azione del giocatore toglie il consiglio e lo scuro
   if (!isGhostMouse(e)) HubTutorial.playerAction();
+  // CRONO, prova del tutorial (08k6b): la freccia si tocca anche in primo piano
+  if (!isGhostMouse(e) && !(e.target instanceof Element && e.target.closest("button")) &&
+      Crono.trialTap(pointerPos(e))) { e.preventDefault(); return; }
   // DIALOGHI: un tocco sul sottotitolo lo salta (05p), anche in cutscene o con
   // la camera d'acquisto sul commerciante; poi i bersagli 3D toccabili (scala
   // del medioevo). Consuma il tocco.
@@ -29306,7 +29356,13 @@ function onDown(e) {
   // che lo tocca lo afferra e lo gira; niente tiro né visuale finché non si lascia
   if (level.active && level.current && level.current.grabDown &&
       !(e.target instanceof Element && e.target.closest("button")) &&
-      level.current.grabDown(pointerPos(e))) { e.preventDefault(); return; }
+      level.current.grabDown(pointerPos(e))) {
+    // il timone sta accanto alla palla: da lì può partire anche il cerchio che apre la ruota (09b2)
+    const p = pointerPos(e);
+    if (level.current.helmHeld && level.current.helmHeld()) BallCircle.begin(p.x, p.y, false);
+    e.preventDefault();
+    return;
+  }
 
   // MINIGUN imbracciata: niente tiro della palla. Tenendo premuto SULLE MANI le
   // canne iniziano a girare e dopo 2 s parte la raffica (08f). I pulsanti HUD
@@ -29340,9 +29396,9 @@ function onDown(e) {
     // prima si prova a riprendere la palla, poi si guarda se lo sguardo è libero.
     if (!isFieldPress(e)) return;
     if (GhennonCurl.down(e)) { e.preventDefault(); return; }   // GHENNON in volo: il dito lo guida (08k8); tocco secco = palla in mano, al rilascio
-    const look = ballZone(pointerPos(e)) === 2;   // zona misurata prima del ritorno in mano
+    const zone = ballZone(pointerPos(e));   // zona misurata prima del ritorno in mano
     tapForNextShot();
-    if (look && !shotInAir()) mobileLookBegin(e);
+    if (zone && !shotInAir()) mobileLookBegin(e, zone === 2);
     return;
   }
 
@@ -29357,9 +29413,10 @@ function onDown(e) {
   const onBall = zone === 0;
   if (!onBall && FloorMove.tryDown(e, fp)) { e.preventDefault(); return; }
 
-  // Fuori dalla palla il dito (o il mouse) sposta la visuale; nella fascia bloccata niente.
+  // Fuori dalla palla il dito (o il mouse) sposta la visuale; nella fascia bloccata no.
+  // Sul telefono, da entrambe, un cerchio attorno alla palla apre la ruota (09b2).
   if (!onBall && !drag.active) {
-    if (zone === 2) mobileLookBegin(e);
+    mobileLookBegin(e, zone === 2);
     return;
   }
 
@@ -29405,7 +29462,13 @@ function onMove(e) {
   if (isGhostMouse(e)) return;
   if (game.invOpen) { e.preventDefault(); return; }   // primo piano schermo: input congelato
   // TIMONE afferrato (15f): il trascinamento lo gira
-  if (grabbing()) { level.current.grabMove(pointerPos(e)); e.preventDefault(); return; }
+  if (grabbing()) {
+    const p = pointerPos(e);
+    level.current.grabMove(p);
+    BallCircle.move(p.x, p.y);
+    e.preventDefault();
+    return;
+  }
   // STAKANOV: il pezzo del canestro segue il dito (10d3)
   if (HoopKit.held()) { HoopKit.move(e); e.preventDefault(); return; }
   // MINIGUN: col dito ancora premuto la canna segue il trascinamento
@@ -29560,7 +29623,7 @@ function onUp(e) {
   FloorMove.noteUp(e);                  // primo tocco del doppio clic: era secco?
   if (game.invOpen) { e.preventDefault(); return; }   // primo piano schermo: input congelato
   // TIMONE lasciato (15f): continua a girare con la spinta del gesto
-  if (grabbing()) { level.current.grabUp(pointerPos(e)); e.preventDefault(); return; }
+  if (grabbing()) { BallCircle.cancel(); level.current.grabUp(pointerPos(e)); e.preventDefault(); return; }
   // STAKANOV: pezzo lasciato (10d3)
   if (HoopKit.held()) { HoopKit.up(e); e.preventDefault(); return; }
   // MINIGUN: rilasciando le mani il fuoco cessa e le canne rallentano
@@ -29980,6 +30043,8 @@ yield;
      lentamente per dare l'effetto mira. Il tiro NON cambia: la direzione si
      calcola dalla visuale "a riposo" (shotViewYaw). Sul PC la camera resta
      ferma durante il tiro, come prima.
+   - SOLO TELEFONO: un cerchio attorno alla palla apre la ruota delle palle
+     (09b2-ball-circle); se il dito parte vicino alla palla la visuale lo aspetta.
    ============================================================ */
 const MOBILE_SHOT_YAW      = 0.22;   // quota dell'azimut di mira seguita dalla visuale
 const MOBILE_SHOT_PITCH    = 0.12;   // quota dell'elevazione di mira seguita dalla visuale
@@ -30005,7 +30070,7 @@ const MOBILE_DOUBLE_TAP_PX = 60;     // distanza massima fra i due tocchi
 const BALL_GUARD_M = 0.06;           // larghezza della fascia bloccata, in metri alla distanza della palla (6 cm)
 const _mobileBallPos = new T.Vector3();
 
-const mobileLook = { id: null };
+const mobileLook = { id: null, turn: true };   // turn = false: dito nella fascia bloccata, la visuale non gira
 const mobileTap = { id: null, x: 0, y: 0, t: 0, lastT: 0, lastX: 0, lastY: 0 };
 let _mobileCamLevel = null;
 
@@ -30022,15 +30087,17 @@ function shotCamOffset() {
    visuale non si sposta. Con la minigun la palla è da parte: non conta. */
 function shotInAir() { return ball.state === "flying" && !game.minigunOn; }
 
-/* In quale zona cade il punto p (0 tiro, 1 margine, 2 visuale)? Con la palla in
-   mano parte dalla mesh, perché con la fionda la palla sta nella sacca, spostata
-   dalla sua posizione logica; in volo/a terra dal punto di riposo (stesso calcolo
-   del loop, 12-loop: BALL_START girato con la visuale attorno alla camera). */
-function ballZone(p) {
+/* La palla sullo schermo: centro e raggio in pixel; behind = dietro la camera. Con la
+   palla in mano parte dalla mesh, perché con la fionda la palla sta nella sacca,
+   spostata dalla sua posizione logica; in volo/a terra, o con rest = true, dal punto
+   di riposo (stesso calcolo del loop, 12-loop: BALL_START girato con la visuale
+   attorno alla camera). */
+const _ballScr = { x: 0, y: 0, r: 0, behind: false };
+function ballScreen(rest) {
   const W = window.innerWidth, H = window.innerHeight;
   camera.updateMatrixWorld();
   const m = _mobileBallPos;
-  if (ball.state === "ready") m.copy(ballMesh.position);
+  if (ball.state === "ready" && !rest) m.copy(ballMesh.position);
   else {
     const yaw = (game.viewYaw || 0) + baseYaw();
     const px = camera.position.x, pz = camera.position.z;
@@ -30041,14 +30108,22 @@ function ballZone(p) {
   }
   const wx = m.x, wy = m.y, wz = m.z;
   m.project(camera);
-  if (m.z > 1) return 2;                      // dietro la camera: nessuna palla da proteggere
+  _ballScr.behind = m.z > 1;
   const cx = (m.x * 0.5 + 0.5) * W, cy = (-m.y * 0.5 + 0.5) * H;
   const e = camera.matrixWorld.elements;      // colonna 0 = "destra" della camera
   m.set(wx + e[0] * ball.r, wy + e[1] * ball.r, wz + e[2] * ball.r).project(camera);
-  const radius = Math.max(8, Math.hypot((m.x * 0.5 + 0.5) * W - cx, (-m.y * 0.5 + 0.5) * H - cy));
-  const d = Math.hypot(p.x - cx, p.y - cy);
+  _ballScr.x = cx; _ballScr.y = cy;
+  _ballScr.r = Math.max(8, Math.hypot((m.x * 0.5 + 0.5) * W - cx, (-m.y * 0.5 + 0.5) * H - cy));
+  return _ballScr;
+}
+
+/* In quale zona cade il punto p (0 tiro, 1 margine, 2 visuale)? */
+function ballZone(p) {
+  const s = ballScreen(), radius = s.r;
+  if (s.behind) return 2;                     // dietro la camera: nessuna palla da proteggere
+  const d = Math.hypot(p.x - s.x, p.y - s.y);
   // perimetro del tiro: telefono = il bordo del pallone; PC = la presa larga di sempre
-  const shotR = MOBILE_CAM ? radius : Math.max(90, H * 0.12);
+  const shotR = MOBILE_CAM ? radius : Math.max(90, window.innerHeight * 0.12);
   const guardR = shotR + radius * BALL_GUARD_M / ball.r;
   return d <= shotR ? 0 : d <= guardR ? 1 : 2;
 }
@@ -30059,11 +30134,15 @@ function isFieldPress(e) {
   return !!e.changedTouches || e.button === 0;
 }
 
-/* Inizio di un gesto di sguardo: da qui il dito gira la visuale. */
-function mobileLookBegin(e) {
+/* Inizio di un gesto di sguardo: da qui il dito gira la visuale. turn = false (dito
+   nella fascia bloccata): la visuale resta ferma, vale solo il cerchio attorno alla
+   palla (09b2). */
+function mobileLookBegin(e, turn = true) {
   if (!isFieldPress(e)) return;
   const t = e.changedTouches ? e.changedTouches[0] : e;
+  if (!BallCircle.begin(t.clientX, t.clientY, turn) && !turn) return;
   mobileLook.id = t.identifier;
+  mobileLook.turn = turn;
   game.camMove = true;
   drag.active = true;
   drag.x = drag.startX = t.clientX;
@@ -30086,14 +30165,23 @@ function mobileLookMove(e) {
   if (!t) return;
   drag.x = t.clientX;
   drag.y = t.clientY;
+  const c = BallCircle.move(t.clientX, t.clientY);   // cerchio attorno alla palla (09b2)
+  if (c === "open" || c === "hold" || !mobileLook.turn) return;
+  if (c === "free") {                  // non era un cerchio: la visuale parte da qui, senza scatti
+    drag.startX = drag.x; drag.startY = drag.y;
+    drag.camYaw0 = game.viewYaw || 0;
+    drag.camPitch0 = game.viewPitch || 0;
+  }
   aimCamera();
   game.camBaseYaw = game.viewYaw;
   game.camBasePitch = game.viewPitch;
 }
 
 function mobileLookStop() {
+  BallCircle.cancel();
   drag.active = false;
   game.camMove = false;
+  if (!mobileLook.turn) return;        // la visuale non si è mossa: la sua base resta quella
   game.camBaseYaw = game.viewYaw || 0;
   game.camBasePitch = game.viewPitch || 0;
 }
@@ -30200,6 +30288,96 @@ function mobileCamUpdate(dt) {
   const zk = 1 - Math.exp(-(aiming ? MOBILE_ZOOM_IN : MOBILE_ZOOM_OUT) * dt);
   game.aimZoom += ((aiming ? 1 : 0) - game.aimZoom) * zk;
 }
+
+yield;
+/* ============================================================
+   CERCHIO ATTORNO ALLA PALLA — solo telefono: apre la RUOTA DELLE PALLE (11f)
+   ------------------------------------------------------------
+   Richiesta dell'utente (2026-12-22): "su telefono il giocatore deve disegnare un
+   cerchio intorno al pallone, appena chiude il cerchio si apre la ruota fissa; se
+   clicca fuori dalla ruota la chiude, oppure seleziona un pallone".
+
+   Il dito parte FUORI dal pallone (sul pallone comincia il tiro) con la palla in
+   mano e gli gira attorno, in un verso o nell'altro, grande o piccolo: si somma
+   l'angolo percorso attorno alla palla e a giro chiuso la ruota si apre, col dito
+   ancora giù. Alzarlo non fa niente: la ruota resta aperta.
+
+   È lo stesso dito che gira la visuale (09b): se parte vicino alla palla la visuale
+   aspetta finché il gesto può essere un cerchio, e riparte appena il dito si
+   allontana, tira dritto o torna indietro. Se intanto si è girata, all'apertura
+   torna com'era all'inizio del gesto.
+   In mare il TIMONE sta accanto alla palla: se il cerchio parte da lì il dito lo
+   afferra lo stesso, e a giro chiuso il timone torna com'era alla presa (15f).
+   Non vale dove la ruota non si apre (BallWheel.canOpen) e durante il tutorial.
+
+   BallCircle.begin(x, y, turn)  da mobileLookBegin (o dalla presa del timone); true = gesto seguito
+   BallCircle.move(x, y)         da mobileLookMove; "open" = ruota aperta, "hold" =
+                                 visuale ferma, "free" = visuale libera da adesso, "" = niente
+   BallCircle.cancel()           gesto finito
+   ============================================================ */
+const BallCircle = (function () {
+  const CLOSED = Math.PI * 2 * 0.94;   // giro chiuso: un dito non torna mai sul punto esatto
+  const NEAR = 3;                      // raggi di palla: entro qui la visuale aspetta il cerchio
+  const CORE = 0.4;                    // raggi di palla: passare di qui è attraversarla, non girarle attorno
+  const BACK = 0.6;                    // rad: tornare indietro così = sta guardando, non disegnando
+  let on = false, hold = false, turn = true;
+  let cx = 0, cy = 0, r = 0;           // la palla all'inizio del gesto: se la visuale gira, il cerchio resta quello
+  let sx = 0, sy = 0, d0 = 0, ang = 0, px = 0, py = 0, path = 0, sweep = 0, peak = 0, yaw0 = 0, pitch0 = 0;
+
+  function begin(x, y, turns) {
+    cancel();
+    if (!MOBILE_CAM || ball.state !== "ready" || game.minigunOn || HubTutorial.active() || !BallWheel.canOpen()) return false;
+    const c = ballScreen(!game.slingshotOn);
+    if (c.behind) return false;
+    cx = c.x; cy = c.y; r = c.r;
+    sx = px = x; sy = py = y; path = 0; turn = turns;
+    d0 = Math.hypot(x - cx, y - cy);
+    ang = Math.atan2(y - cy, x - cx);
+    sweep = peak = 0;
+    yaw0 = game.viewYaw || 0; pitch0 = game.viewPitch || 0;
+    hold = d0 <= NEAR * r;
+    return (on = true);
+  }
+
+  function move(x, y) {
+    if (!on) return "";
+    const d = Math.hypot(x - cx, y - cy);
+    if (d < CORE * r) return drop();
+    const a = Math.atan2(y - cy, x - cx);
+    sweep += Math.atan2(Math.sin(a - ang), Math.cos(a - ang));
+    ang = a;
+    path += Math.hypot(x - px, y - py); px = x; py = y;
+    const s = Math.abs(sweep);
+    if (s >= CLOSED) return open();
+    if (!hold) return "";
+    peak = Math.max(peak, s);
+    const chord = Math.hypot(x - sx, y - sy);
+    const straight = chord > 0.7 * r &&
+      (chord > 2.2 * d0 * s || (s > 1 && chord > 0.97 * path));   // si allontana, o le passa davanti senza curvare
+    if (straight || peak - s > BACK || d > Math.max(NEAR * r, 1.5 * d0)) { hold = false; return "free"; }
+    return "hold";
+  }
+
+  function drop() {
+    const was = hold;
+    cancel();
+    return was ? "free" : "";
+  }
+
+  function open() {
+    if (grabbing()) { cancel(); level.current.grabUndo(); }
+    else {
+      if (turn) { game.viewYaw = yaw0; game.viewPitch = pitch0; }
+      mobileLookStop();                // il dito lascia la visuale (e chiude questo gesto)
+    }
+    BallWheel.open();
+    return "open";
+  }
+
+  function cancel() { on = hold = false; }
+
+  return { begin, move, cancel };
+})();
 
 yield;
 /* ============================================================
@@ -39825,14 +40003,17 @@ yield;
    ruota si chiude; centro o fuori = si chiude e basta. Le palle "soon" (COMING
    SOON in YOUR BALLS) si vedono ma non si scelgono, come lì. Finché è aperta il
    tempo del gioco è FERMO (utente 2026-12-22, 12-loop); nella sfida online non si
-   apre: il tempo dell'avversario non si ferma. PER ORA la apre solo il tasto DEV #devbuy-ballwheel (hud.html): il
-   comando del giocatore lo decide l'utente.
+   apre: il tempo dell'avversario non si ferma.
+   Sul telefono la apre un CERCHIO disegnato col dito attorno alla palla (09b2,
+   utente 2026-12-22) e resta aperta finché non si tocca; sul PC per ora solo il
+   tasto DEV #devbuy-ballwheel (hud.html).
 
    Scena a parte disegnata sopra il frame, come il contatore dei tiri. Si
    costruisce alla PRIMA apertura (niente lavoro all'avvio) e si mostra quando i
    suoi shader sono pronti, così il gioco non si pianta.
 
    BallWheel.toggle() / open() / close() / isOpen()
+   BallWheel.canOpen()       ora si può aprire?
    BallWheel.draw(dt)        dal loop (12-loop), dopo il contatore; dt = secondi veri
    BallWheel.at(x, y)        spicchio in quel punto dello schermo (px), -1 = nessuno
    BallWheel.tap(x, y)       tocco in quel punto
@@ -40040,7 +40221,7 @@ const BallWheel = (function () {
   function toggle() { if (on) close(); else open(); }
 
   // items: sola lettura (test headless)
-  return { toggle, open, close, isOpen: () => on, draw, at, tap, get items() { return items; } };
+  return { toggle, open, close, isOpen: () => on, canOpen: () => !on && !blocked(), draw, at, tap, get items() { return items; } };
 })();
 
 yield;
@@ -53041,6 +53222,7 @@ const boatLevel = (function () {
     const c = helmScreen();
     if (!c.front || Math.hypot(p.x - c.x, p.y - c.y) > Math.max(HELM.GRAB_PX, c.r * HELM.GRAB_K)) return false;
     sail.held = true; sail.w = 0;
+    sail.target0 = sail.target; sail.wheel0 = sail.wheel;
     sail.lastA = angAt(c, p);
     sail.hist.length = 0; wheelHist();
     return true;
@@ -53056,6 +53238,12 @@ const boatLevel = (function () {
     // troppo vicino al mozzo l'angolo impazzisce: lì il dito non gira la ruota
     if (Math.hypot(p.x - c.x, p.y - c.y) > Math.max(6, c.r * 0.2)) turnWheel(da);
     wheelHist();
+  }
+  // il dito non voleva il timone ma un cerchio attorno alla palla (09b2): torna com'era alla presa
+  function grabUndo() {
+    if (!sail.held) return;
+    sail.held = false; sail.w = 0;
+    sail.target = sail.target0; sail.wheel = sail.wheel0;
   }
   function grabUp() {
     if (anchorHeld()) { anchorGrabUp(); return; }
@@ -53388,7 +53576,7 @@ const boatLevel = (function () {
     viewZoom: 0.85,
     // movimento: niente binario, la BARCA si guida col TIMONE (navigazione, sopra), anche nella boss fight
     // + l'ANCORA, che si afferra e si lancia col dito (15e2)
-    grabDown, grabMove, grabUp, grabHeld: () => sail.held || anchorHeld(),
+    grabDown, grabMove, grabUp, grabUndo, grabHeld: () => sail.held || anchorHeld(), helmHeld: () => sail.held,
     // potenziamenti volanti (10b): restano anche nella boss fight del Kraken;
     // si ritirano solo a Kraken morto (esplosione + premio: mazzafionda)
     powerupsBlocked: () => finale.active && finale.krakenHP <= 0,
@@ -63421,6 +63609,9 @@ const spaceLevel = (function () {
   // quel tratto) = picchiata, accelerazione e forza del magnete. Il magnete si
   // stacca a MAG_RELEASE s dall'impatto: il tempo per l'ultimo scarto c'è.
   const ALIEN_K_PATH = 1.3, ALIEN_K_FINAL = 1.6;
+  // (2026-12-22, richiesta utente: aggressività −15% in tutta la boss; numero
+  // di alieni e ritmo delle uscite invariati)
+  const ALIEN_AGGR = 0.85;
   const ALIEN_BASE = LOW ? 8 : 12;               // alieni in scena al massimo (escono senza fine), prima del ritocco
   const alienCap = (k) => Math.round(ALIEN_BASE * k);
   // (2026-12-08, richiesta utente: +2 alieni in scena nella prima fase, il primo tratto)
@@ -64684,7 +64875,7 @@ const spaceLevel = (function () {
     a.vel.set(0, 0, 0); a.roll = 0;
     a.mo = a.mg = a.sq = 0;                          // faccia da capo (prima restava quella del volo prima: fauci spalancate all'uscita)
     a.homing = true; a.struck = false; a.locked = false;
-    a.ag = r.fin ? ALIEN_K_FINAL : ALIEN_K_PATH;    // aggressività del tratto del suo portale
+    a.ag = (r.fin ? ALIEN_K_FINAL : ALIEN_K_PATH) * ALIEN_AGGR;    // aggressività del tratto del suo portale
     a.speed = rndIn(ALIEN_SPEED) * a.ag;
     a.g.visible = false;
     return true;
