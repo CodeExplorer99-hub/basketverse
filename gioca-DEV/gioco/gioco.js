@@ -2702,10 +2702,10 @@ function baseFov(aspect) {
 /* FOV della visuale di gioco col ZOOM DEL LIVELLO: un modulo può dichiarare
    `viewZoom` (1 = standard, <1 = meno zoom / campo più largo; 0.85 = zoom
    ridotto del 15%). Si scala tan(fov/2), cioè l'ingrandimento vero.
-   L'abilità di GHENNON la allarga di un altro 20% finché è attiva (08k8 viewWide). */
+   L'abilità di STAKANOV la allarga di un altro 20% finché è attiva (10d3 viewWide). */
 function viewFov(aspect) {
   const f = baseFov(aspect);
-  const z = ((level.active && level.current && level.current.viewZoom) || 1) / GhennonCurl.viewWide();
+  const z = ((level.active && level.current && level.current.viewZoom) || 1) / HoopKit.viewWide();
   if (z === 1) return f;
   return 2 * Math.atan(Math.tan(f * Math.PI / 360) / z) * 180 / Math.PI;
 }
@@ -10055,6 +10055,7 @@ yield;
      galassia  prologo: portale nel cielo (gardenLevel.portalPhoto, 20y)
      palestra  finale del prologo → palestra (hubLevel.portalPhoto, 21)
      potenziamenti  portale dell'abilità della palla: i 5 anelli (BallUltimate.portalPhoto, 10c)
+     shop      portale del negozio (13-portal): due dadi, disegnati da tools/dadi-portale.mjs
 
    PortalPhotos.texture(nome) → texture (subito pronta: scura finché
    l'immagine non è decodificata, poi la stessa texture si riempie)
@@ -10065,7 +10066,8 @@ const PortalPhotos = (function () {
     medioevo: "portali/medioevo.jpg?h=d2d93c0650",
     galassia: "portali/galassia.jpg?h=cd7615ade7",
     palestra: "portali/palestra.jpg?h=3a1009c789",
-    potenziamenti: "portali/potenziamenti.jpg?h=e961f74af7"
+    potenziamenti: "portali/potenziamenti.jpg?h=e961f74af7",
+    shop: "portali/shop.jpg?h=fb84f052e4"
   };
   const LOW_SIZE = 512;      // sul telefono la foto si riduce (memoria video), come prima
   const cache = Object.create(null);
@@ -25774,6 +25776,166 @@ const Stakanov = (function () {
 
 yield;
 /* ============================================================
+   STAKANOV — SI PRESENTA E INSEGNA IL MESTIERE (2026-12-23)
+   ------------------------------------------------------------
+   Presentazione dell'utente, tradotta in inglese; "e spiega tutti i passaggi
+   della sua abilità". Stesso sistema di Ghennon (08k9) e Crono (08k6b):
+   sottotitoli (05p), primo piano su chi parla (DialogCam, 05p2), icona a
+   sinistra (#tut-speaker).
+   1. TALK: la presentazione, un tocco sul testo salta la battuta.
+   2. TAP: il suo volto sopra la barra del tiro, evidenziato (#tut-spot). Compare
+      anche a carica vuota; passa solo quel tocco (wantsTap: 09-input_2, 10c).
+   3. BUILD: canestro smontato davvero, una battuta per pezzo (asta, tabellone,
+      ferro): si va avanti montandolo. La battuta sparisce col pezzo in mano e
+      torna se lo si lascia fuori posto; un tocco la toglie.
+   4. END: rimontato, dice le regole vere: secondi, permanenza, carica.
+   Questa volta è una LEZIONE (HoopKit.start(true), 10d3): niente conto alla
+   rovescia e carica non consumata. Il canestro resta poi nel posto nuovo come sempre.
+   Una volta per salvataggio (SaveSlots), solo coi consigli accesi. Parte a palla in
+   mano, solo dove l'abilità si può usare (HoopKit.canStart), coi divieti di Ghennon.
+   Palla o livello cambiati, cutscene o boss a metà: canestro al suo posto e
+   ricomincia da capo la volta dopo.
+     - update(dt): dal loop, dopo la camera del frame.
+     - wantsTap(): aspetta il tocco sul volto.
+   ============================================================ */
+const StakanovTalk = (function () {
+  const KEY = "stakanovTalk";
+  const TALK = [
+    "You know how long I've been doing this job? Longer than you'd want to know.",
+    "Listen up, let's make this quick. I've got work to finish."
+  ];
+  const TAP = "When my face shows up above the shot bar, I'm charged. Tap it and the hoop comes apart.";
+  const POLE = "Pole, backboard, rim: always in this order. Drag the pole and plant it in the ground. The red line is as close to you as it gets.";
+  const POLE_SEA = "Pole, backboard, rim: always in this order. Drag the pole and plant it on the rock. Out here it won't stand anywhere else.";
+  const BOARD = "Now the backboard. Drag it into the yellow circle on the pole.";
+  const RIM = "Last piece, the rim. Hook it onto the backboard.";
+  // i numeri sono quelli veri dell'abilità (10d3, 10c: file dopo questo, si leggono al momento)
+  const END = () => [
+    `Good. I didn't rush you this time. From now on you get ${STAK.secs} seconds, or every piece flies back where it was.`,
+    `Finish in time and the hoop stays there for ${STAK.keep} seconds. Then it goes back to its place.`,
+    `To charge me, make ${BALL_ULT.baskets} baskets with me, or just keep me in your hands. It takes longer, but it works.`
+  ];
+  const START_DELAY = 0.8;               // s con la palla in mano prima della prima battuta
+  const END_DELAY = 0.6;                 // s dopo l'ultimo pezzo: prima si vede il canestro finito
+  const talkDur = (s) => Math.max(4, s.split(/\s+/).length * 0.26 + 1.5);   // come i discorsi di Ivo
+
+  // "" = fermo, "talk" = presentazione, "tap" = aspetta il tocco sul volto, "build" = pezzi, "end" = regole
+  let phase = "", lines = [], line = -1, t = 0, wait = 0, lvl = null;
+  let step = -1, shown = false, skipped = false;   // build: pezzo in corso, la sua battuta è a schermo, il giocatore l'ha tolta
+  let told = false;                      // già detto, partita senza salvataggio
+  let spotEl = null, faceEl = null;
+
+  const seen = () => SaveSlots.running() ? SaveSlots.tipSeen(KEY) : told;
+  function tipsEnabled() {
+    try { return localStorage.getItem("bh_tipsOn") !== "0"; } catch (e) { return true; }
+  }
+  const inUse = () => Companion.look() === "stakanov" && Companion.isShown() && !level.transitioning;
+  const canStart = () => inUse() && !(level.current && level.current.id === "shop") &&
+    HoopKit.canStart() && !HoopKit.state.home && GhennonTalk.canStart();
+
+  /* ---------- battute ---------- */
+  function speak(text, onSkip, quiet) {
+    GhennonTalk.showSpeaker(true, "stakanov");
+    Subtitles.say("stakanov", text, onSkip);
+    if (quiet) return;                               // battuta che ritorna: senza richiamo
+    AudioFX.playArcSnap(0.35);                       // la palla "sfrigola" quando parla
+    Haptics.pulse(80);
+  }
+  function hush() {
+    Subtitles.clear("stakanov");
+    DialogCam.release("stakanov");
+    GhennonTalk.showSpeaker(false);
+    shown = false;
+  }
+  // discorso in primo piano: una battuta dopo l'altra, da sole o col tocco
+  function talk(p, list) {
+    phase = p; lines = list;
+    DialogCam.focus("stakanov", (out) => out.copy(ballMesh.position));
+    say(0);
+  }
+  function say(i) { line = i; t = 0; speak(lines[i], next); }
+  function next() {
+    if (line + 1 < lines.length) { say(line + 1); return; }
+    line = -1;
+    if (phase === "talk") {                          // via il primo piano: il volto sta sull'HUD
+      DialogCam.release("stakanov");
+      phase = "tap";
+      speak(TAP, () => {});
+      return;
+    }
+    stop();
+    told = true;
+    SaveSlots.markTip(KEY);
+  }
+  function stop() {
+    hush();
+    spot(false);
+    phase = ""; line = -1; wait = 0; step = -1;
+  }
+
+  /* ---------- volto evidenziato: schermo scuro col buco e anello, appena compare ---------- */
+  function spot(v) {
+    if (!spotEl) {
+      spotEl = document.getElementById("tut-spot");
+      faceEl = document.getElementById("ultsprite");
+    }
+    if (!spotEl || !faceEl) return;
+    v = v && faceEl.classList.contains("show");
+    spotEl.classList.toggle("on", v);
+    if (!v) return;
+    const r = faceEl.getBoundingClientRect();
+    spotEl.style.setProperty("--x", (r.left + r.right) / 2 + "px");
+    spotEl.style.setProperty("--y", (r.top + r.bottom) / 2 + "px");
+    spotEl.style.setProperty("--r", Math.max(46, r.width * 0.72) + "px");
+  }
+
+  /* ---------- i tre pezzi ---------- */
+  function buildFrame() {
+    const K = HoopKit.state;
+    if (K.phase === "scatter") return;               // i pezzi stanno ancora volando via
+    if (K.stage !== step) { step = K.stage; skipped = false; if (shown) hush(); wait = -1; }
+    if (step >= 3) return;
+    const want = !K.held && !skipped;
+    if (want && !shown) {
+      speak(step === 0 ? (K.home && K.home.dock ? POLE_SEA : POLE) : step === 1 ? BOARD : RIM,
+        () => { skipped = true; hush(); }, wait === 0);
+      shown = true; wait = 0;
+    } else if (!want && shown) hush();
+  }
+
+  function update(dt) {
+    if (!phase) {
+      if (seen() || !tipsEnabled() || GhennonTalk.paused() || !canStart()) { wait = 0; return; }
+      if ((wait += dt) >= START_DELAY) { lvl = level.current; talk("talk", TALK); }
+      return;
+    }
+    const K = HoopKit.state, built = K.phase === "idle" && !!K.home;
+    // interrotto: palla o livello cambiati, cutscene, boss; prima e durante i pezzi anche l'abilità non più usabile
+    const kit = phase === "talk" || phase === "tap" ? HoopKit.canStart() || HoopKit.active()
+      : phase === "build" ? HoopKit.active() || built : true;
+    if (!inUse() || level.current !== lvl || GhennonTalk.levelBusy() || !kit) {
+      if (phase === "build") HoopKit.cancel();
+      stop();
+      return;
+    }
+    if (GhennonTalk.paused()) { if (phase === "tap") spot(false); return; }
+    if (phase === "tap") {
+      if (HoopKit.active()) { hush(); spot(false); phase = "build"; step = -1; }   // volto toccato
+      else spot(true);
+    } else if (phase === "build") {
+      if (HoopKit.active()) { buildFrame(); if (step >= 3) wait = 0; }
+      else {                                         // rimontato: le regole, a palla in mano
+        if (shown) hush();
+        if ((wait += dt) >= END_DELAY && ball.state === "ready" && !drag.active && !game.camMove) talk("end", END());
+      }
+    } else if ((t += dt) >= talkDur(lines[line])) next();
+  }
+
+  return { update, wantsTap: () => phase === "tap", active: () => phase !== "", phase: () => phase };
+})();
+
+yield;
+/* ============================================================
    CRONO — la quarta palla aliena (aspetto della palla)
    ------------------------------------------------------------
    Copia dell'immagine dell'utente (tavola a 6 viste, 2026-12-21,
@@ -26777,14 +26939,8 @@ yield;
    - TOCCO SECCO (senza trascinare): riprende la palla come sempre, ma quando si
      alza il dito (tapForNextShot, 09-input_2: 1,5 s dal tiro).
 
-   - VISUALE (utente, 2026-12-23): SOLO ad abilità attiva il campo visivo si allarga
-     del 20% (tan(fov/2) × 1,2: viewFov, 04-scene), con un passaggio morbido; a fine
-     abilità torna normale, anche a tiro in volo. Vale con Ghennon in uso: se con la
-     ruota si passa a un'altra palla la visuale è quella di sempre. Non nel tutorial.
-
    GhennonCurl.start()        parte: 30 s (tocco sullo sprite, 10c)
    GhennonCurl.active()       in corso
-   GhennonCurl.viewWide()     di quanto è allargata la visuale adesso: 1 = normale, 1,2 = piena
    GhennonCurl.timeK()        velocità del tempo della palla: 1 = normale
    GhennonCurl.step(dt)       dal loop, prima della fisica (secondi della palla)
    GhennonCurl.update(dt, realDt)   dal loop, dopo Companion.update: lampeggio, e i
@@ -26795,8 +26951,6 @@ yield;
    ============================================================ */
 const GHENNON_CURL = {
   secs: 30,           // durata in secondi veri
-  wide: 1.2,          // visuale ad abilità attiva (+20%)
-  wideIn: 0.6,        // s del passaggio, in apertura e in chiusura
   slow: 0.8,          // velocità della palla tirata (−20%)
   influence: 0.2,     // tetto di tutte le trascinate insieme, in quota della velocità di lancio
   perSwipe: 0.04,     // quota di una trascinata: cinque nella stessa direzione = tetto
@@ -26816,11 +26970,9 @@ const GhennonCurl = (function () {
   const total = new T.Vector3(), pend = new T.Vector3(), was = new T.Vector3();   // coordinate della fisica
   let press = null;                      // { id, x, y, done } dito appoggiato
   let flashT = 0;
-  let wideK = 0;                         // 0 = visuale normale, 1 = allargata
 
   const active = () => game.ghennonTimer > 0;
   function start() { game.ghennonTimer = C.secs; }
-  const viewWide = () => 1 + (C.wide - 1) * wideK * wideK * (3 - 2 * wideK);
   const inAir = () => on && Companion.look() === "ghennon" && Companion.isShown() && !game.minigunOn &&
     (ball.state === "flying" || ball.state === "done");
   // tiro nuovo: velocità di lancio e spinte da capo
@@ -26890,8 +27042,6 @@ const GhennonCurl = (function () {
 
   function update(dt, realDt) {
     if (active()) game.ghennonTimer = Math.max(0, game.ghennonTimer - realDt);
-    const dk = realDt / C.wideIn, want = active() && Companion.look() === "ghennon";
-    wideK = want ? Math.min(1, wideK + dk) : Math.max(0, wideK - dk);
     if (flashT <= 0) return;
     flashT = Math.max(0, flashT - dt);
     const s = Math.sin(Math.PI * C.blinks * (1 - flashT / C.flash)), k = flashT > 0 ? s * s : 0;
@@ -26900,7 +27050,7 @@ const GhennonCurl = (function () {
     else if (!Companion.isShown()) mat.emissive.set(0, 0, 0);   // da visibile lo riscrive Companion a ogni frame
   }
 
-  return { start, active, viewWide, timeK, step, update, down, move, up, total, flash: () => flashT,
+  return { start, active, timeK, step, update, down, move, up, total, flash: () => flashT,
            canSteer, pressed: () => !!press, swipes: () => count };
 })();
 
@@ -26924,7 +27074,8 @@ yield;
    (bh_tipsOn). Parte a palla in mano, mai sopra un altro dialogo né in mezzo a
    uno scontro. Palla o livello cambiati a metà: ricomincia la volta dopo.
      - update(dt): dal loop, dopo la camera del frame (serve la palla a schermo).
-     - canStart(), paused(), showSpeaker(v, palla): usati anche da Crono (08k6b).
+     - canStart(), levelBusy(), paused(), showSpeaker(v, palla): usati anche da
+       Crono (08k6b) e Stakanov (08k5b).
    ============================================================ */
 const GhennonTalk = (function () {
   const KEY = "ghennonTalk";
@@ -26949,12 +27100,16 @@ const GhennonTalk = (function () {
   }
   const paused = () => game.menuOpen || game.statsOpen || game.gameOver || game.buyOpen || game.invOpen;
   const inUse = () => Companion.look() === "ghennon" && Companion.isShown() && !level.transitioning;
-  function canStart() {
+  // prologo, cutscene, boss: niente dialoghi delle palle
+  function levelBusy() {
     const m = level.current;
+    return !!(window.krakenFightStarted && window.krakenFightStarted()) ||
+      !!(m && ((m.powerupsBlocked && m.powerupsBlocked()) || (m.cutscene && m.cutscene())));
+  }
+  function canStart() {
     return ball.state === "ready" && !drag.active && !game.camMove && !game.minigunOn && !game.cannonMode &&
       !Subtitles.active() && !DialogCam.busy() && !HubTutorial.quiet() && !HubTutorial.active() && !jetFlying() &&
-      !(window.krakenFightStarted && window.krakenFightStarted()) &&
-      !(m && ((m.powerupsBlocked && m.powerupsBlocked()) || (m.cutscene && m.cutscene())));   // prologo, cutscene, boss
+      !levelBusy();
   }
 
   /* ---------- battute ---------- */
@@ -27044,7 +27199,7 @@ const GhennonTalk = (function () {
     if ((wait += dt) >= START_DELAY) start();
   }
 
-  return { update, active: () => line >= 0, teaching: () => teach, canStart, paused, showSpeaker };
+  return { update, active: () => line >= 0, teaching: () => teach, canStart, levelBusy, paused, showSpeaker };
 })();
 
 yield;
@@ -29373,6 +29528,8 @@ function onDown(e) {
     if (isFieldPress(e)) { TwoFingerTap.down(e); e.preventDefault(); }
     return;
   }
+  // TUTORIAL DI STAKANOV (08k5b): si tocca solo il suo volto (10e); i pulsanti rispondono come sempre
+  if (StakanovTalk.wantsTap()) { if (isFieldPress(e)) e.preventDefault(); return; }
   // TUTORIAL (21-hub-9e): passa solo l'azione del passo in corso (es. la presa per il tiro)
   if (!isGhostMouse(e) && !HubTutorial.allowDown(pointerPos(e))) { e.preventDefault(); return; }
   // SCHEDA aperta / TIRI FINITI / SCHERMATA D'ACQUISTO: niente tiri/telecamera dietro.
@@ -33659,7 +33816,8 @@ const BallUltimate = (function () {
     if (r.ultCharge && typeof r.ultCharge === "object") for (const id of Companion.lookNames()) setCharge(ok(r.ultCharge[id]), id);
     else setCharge(ok(r.ultBaskets / 20));
   }
-  const usable = () => ready() && (Companion.look() !== "crono" || cronoFree()) &&
+  // tutorial di STAKANOV (08k5b): il suo volto si può toccare anche a carica vuota
+  const usable = () => (ready() || StakanovTalk.wantsTap()) && (Companion.look() !== "crono" || cronoFree()) &&
     (Companion.look() !== "stakanov" || HoopKit.canStart()) && (Companion.look() !== "ghennon" || !GhennonCurl.active());
   // GHENNON: non mentre la guida in volo è già accesa (08k8)
   // STAKANOV: solo dove il canestro si può smontare (10d3; mare: solo con lo scoglio, 15e3; spazio e arena da decidere)
@@ -33714,8 +33872,9 @@ const BallUltimate = (function () {
     if (Companion.look() === "nera") BallDrop.arm();
     else if (Companion.look() === "crono") Crono.arm();
     else if (Companion.look() === "stakanov") {
-      if (!HoopKit.start()) return false;
-      consume();
+      const lesson = StakanovTalk.wantsTap();        // tutorial (08k5b): la carica non si consuma
+      if (!HoopKit.start(lesson)) return false;
+      if (!lesson) consume();
     }
     else if (Companion.look() === "ghennon") {
       GhennonCurl.start();
@@ -34998,6 +35157,9 @@ yield;
      zona di quelli rimasti, scorrendo e mai a scatto (2026-12-23, lookAtRest); montato l'ultimo resta girata verso il canestro finché lui non torna al suo posto;
    - i pezzi fluttuano con una FISICA LORO (drift), non troppo lontani dalla zona
      del canestro ma nemmeno nello stesso punto (STAK.near / STAK.far);
+   - VISUALE (2026-12-23): SOLO ad abilità attiva, cioè finché il canestro è smontato,
+     il campo visivo si allarga del 20% (tan(fov/2) × 1,2: viewFov, 04-scene), con un
+     passaggio morbido; montato l'ultimo pezzo o finito il tempo torna normale;
    - MARE: solo se ci si arriva con Stakanov c'è uno SCOGLIO tondo (15e3), l'unico
      posto dove si pianta l'asta, da qualunque posizione della barca (lì i 6 m non
      valgono, deciso da lui). Il livello lo offre con `kitDock`: il canestro sta
@@ -35017,8 +35179,10 @@ yield;
    diretti di hoopGroup, così chi li legge (mare, prologo...) non cambia.
 
    HoopKit.canStart()        si può usare qui e adesso (10c)
-   HoopKit.start()           smonta il canestro
+   HoopKit.start(lesson)     smonta il canestro; lesson = tutorial (08k5b): senza limite di tempo
+   HoopKit.cancel()          pezzi in giro: tornano subito al loro posto
    HoopKit.active()          pezzi in giro: niente tiri
+   HoopKit.viewWide()        di quanto è allargata la visuale: 1 = normale, 1,2 = piena
    HoopKit.planting()        l'asta è ancora da piantare
    HoopKit.down/move/up(e)   dito (09-input_2); held() = pezzo in mano
    HoopKit.homeX()           x del canestro al suo posto (la camera guarda lì, 12-loop)
@@ -35037,6 +35201,8 @@ const STAK = {
   panSecs: 0.35,        // s: incastrato un pezzo, la visuale scorre verso quelli rimasti (+0,1 s per rad di strada)
   edge: 0.76,           // oltre questa parte di mezzo schermo il dito non ha più strada: la visuale continua a girare...
   edgeSpeed: 2.4,       // ...fino a così (rad/s) col dito sul bordo
+  wide: 1.2,            // visuale ad abilità attiva (+20%)...
+  wideIn: 0.6,          // ...s del passaggio, in apertura e in chiusura (meno di scatter: ferma quando si prende un pezzo)
   near: 1.3,            // m: i pezzi fluttuano almeno così lontano dal centro del canestro...
   far: 2.7              // m: ...e non più di così
 };
@@ -35103,6 +35269,8 @@ const HoopKit = (function () {
 
   /* ---------- stato ---------- */
   let phase = "idle", T0 = 0;     // T0 = secondi nella fase
+  let untimed = false;            // tutorial (08k5b): i secondi non scorrono e non si vedono
+  let wideK = 0;                  // 0 = visuale normale, 1 = allargata
   let stage = 0;                  // pezzo da montare adesso (3 = finito)
   let home = null;                // posto vero del canestro (null = è già lì)
   let upT = -1;                   // secondi che restano nel posto nuovo (−1 = non spostato)
@@ -35302,8 +35470,9 @@ const HoopKit = (function () {
     p.last.copy(p.pos);
   }
 
-  function start() {
+  function start(lesson) {
     if (!canStart()) return false;
+    untimed = !!lesson;
     if (!home) saveHome();                 // già spostato: il posto vero resta quello di prima
     upT = -1;
     stage = 0; held = false; snapped = false;
@@ -35584,6 +35753,7 @@ const HoopKit = (function () {
     phase = "back"; T0 = 0; upT = -1;
     AudioFX.playMagicPoof(true);
   }
+  function cancel() { if (phase === "scatter" || phase === "build") goBack(); }
   function snapHome() {
     if (phase === "idle" && !home) return;
     held = false; rest = homeLook = pan = null;
@@ -35659,6 +35829,8 @@ const HoopKit = (function () {
     }
     redLine.scale.y = (redLine.userData.h || 1) * big;
     // secondi che restano: sospesi dove stava il canestro, sempre della stessa grandezza a vista
+    label.group.visible = !untimed;
+    if (untimed) return;
     const left = STAK.secs - T0, sec = Math.max(1, Math.ceil(left));
     if (sec !== shownSec) {
       shownSec = sec;
@@ -35672,7 +35844,10 @@ const HoopKit = (function () {
     label.group.lookAt(camera.position);
   }
 
+  const viewWide = () => 1 + (STAK.wide - 1) * smooth(wideK);
   function update(dt, t) {
+    const dk = dt / STAK.wideIn;
+    wideK = phase === "scatter" || phase === "build" ? Math.min(1, wideK + dk) : Math.max(0, wideK - dk);
     if (phase === "idle") {
       if (!home) return;
       // qualcun altro si è preso il canestro: il varco lo risucchia (hub, techno) →
@@ -35715,7 +35890,7 @@ const HoopKit = (function () {
           if (home.dock) home.dock.placed();
           phase = "idle"; upT = STAK.keep;
         }
-      } else if (T0 >= STAK.secs) goBack();
+      } else if (!untimed && T0 >= STAK.secs) goBack();
     } else {                                                     // back
       const k = smooth(T0 / STAK.back);
       for (const p of PIECES) { mountPose(p, _w, _q); flyTo(p, k, _w, _q, 0.5); }
@@ -35744,7 +35919,7 @@ const HoopKit = (function () {
     }), 2500);
   }
 
-  return { canStart, start, active, down, move, up, snapHome, update,
+  return { canStart, start, cancel, active, down, move, up, snapHome, update, viewWide,
     planting: () => (phase === "scatter" || phase === "build") && stage === 0,   // asta ancora da piantare (mare: lo scoglio lampeggia, 15e3)
     held: () => held, homeX: () => (home ? (home.dock ? home.dock.mount(_n).x : home.x) : hoop.x),
     // sola lettura (test headless)
@@ -40673,6 +40848,7 @@ function loop(now) {
   Crono.update(dt, t);       // Crono (08k6): frecce accese, tasto dev
   Ghennon.update(dt, t);     // Ghennon (08k7): tasto dev
   GhennonCurl.update(dt, realDt);   // Ghennon (08k8): i 30 s dell'abilità e il lampeggio verde a ogni trascinata (dopo Companion.update)
+  StakanovTalk.update(dt);   // Stakanov si presenta e insegna la sua abilità la prima volta che lo usi (08k5b)
   CronoTalk.update(dt);      // Crono si presenta la prima volta che lo usi (08k6b)
   GhennonTalk.update(dt);    // Ghennon si presenta la prima volta che lo usi, col suo mini tutorial (08k9)
   HubTutorial.wheelTick(dt); // seconda palla sbloccata: il tutorial della ruota delle palle (21-hub-9e)
@@ -40814,7 +40990,8 @@ yield;
      · scade → sparisce e il conto alla rovescia riparte da capo.
    Grafica (2026-12-12, utente): è lo STESSO portale dei viaggi (makeRiftPortal,
    21-hub-9: specchio d'acqua, contorno etereo azzurro, squarcio d'apertura),
-   in piccolo; nello specchio c'è solo un $ verde (shopPortalView). Il vecchio
+   in piccolo; nello specchio ci sono due dadi rossi (foto fissa "shop", PortalPhotos 05h3;
+   2026-12-23, utente: per sempre, al posto del $ verde). Il vecchio
    vortice verde è in archivio/portale-shop/.
    portalGroup e portalLight li riusa il garage (17-level-garage).
    ============================================================ */
@@ -40840,44 +41017,6 @@ const shopPortal = {
   timer: SHOP_PORTAL.spawnMin + Math.random() * (SHOP_PORTAL.spawnMax - SHOP_PORTAL.spawnMin),
   realm: null                     // livello in cui scorre il conto alla rovescia
 };
-
-/* ---- VEDUTA nello specchio: un $ verde su fondo scuro, e basta ----
-   Disegnato a tratti (non con un font: su Android cambierebbe forma). */
-function shopPortalView() {
-  const S = LOW ? 512 : 1024;
-  const c = makeCanvas(S, S), g = c.getContext("2d");
-  g.fillStyle = "#04080a";
-  g.fillRect(0, 0, S, S);
-  const H = S * 0.50;                       // altezza della S (lo specchio mostra ~82% della veduta)
-  g.translate(S / 2, S / 2);
-  g.scale(H, H);
-  const green = g.createLinearGradient(0, -0.56, 0, 0.56);
-  green.addColorStop(0, "#5dff8f");
-  green.addColorStop(0.5, "#1fdc5c");
-  green.addColorStop(1, "#0ca63e");
-  g.strokeStyle = green;
-  g.lineCap = "butt";
-  g.lineJoin = "round";
-  const bar = () => { g.lineWidth = 0.085; g.beginPath(); g.moveTo(0, -0.58); g.lineTo(0, 0.58); g.stroke(); };
-  const ess = () => {
-    g.lineWidth = 0.16;
-    g.beginPath();
-    g.moveTo(0.275, -0.20);
-    g.bezierCurveTo(0.25, -0.33, 0.14, -0.40, 0, -0.40);
-    g.bezierCurveTo(-0.16, -0.40, -0.27, -0.32, -0.27, -0.205);
-    g.bezierCurveTo(-0.27, -0.07, -0.13, -0.035, 0, 0);
-    g.bezierCurveTo(0.13, 0.035, 0.27, 0.07, 0.27, 0.205);
-    g.bezierCurveTo(0.27, 0.32, 0.16, 0.40, 0, 0.40);
-    g.bezierCurveTo(-0.14, 0.40, -0.25, 0.33, -0.275, 0.20);
-    g.stroke();
-  };
-  g.shadowColor = "rgba(40,255,110,0.75)";  // luce propria attorno al simbolo
-  g.shadowBlur = S * 0.05;
-  bar(); ess();
-  g.shadowBlur = 0;
-  bar(); ess();                             // ripasso netto sopra l'alone
-  return canvasTexture(c, true);
-}
 
 /* ---- texture del vortice: wormhole cosmico blu/viola/magenta ----
    Gola NERA opaca al centro (un buco vero, non una pastiglia), migliaia di
@@ -41034,7 +41173,7 @@ const SHOP_K = PORTAL.R / (SHOP_RIFT_R - 0.42);
 const SHOP_OPEN = { tear: 0.15, at: 0.5, dur: 0.7, close: 0.6 };   // s: squarcio, apertura, chiusura (come il portale della palla, 10c)
 const shopRift = makeRiftPortal({
   dim: { H: 40, HX: 0, HZ: 0, CH: 0, RIFT: { x: 0, z: 0, y: 0, R: SHOP_RIFT_R } }, id: "shop",
-  view: shopPortalView
+  view: () => PortalPhotos.texture("shop")   // foto fissa (05h3): i due dadi
 });
 const shopPortalGroup = new T.Group();
 shopPortalGroup.name = "shop-portal";

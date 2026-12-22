@@ -1,9 +1,9 @@
 /* generato da tools/build.mjs */
-const CACHE = "basketverse-dev-vmxzbom8z";
+const CACHE = "basketverse-dev-vmxzc2kcc";
 const ASSETS = [
   "./index.html",
   "./vendor/three.min.js",
-  "./gioco/gioco.js?h=2baab7d00c",
+  "./gioco/gioco.js?h=3264b55479",
   "./manifest.webmanifest",
   "./icon/icon-64.png",
   "./icon/icon-192.png",
@@ -41,7 +41,8 @@ const ASSETS = [
   "./portali/medioevo.jpg?h=d2d93c0650",
   "./portali/galassia.jpg?h=cd7615ade7",
   "./portali/palestra.jpg?h=3a1009c789",
-  "./portali/potenziamenti.jpg?h=e961f74af7"
+  "./portali/potenziamenti.jpg?h=e961f74af7",
+  "./portali/shop.jpg?h=fb84f052e4"
 ];
 
 self.addEventListener("install", (e) => {
