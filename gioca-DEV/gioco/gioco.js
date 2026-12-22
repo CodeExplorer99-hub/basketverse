@@ -739,6 +739,47 @@ const Haptics = (() => {
 
 yield;
 /* ============================================================
+   CRONO — ABILITÀ: IL TEMPO RALLENTA
+   ------------------------------------------------------------
+   Richiesta dell'utente (2026-12-22): "il tempo rallenta del 50% per 30
+   secondi". Rallenta TUTTO il gioco (palla, nemici, livelli, animazioni e
+   timer): il loop (12-loop) moltiplica il tempo del frame per CronoTime.k().
+   Non rallentano: i 30 secondi (veri, di orologio), il dito e lo sguardo del
+   giocatore, l'audio, l'attesa per cliccare e riavere la palla in mano
+   (tapForNextShot, 09-input_2: 1,5 s veri; utente 2026-12-22).
+   Si carica e si attiva come le abilità delle altre palle (BallUltimate 10c,
+   sprite 10e). Viaggio col portale = finita (TIMED_POWERUP_TIMERS, 10b).
+
+   CronoTime.start()     parte (o riparte da 30 s)
+   CronoTime.active()    in corso
+   CronoTime.k()         velocità del tempo: 1 = normale
+   CronoTime.step(dt)    dal loop, coi secondi veri: → secondi di gioco
+   CronoTime.lag()       secondi persi finora: l'orologio di gioco `t` resta
+                         indietro di tanto, senza salti
+   ============================================================ */
+const CRONO_TIME = {
+  slow: 0.5,     // velocità del tempo durante l'abilità (−50%)
+  secs: 30       // durata in secondi veri
+};
+game.cronoTimer = 0;
+
+const CronoTime = (function () {
+  let lost = 0;
+  const active = () => game.cronoTimer > 0;
+  const k = () => active() ? CRONO_TIME.slow : 1;
+  function start() { game.cronoTimer = CRONO_TIME.secs; }
+  function step(dt) {
+    const g = dt * k();
+    lost += dt - g;
+    if (active()) game.cronoTimer = Math.max(0, game.cronoTimer - dt);
+    return g;
+  }
+  return { start, active, k, step, lag: () => lost };
+})();
+
+
+yield;
+/* ============================================================
    MUSICA DA FILE — playlist di tracce vere
    ------------------------------------------------------------
    Metti i file audio nella cartella  ./music/  : la build li
@@ -11846,6 +11887,8 @@ const PelleCotta = (function () {
     braccio: "bvasset:braccio_pelle.glb",
     ivo: "bvasset:ivo_pelle.glb",              // compagno celeste (08k)
     dominique: "bvasset:dominique_pelle.glb",  // palla nera (08k2)
+    stakanov: "bvasset:stakanov_pelle.glb",    // Stakanov (08k5): set "" = palla, set "attrezzi" = elmetto e martello
+    crono: "bvasset:crono_pelle.glb",          // Crono (08k6): palla viola con gli orologi al posto degli occhi
     balestra: "bvasset:balestra_pelle.glb",    // balestra a pallone (05r): qui ci sono anche le mesh
     drago: "bvasset:drago_pelle.glb",          // drago del medioevo (05q): mesh con le ossa, scheletro in extras
     fuoco: "bvasset:fuoco_pelle.glb",          // fotogrammi del fuoco del drago (05q2): una sola immagine di dati
@@ -19607,7 +19650,9 @@ boardGroup.add(boardMesh);
   window.refreshBoardScore = drawBoardScore;
 }
 
-// palo, braccio, imbottitura
+// palo, braccio, imbottitura (hoopPoleParts: Stakanov li stacca insieme, 10d3)
+const hoopPoleParts = [];
+let hoopNetMesh = null;               // la retina (assegnata più sotto)
 {
   const metal = new T.MeshStandardMaterial({ color: 0x39424f, roughness: 0.45, metalness: 0.7 });
   const poleZ = HOOP_POLE_Z;
@@ -19625,6 +19670,7 @@ boardGroup.add(boardMesh);
   );
   pad.position.set(0, 0.75, poleZ);
   hoopGroup.add(pad);
+  hoopPoleParts.push(pole, arm, pad);
 }
 
 /* ------------------------------------------------------------
@@ -19750,6 +19796,7 @@ function netRefit() {
   net.renderOrder = 3;
   net.frustumCulled = false;   // i nodi si muovono, il bounding box iniziale non vale più
   hoopGroup.add(net);
+  hoopNetMesh = net;
 }
 
 /* Un passo della simulazione. `bx,by,bz` è la palla in coordinate locali
@@ -20893,7 +20940,7 @@ ballHandsGroup.rotation.order = 'YXZ';
 
 function updateBallHands() {
   const now = performance.now();
-  const dt  = _ha.nowMs < 0 ? 0 : Math.min((now - _ha.nowMs) * 0.001, 0.05);
+  const dt  = _ha.nowMs < 0 ? 0 : Math.min((now - _ha.nowMs) * 0.001, 0.05) * CronoTime.k();   // a metà con l'abilità di CRONO (01d)
   _ha.nowMs = now;
   // mani di fionda/minigun (pose MetaHuman, LazyGeo): si preparano in sottofondo solo da
   // quando l'oggetto è tuo, mai all'avvio (costano secondi di CPU sul telefono)
@@ -22877,6 +22924,7 @@ const TripleHoop = (function () {
      I DUE CANESTRI EXTRA (in scena)
      ============================================================ */
   const group = new T.Group();
+  group.name = "tripleHoop";       // Stakanov (10d3) lo stacca insieme al ferro
   group.visible = false;
   hoopGroup.add(group);
 
@@ -25127,6 +25175,752 @@ const MasterGear = (function () {
   }
 
   return { group: root, update };
+})();
+
+yield;
+/* ============================================================
+   STAKANOV — la terza palla aliena (aspetto della palla)
+   ------------------------------------------------------------
+   Copia dell'immagine dell'utente (tavola a 6 viste, 2026-12-21,
+   captures/stakanov-6-viste-v2.png): pallone GIALLO con la grana a
+   puntini e le cuciture classiche arancioni; due OCCHI AZZURRI grandi e
+   sporgenti con le PALPEBRE gialle e cicciotte calate a metà (faccia
+   annoiata); BOCCA piccola e chiusa, un filo all'ingiù; dietro lo stesso
+   SEDERINO di Ivo; in cima un piccolo ELMETTO da operaio arancione con la
+   costola in mezzo e la tesa più lunga davanti.
+   Modifica dell'utente (2026-12-21, mentre lo facevo): NIENTE ORECCHIE; al
+   posto di un orecchio un MARTELLO DA CARPENTIERE dritto, appoggiato al
+   fianco, che sta su da solo come se lo stesse usando. Lato scelto da me:
+   la sua sinistra (a destra per chi lo guarda), testa in alto.
+
+   Unreal: la pelle della palla e quella di elmetto e martello sono cotte
+   nel laboratorio (stakanov_pelle.glb: set "" = palla, set "attrezzi" =
+   elmetto e martello) dalla scultura ad alta risoluzione che scrive
+   tools/esporta-palle-unreal.cjs con le STESSE forme di questo file
+   (faceBump, mouth, PARTS). Se il file manca: colori semplici.
+
+   È un ASPETTO del compagno (08k): Companion.addLook("stakanov").
+   Hitbox = la sfera ball.r: occhi, elmetto e martello sono grafica.
+   Frame locale: +z = faccia, +y = su, +x = a destra per chi lo guarda.
+   Unità: R = ball.r.
+
+   DEV: tasto in basso a destra #devbuy-stakanov (hud.html, blocco DEV
+   ACQUISTO): clic = la palla diventa Stakanov, di nuovo = torna il compagno.
+   ============================================================ */
+const Stakanov = (function () {
+  const R = ball.r;
+  const ss = (e0, e1, x) => { const k = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return k * k * (3 - 2 * k); };
+  const PK = PelleCotta.get("stakanov");
+
+  /* ---------------- OCCHI: posizione e cupola ----------------
+     dall'immagine (vista davanti): centri a ±0.47 R di lato, 0.20 R sopra il
+     centro; base della cupola 0.27 R, sporge 0.12 R. */
+  const EA = 0.27, EH = 0.12;
+  const RC = (EA * EA + EH * EH) / (2 * EH), TH = Math.asin(EA / RC);
+  const B0 = Math.sqrt(1 - EA * EA) - 0.01;               // piano della base (in R), appena incassata
+  const eyes = [-1, 1].map((sx) => {
+    const e = new T.Vector3(0.47 * sx, 0.20, 0);
+    e.z = Math.sqrt(1 - e.x * e.x - e.y * e.y);
+    const xA = new T.Vector3().crossVectors(T.Object3D.DEFAULT_UP, e).normalize();
+    const zA = new T.Vector3().crossVectors(xA, e);         // giù
+    return { sx, e, xA, zA, up: zA.clone().negate() };
+  });
+  // raggio della superficie della cupola nella direzione d (in R; 0 = fuori dalla cupola)
+  function domeR(cosA) {
+    const sA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+    let r = 1.05;
+    for (let i = 0; i < 3; i++) {
+      const rho = r * sA;
+      if (rho >= EA) return 0;
+      const h = Math.sqrt(RC * RC - rho * rho) - (RC - EH);
+      r = Math.hypot(B0 + h, rho);
+    }
+    return r;
+  }
+  // riga della palpebra (coordinate dell'occhio in unità di EA): copre da qui in su
+  const lidEdge = (outer) => 0.28 + 0.05 * (1 - Math.min(1, outer * outer));
+
+  /* ---------------- rilievi della faccia (in R) ----------------
+     PALPEBRA di sopra = pelle che si stende sulla cupola, spessa e col
+     bordo tondo, che sfuma nella fronte fuori dall'occhio; sotto, un
+     cordoncino di pelle attorno all'occhio (palpebra di sotto). */
+  function faceBump(d) {
+    if (d.z < 0.25) return 0;
+    let f = 0;
+    for (const E of eyes) {
+      const c = d.dot(E.e);
+      if (c < 0.86) continue;
+      const outer = d.dot(E.xA) / EA * E.sx, up = d.dot(E.up) / EA;
+      const rn = Math.hypot(outer, up);
+      if (rn > 1.45) continue;
+      const rd = domeR(c);
+      const ue = lidEdge(outer);
+      const s = (up - ue) / 0.17;
+      const k = s <= 0 ? 0 : Math.sqrt(1 - Math.pow(1 - Math.min(1, s), 2));   // bordo tondo
+      const lid = (Math.max(rd - 1, 0) + 0.036 * ss(1.4, 1.0, rn)) * k;
+      const rim = 0.032 * Math.exp(-Math.pow((rn - 1.0) / 0.14, 2)) * ss(0.05, -0.15, up - ue);
+      f += Math.max(lid, rim);
+    }
+    return f;
+  }
+  /* BOCCA piccola e chiusa (solo nella scultura cotta: solco + labbro di sotto
+     appena gonfio), angoli un filo all'ingiù. → { h: rilievo in R, dark: 0..1 } */
+  const M_AZ = 0.105, M_EL = Math.asin(-0.27), M_W = 0.011;
+  function mouth(d) {
+    if (d.z < 0.6) return { h: 0, dark: 0 };
+    const u = Math.atan2(d.x, d.z) / M_AZ;
+    const au = Math.abs(u);
+    if (au > 1.5) return { h: 0, dark: 0 };
+    const v = (Math.asin(Math.max(-1, Math.min(1, d.y))) - (M_EL - 0.022 * u * u)) / M_W;
+    const tp = ss(1.2, 0.75, au);
+    const g = Math.exp(-v * v);
+    return { h: (-0.010 * g + 0.006 * Math.exp(-Math.pow((v + 2.3) / 1.3, 2))) * tp, dark: g * tp };
+  }
+
+  /* ---------------- PEZZI di elmetto e martello ----------------
+     Ogni pezzo è una superficie "spazzata": un percorso (centro + due assi)
+     e delle stazioni [s, a, b, e] = posizione sul percorso, mezze misure
+     sui due assi, esponente della sezione (1 = ellisse, < 1 = squadrata).
+     La stessa funzione dà la mesh leggera qui e la scultura fitta
+     nell'esportatore (con i dettagli). u = attorno, v = lungo. */
+  const add3 = (a, b, k) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
+  const nrm3 = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+  const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const line = (o, dir, nA, bA) => (s) => ({ c: add3(o, dir, s), N: nA, B: bA });
+  function bez(P, t) {
+    const m = 1 - t, w = [m * m * m, 3 * m * m * t, 3 * m * t * t, t * t * t];
+    return [0, 1, 2].map((k) => w[0] * P[0][k] + w[1] * P[1][k] + w[2] * P[2][k] + w[3] * P[3][k]);
+  }
+  function curve(P, side) {               // percorso curvo nel piano ⟂ side: N = normale nel piano, B = side
+    return (s) => {
+      const t = Math.min(1, Math.max(0, s));
+      const T1 = nrm3(add3(bez(P, Math.min(1, t + 1e-3)), bez(P, Math.max(0, t - 1e-3)), -1));
+      return { c: bez(P, t), N: nrm3(cross3(side, T1)), B: side };
+    };
+  }
+  // stazioni → (s, a, b, e) a v ∈ [0,1], distribuite secondo la lunghezza del profilo
+  function stationsAt(st) {
+    const L = [0];
+    for (let i = 1; i < st.length; i++)
+      L.push(L[i - 1] + Math.hypot(st[i][0] - st[i - 1][0], Math.max(st[i][1], st[i][2]) - Math.max(st[i - 1][1], st[i - 1][2])) + 1e-4);
+    const tot = L[L.length - 1];
+    return (v) => {
+      const x = v * tot;
+      let i = 0;
+      while (i < st.length - 2 && L[i + 1] < x) i++;
+      const f = Math.min(1, Math.max(0, (x - L[i]) / (L[i + 1] - L[i])));
+      return st[i].map((q, k) => q + (st[i + 1][k] - q) * f);
+    };
+  }
+  // punto della superficie a (u, v)
+  function surfPoint(P, u, v) {
+    let s, a, b, e;
+    if (P.ring) { s = v; [a, b, e] = P.ring(v); } else [s, a, b, e] = P._st(v);
+    const f = P.path(s), th = 2 * Math.PI * u, cs = Math.cos(th), sn = Math.sin(th);
+    const px = Math.sign(cs) * Math.pow(Math.abs(cs), e), py = Math.sign(sn) * Math.pow(Math.abs(sn), e);
+    return [f.c[0] + f.N[0] * a * px + f.B[0] * b * py, f.c[1] + f.N[1] * a * px + f.B[1] * b * py, f.c[2] + f.N[2] * a * px + f.B[2] * b * py];
+  }
+  // griglia (nu+1)×(nv+1): posizioni, normali (differenze finite, verso fuori), UV locali 0..1, triangoli
+  function grid(P, nu, nv, disp) {
+    const nV = (nu + 1) * (nv + 1);
+    const pos = new Float32Array(nV * 3), nor = new Float32Array(nV * 3), uv = new Float32Array(nV * 2);
+    const at = (u, v) => surfPoint(P, u, P.ring ? ((v % 1) + 1) % 1 : Math.min(1, Math.max(0, v)));
+    const E = 1e-3;
+    const sideOut = (() => {                  // verso fuori: la normale si allontana dall'asse del percorso
+      const v = 0.5, p = at(0.13, v), f = P.path(P.ring ? v : P._st(v)[0]);
+      const du = add3(at(0.13 + E, v), at(0.13 - E, v), -1), dv = add3(at(0.13, v + E), at(0.13, v - E), -1);
+      const n = cross3(du, dv), o = add3(p, f.c, -1);
+      return n[0] * o[0] + n[1] * o[1] + n[2] * o[2] >= 0 ? 1 : -1;
+    })();
+    for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+      const u = i / nu, v = j / nv, k = j * (nu + 1) + i;
+      let p = at(u, v);
+      const du = add3(at(u + E, v), at(u - E, v), -1);
+      const dv = add3(at(u, v + E), at(u, v - E), -1);
+      let n = cross3(du, dv);
+      if (Math.hypot(n[0], n[1], n[2]) < 1e-12) {                      // punta della stazione (a = b = 0)
+        const f0 = P.path(P._st(Math.max(0, v - 0.01))[0]).c, f1 = P.path(P._st(Math.min(1, v + 0.01))[0]).c;
+        n = add3(f1, f0, -1); if (v < 0.5) n = [-n[0], -n[1], -n[2]];
+        n = n.map((x) => x * sideOut);
+      }
+      n = nrm3(n).map((x) => x * sideOut);
+      if (disp) p = add3(p, n, disp(p, u, v));
+      pos.set(p, k * 3); nor.set(n, k * 3); uv[k * 2] = u; uv[k * 2 + 1] = v;
+    }
+    const idx = new Uint32Array(nu * nv * 6);
+    let t = 0;
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
+      const a0 = j * (nu + 1) + i, a1 = a0 + 1, a2 = a0 + nu + 1, a3 = a2 + 1;
+      if (sideOut > 0) { idx.set([a0, a1, a2, a1, a3, a2], t); } else { idx.set([a0, a2, a1, a1, a2, a3], t); }
+      t += 6;
+    }
+    return { pos, nor, uv, idx, nu, nv };
+  }
+
+  // ---- ELMETTO (coordinate dell'elmetto: base al centro, y su) ----
+  const HD = 0.335, HH = 0.38, HP = 2.4;                 // calotta: raggio di base, altezza, esponente
+  const domeSt = [[0, 0, 0, 1]];
+  for (let i = 0; i <= 12; i++) {
+    const s = HH * Math.pow(i / 12, 1.15) * 0.999;
+    domeSt.push([s, HD * Math.pow(1 - Math.pow(s / HH, HP), 1 / HP), 0, 1]);
+  }
+  domeSt.push([HH, 0, 0, 1]);
+  domeSt.forEach((q) => { q[2] = q[1]; });
+  // costola sopra la calotta, da davanti a dietro: punti della superellisse nel piano x = 0
+  const ribPath = (s) => {
+    const ph = (s * 2 - 1) * 1.5, sp = Math.sin(ph), cp = Math.cos(ph);
+    const z = HD * Math.sign(sp) * Math.pow(Math.abs(sp), 2 / HP), y = HH * Math.pow(Math.abs(cp), 2 / HP);
+    const g = nrm3([0, Math.pow(y / HH, HP - 1) / HH, Math.sign(z) * Math.pow(Math.abs(z) / HD, HP - 1) / HD]);
+    return { c: [0, y, z], N: [1, 0, 0], B: g };
+  };
+  // tesa: anello attorno alla calotta, più lunga davanti, un filo in giù verso il bordo
+  const BRIM_I = 0.30, BRIM_SLOPE = 0.2;
+  const brimOut = (ph) => 0.47 + 0.11 * Math.pow(Math.max(0, Math.cos(ph)), 3);
+  const brimPath = (s) => {
+    const ph = 2 * Math.PI * s, ro = brimOut(ph), rc = (BRIM_I + ro) / 2, a = (ro - BRIM_I) / 2;
+    const rad = [Math.sin(ph), 0, Math.cos(ph)];
+    const cS = Math.cos(BRIM_SLOPE), sS = Math.sin(BRIM_SLOPE);
+    return { c: [rad[0] * rc, 0.012 - Math.tan(BRIM_SLOPE) * (rc - BRIM_I), rad[2] * rc],
+      N: [rad[0] * cS, -sS, rad[2] * cS], B: [rad[0] * sS, cS, rad[2] * sS], a };
+  };
+
+  // ---- MARTELLO (coordinate del martello: manico lungo y, testa lungo x; +x = penna, verso fuori) ----
+  const HY = 0.92;                                       // altezza della testa
+  const PARTS = [
+    { name: "calotta", mat: "plastica", tool: "elmetto", nu: 40, nv: 16,
+      path: line([0, 0, 0], [0, 1, 0], [1, 0, 0], [0, 0, 1]), st: domeSt },
+    { name: "costola", mat: "plastica", tool: "elmetto", nu: 10, nv: 30,
+      path: ribPath, st: [[0, 0, 0, 0.5], [0.03, 0.036, 0.024, 0.5], [0.97, 0.036, 0.024, 0.5], [1, 0, 0, 0.5]] },
+    { name: "tesa", mat: "plastica", tool: "elmetto", nu: 12, nv: 72, closed: true,
+      path: brimPath, ring: (s) => [brimPath(s).a, 0.016, 0.35] },
+    { name: "manico", mat: "legno", tool: "martello", nu: 20, nv: 24,
+      path: line([0, 0, 0], [0, 1, 0], [1, 0, 0], [0, 0, 1]),
+      st: [[-0.95, 0, 0, 1], [-0.948, 0.05, 0.035, 1], [-0.935, 0.082, 0.058, 1], [-0.90, 0.09, 0.064, 1], [-0.84, 0.084, 0.06, 1],
+           [-0.76, 0.078, 0.056, 1], [-0.30, 0.08, 0.058, 1], [0.30, 0.072, 0.052, 1], [0.62, 0.058, 0.042, 1],
+           [0.78, 0.064, 0.046, 1], [0.90, 0.066, 0.048, 1], [0.905, 0, 0, 1]] },
+    { name: "testa", mat: "acciaio", tool: "martello", nu: 28, nv: 30,
+      path: line([0, HY, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]),
+      st: [[-0.372, 0, 0, 1], [-0.368, 0.06, 0.06, 1], [-0.36, 0.088, 0.088, 1], [-0.345, 0.098, 0.098, 1], [-0.25, 0.098, 0.098, 1],
+           [-0.22, 0.086, 0.086, 1], [-0.17, 0.072, 0.072, 1], [-0.125, 0.075, 0.075, 1], [-0.10, 0.118, 0.074, 0.45],
+           [0.09, 0.118, 0.074, 0.45], [0.12, 0.10, 0.07, 0.5], [0.13, 0, 0, 0.5]] }
+  ];
+  // penna a due punte che curva in giù (la fessura a V fra le punte è vera)
+  for (const sz of [-1, 1]) {
+    const P = [[0.04, HY + 0.035, 0], [0.24, HY + 0.035, 0], [0.40, HY - 0.02, 0], [0.50, HY - 0.15, 0]];
+    const base = curve(P, [0, 0, 1]);
+    PARTS.push({ name: "penna" + (sz > 0 ? "+" : "-"), mat: "acciaio", tool: "martello", nu: 12, nv: 18,
+      path: (s) => { const f = base(s); f.c = add3(f.c, [0, 0, 1], sz * (0.006 + 0.036 * ss(0.12, 0.65, s))); return f; },
+      st: [[0, 0.075, 0.034, 0.6], [0.35, 0.062, 0.033, 0.6], [0.75, 0.034, 0.026, 0.7], [0.97, 0.012, 0.012, 0.8], [1, 0, 0, 0.8]] });
+  }
+  for (const P of PARTS) if (P.st) P._st = stationsAt(P.st);
+
+  /* ATLANTE delle UV degli attrezzi: un rettangolo per pezzo, misure in
+     proporzione a giro × lunghezza (stessa densità di texel), a scaffali. */
+  (function pack() {
+    for (const P of PARTS) {
+      let per = 0, len = 0, prev = null;
+      for (let j = 0; j <= 16; j++) {
+        const v = j / 16, ring = [];
+        for (let i = 0; i <= 16; i++) ring.push(surfPoint(P, i / 16, v));
+        let pr = 0; for (let i = 1; i <= 16; i++) pr += Math.hypot(...add3(ring[i], ring[i - 1], -1));
+        per = Math.max(per, pr);
+        const mid = ring[4];
+        if (prev) len += Math.hypot(...add3(mid, prev, -1));
+        prev = mid;
+      }
+      P._w = Math.max(per, 0.02); P._h = Math.max(len, 0.02);
+    }
+    const PAD = 6 / 1024;
+    const order = PARTS.slice().sort((a, b) => b._h - a._h);
+    const fits = (k) => {
+      let x = 0, y = 0, row = 0;
+      for (const P of order) {
+        const w = P._w * k, h = P._h * k;
+        if (w + 2 * PAD > 1) return false;
+        if (x + w + 2 * PAD > 1) { x = 0; y += row; row = 0; }
+        P._r = [x + PAD, y + PAD, x + PAD + w, y + PAD + h];
+        x += w + 2 * PAD; row = Math.max(row, h + 2 * PAD);
+      }
+      return y + row <= 1;
+    };
+    let lo = 0.01, hi = 20;
+    for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (fits(m)) lo = m; else hi = m; }
+    fits(lo);
+  })();
+  function partGeo(P, mult, disp) {
+    const g0 = grid(P, P.nu * (mult || 1), P.nv * (mult || 1), disp);
+    const [u0, v0, u1, v1] = P._r;
+    for (let k = 0; k < g0.uv.length; k += 2) { g0.uv[k] = u0 + g0.uv[k] * (u1 - u0); g0.uv[k + 1] = v0 + g0.uv[k + 1] * (v1 - v0); }
+    return g0;
+  }
+
+  /* ---------------- materiali ---------------- */
+  const bodyMat = new T.MeshStandardMaterial(PK ? {
+    map: PK.map, normalMap: PK.normal, aoMap: PK.orm, roughnessMap: PK.orm, roughness: 1, metalness: 0, envMapIntensity: 0.75
+  } : { color: 0xe6b23a, roughness: 0.6, metalness: 0, envMapIntensity: 0.75 });
+  const TK = PK && PK.attrezzi;
+  const toolMat = {};
+  for (const [k, c, rough, metal] of [["plastica", 0xe39a26, 0.38, 0], ["legno", 0xb9824a, 0.5, 0], ["acciaio", 0xa4a9ae, 0.35, 0.85]])
+    toolMat[k] = new T.MeshStandardMaterial(TK ? {
+      map: TK.map, normalMap: TK.normal, aoMap: TK.orm, roughnessMap: TK.orm, roughness: 1, metalness: metal, envMapIntensity: metal ? 1.0 : 0.8
+    } : { color: c, roughness: rough, metalness: metal, envMapIntensity: 0.8 });
+
+  /* ---------------- il modello ---------------- */
+  const grp = new T.Group();
+  grp.name = "companion-stakanov";
+  const body = new T.Mesh(Companion.buildBodyGeo(faceBump, LOW ? 128 : 192, LOW ? 96 : 144), bodyMat);
+  if (PK) body.geometry.computeTangents();
+  body.castShadow = true;
+  body.receiveShadow = true;
+  grp.add(body);
+
+  // occhi: cupola lucida con iride azzurra e pupilla, l'alto in ombra sotto la palpebra
+  const EYE_VERT = `
+    uniform float uA;
+    varying vec2 vP; varying vec3 vNw; varying vec3 vVw;
+    void main() {
+      vP = position.xz / uA;
+      vec4 wp = modelMatrix * vec4(position, 1.0);
+      vNw = normalize(mat3(modelMatrix) * normal);
+      vVw = cameraPosition - wp.xyz;
+      gl_Position = projectionMatrix * viewMatrix * wp;
+    }
+  `;
+  const EYE_FRAG = `
+    precision highp float;
+    uniform float uSide;
+    varying vec2 vP; varying vec3 vNw; varying vec3 vVw;
+    float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+    float vn(vec2 p) {
+      vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
+    }
+    void main() {
+      float up = -vP.y;
+      vec2 q = vec2(vP.x, vP.y - 0.06);                 // iride un filo in basso: sguardo annoiato
+      float r = length(q) / 0.70;
+      float ang = atan(q.y, q.x);
+      vec3 col = vec3(0.86, 0.90, 0.95);                // bianco dell'occhio
+      // iride: chiara verso la pupilla, scura al bordo, fibre a raggiera
+      float fib = vn(vec2(ang * 9.0, r * 3.0)) * 0.6 + vn(vec2(ang * 23.0, r * 7.0)) * 0.4;
+      vec3 iris = mix(vec3(0.30, 0.72, 1.00), vec3(0.06, 0.40, 0.88), smoothstep(0.35, 0.80, r));
+      iris = mix(iris, vec3(0.02, 0.16, 0.46), smoothstep(0.82, 0.98, r));
+      iris *= 0.82 + 0.36 * fib;
+      col = mix(iris, col, smoothstep(0.97, 1.03, r));
+      col = mix(vec3(0.01, 0.03, 0.09), col, smoothstep(0.40, 0.45, r));   // pupilla
+      // ombra della palpebra sull'alto dell'occhio
+      col *= mix(0.35, 1.0, smoothstep(0.26, -0.15, up));
+      vec3 V = normalize(vVw), N = normalize(vNw);
+      col += vec3(0.45, 0.70, 1.0) * pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.30;
+      // riflessi: uno grande in alto a sinistra, uno piccolo in basso a destra
+      col += vec3(1.0) * (1.0 - smoothstep(0.0, 0.13, length(vP - vec2(-0.26, -0.06)))) * 0.95;
+      col += vec3(1.0) * (1.0 - smoothstep(0.0, 0.06, length(vP - vec2(0.20, 0.30)))) * 0.6;
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `;
+  {
+    const A = EA * R, eyeGeo = new T.SphereGeometry(RC * R, 48, 16, 0, Math.PI * 2, 0, TH);
+    const basis = new T.Matrix4();
+    for (const E of eyes) {
+      const eye = new T.Group();
+      eye.quaternion.setFromRotationMatrix(basis.makeBasis(E.xA, E.e, E.zA));
+      const lens = new T.Mesh(eyeGeo, new T.ShaderMaterial({
+        vertexShader: EYE_VERT, fragmentShader: EYE_FRAG, uniforms: { uSide: { value: E.sx }, uA: { value: A } }
+      }));
+      lens.position.y = (B0 - RC * Math.cos(TH)) * R;
+      eye.add(lens);
+      grp.add(eye);
+    }
+  }
+
+  // elmetto e martello: mesh leggere dai PEZZI (in unità di R)
+  const helmet = new T.Group(), hammer = new T.Group();
+  helmet.name = "stakanov-elmetto"; hammer.name = "stakanov-martello";
+  helmet.position.set(0, 0.985 * R, 0);
+  // martello: dritto, appena inclinato verso la palla (la tocca a metà altezza), testa girata un po' verso chi guarda
+  hammer.position.set(1.09 * R, 0, 0);
+  hammer.rotation.set(0, 0.5, 0.14, "ZYX");
+  hammer.scale.setScalar(R);
+  helmet.scale.setScalar(R);
+  const toolMeshes = [];
+  for (const P of PARTS) {
+    const g0 = partGeo(P);
+    const geo = new T.BufferGeometry();
+    geo.setAttribute("position", new T.BufferAttribute(g0.pos, 3));
+    geo.setAttribute("normal", new T.BufferAttribute(g0.nor, 3));
+    geo.setAttribute("uv", new T.BufferAttribute(g0.uv, 2));
+    geo.setIndex(new T.BufferAttribute(g0.idx, 1));
+    if (TK) geo.computeTangents();
+    geo.computeBoundingSphere();
+    const m = new T.Mesh(geo, toolMat[P.mat]);
+    m.name = "stakanov-" + P.name;
+    m.castShadow = true; m.receiveShadow = true;
+    m.userData.part = P;
+    (P.tool === "elmetto" ? helmet : hammer).add(m);
+    toolMeshes.push(m);
+  }
+  grp.add(helmet, hammer);
+
+  Companion.addLook("stakanov", { group: grp, body, mat: bodyMat });
+
+  /* ▼ DEV — tasto in basso a destra (#devbuy-stakanov, hud.html): clic = la palla
+     diventa Stakanov, di nuovo = torna il compagno. strip-dev toglie il tasto. ▼ */
+  const devEl = document.getElementById("devbuy-stakanov");
+  let iconDone = !devEl;
+  if (devEl) devEl.addEventListener("click", (e) => {
+    e.stopPropagation();
+    Companion.setLook(Companion.look() !== "stakanov" ? "stakanov" : "celeste");
+  });
+  function update(dt, t) {
+    if (!devEl) return;
+    devEl.classList.toggle("on", Companion.look() === "stakanov");
+    if (!iconDone && t > 1) {
+      iconDone = true;
+      try { devEl.querySelector("img").src = Companion.portrait(64, "stakanov"); } catch (e) { console.warn("icona dev di Stakanov:", e); }
+    }
+  }
+
+  return { group: grp, update, faceBump, mouth, PARTS, partGeo, toolMeshes, body };
+})();
+
+yield;
+/* ============================================================
+   CRONO — la quarta palla aliena (aspetto della palla)
+   ------------------------------------------------------------
+   Copia dell'immagine dell'utente (tavola a 6 viste, 2026-12-21,
+   captures/crono-6-viste.webp) coi COLORI INVERTITI su sua richiesta
+   (stesso giorno): pallone VIOLA di cuoio e cuciture NERE (nell'immagine
+   era nero con le righe viola). Due OROLOGI antichi al posto degli occhi,
+   infossati in un'orbita di pelle, ognuno con la sua ora (10:10 e 7:10
+   circa, lancette ferme); GHIGNO largo e storto (l'angolo a destra di chi
+   guarda è più alto) con due file di denti veri; dietro in basso il
+   SEDERE dell'immagine, più grande e più basso di quello di Ivo.
+
+   Unreal: la pelle è cotta nel laboratorio (crono_pelle.glb) dalla scultura
+   ad alta risoluzione che scrive tools/esporta-palle-unreal.cjs con le
+   STESSE forme di questo file (butt, faceBump, seam). Se il file manca: viola
+   semplice senza cuciture.
+
+   È un ASPETTO del compagno (08k): Companion.addLook("crono").
+   Hitbox = la sfera ball.r: orologi, labbra e denti sono grafica.
+   Frame locale: +z = faccia, +y = su, +x = a destra per chi lo guarda.
+   Unità: R = ball.r. Angoli del ghigno in gradi.
+
+   DEV: tasto in basso a destra #devbuy-crono (hud.html, blocco DEV
+   ACQUISTO): clic = la palla diventa Crono, di nuovo = torna il compagno.
+   ============================================================ */
+const Crono = (function () {
+  const R = ball.r, DEG = 180 / Math.PI;
+  const ss = (e0, e1, x) => { const k = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return k * k * (3 - 2 * k); };
+  const bell = (x, c, w) => Math.exp(-((x - c) / w) * ((x - c) / w));
+  const elev = (d) => Math.asin(Math.max(-1, Math.min(1, d.y))) * DEG;
+  const PK = PelleCotta.get("crono");
+
+  /* ---------------- SEDERE ----------------
+     due chiappe tonde: sfere di raggio BR centrate appena sotto la buccia,
+     strette una all'altra; fra loro resta la piega. → rilievo in R */
+  const BR = 0.262, BX = 0.225, BE = -45 / DEG, BD = 0.945;
+  const bz = Math.sqrt(BD * BD - BX * BX);
+  const BY = bz * Math.sin(BE), BZ = -bz * Math.cos(BE);
+  function butt(d) {
+    if (d.z > 0 || d.y > 0) return 0;
+    const b = Math.abs(d.x) * BX + d.y * BY + d.z * BZ, q = b * b - (BD * BD - BR * BR);
+    if (q <= 0 || b <= 0) return 0;
+    const h = b + Math.sqrt(q) - 1, k = 0.035;            // raccordo morbido con la palla
+    return h <= -k ? 0 : h < k ? (h + k) * (h + k) / (4 * k) : h;
+  }
+
+  /* ---------------- CUCITURE (dall'immagine) ----------------
+     equatore; meridiano davanti-dietro INTERO (utente 2026-12-22: davanti
+     passa sulle labbra e si chiude, la taglia solo la bocca aperta); meridiano dei lati, dalla cima alla riga
+     bassa; due righe chiuse tutt'attorno, alte davanti e basse ai lati.
+     → distanza (in R) dalla cucitura più vicina. */
+  function ringDist(el, a, f, df) {                      // distanza dalla riga di elevazione f(a), corretta per la pendenza
+    const k = df / Math.max(0.15, Math.cos(el / DEG));
+    return Math.abs(el - f) / DEG / Math.sqrt(1 + (k / DEG) * (k / DEG));
+  }
+  const _sd = new T.Vector3();
+  function seam(x, y, z) {
+    const el = Math.asin(Math.max(-1, Math.min(1, y))) * DEG, a = Math.atan2(x, z), c = Math.cos(a), sn = Math.sin(a);
+    const lowF = -(32 - 6.5 * c + 21.5 * c * c);
+    let s = Math.abs(y);
+    s = Math.min(s, ringDist(el, a, 27 + 7 * c + 14 * c * c, -sn * (7 + 28 * c)));
+    s = Math.min(s, ringDist(el, a, lowF, sn * (-6.5 + 43 * c)));
+    s = Math.min(s, Math.hypot(z, Math.max(0, lowF - el) / DEG));
+    // si fermano dove comincia il sedere
+    return Math.min(s, Math.abs(x)) + 0.05 * ss(0.004, 0.03, butt(_sd.set(x, y, z)));
+  }
+
+  /* ---------------- OROLOGI: posizione e cupola di vetro ---------------- */
+  const EA = 0.205, EH = 0.045;
+  const RC = (EA * EA + EH * EH) / (2 * EH), TH = Math.asin(EA / RC);
+  const B0 = Math.sqrt(1 - EA * EA) - 0.012;
+  const eyes = [-1, 1].map((sx) => {
+    const e = new T.Vector3(0.44 * sx, 0.29, 0);
+    e.z = Math.sqrt(1 - e.x * e.x - e.y * e.y);
+    const xA = new T.Vector3().crossVectors(T.Object3D.DEFAULT_UP, e).normalize();
+    const zA = new T.Vector3().crossVectors(xA, e);        // giù
+    return { sx, e, xA, zA, up: zA.clone().negate() };
+  });
+
+  /* ---------------- GHIGNO ----------------
+     u = azimut / AZ (−1…+1 da un angolo all'altro). upper(u) = bordo del
+     labbro di sopra, H(u) = apertura: oltre UE la bocca è una piega chiusa
+     che sale fino all'angolo. */
+  const AZ = 0.84;
+  const UE = (u) => (u < 0 ? 0.76 : 0.90);
+  const upper = (u) => (u < 0 ? -14.8 + 10.3 * Math.pow(-u, 3.2) : -14.8 + 11.8 * Math.pow(u, 1.5));
+  const openH = (u) => 10.2 * Math.max(0, 1 - (u / UE(u)) * (u / UE(u)));
+
+  // quanto si è dentro la bocca aperta (gradi dal bordo più vicino, < 0 = fuori)
+  function inMouth(d) {
+    if (d.z < 0.3) return -9;
+    const u = Math.atan2(d.x, d.z) / AZ;
+    if (Math.abs(u) >= UE(u)) return -9;
+    const el = elev(d), U = upper(u);
+    return Math.min(U - el, el - (U - openH(u)));
+  }
+
+  /* ---------------- rilievi della faccia (in R, anche negativi) ---------------- */
+  function faceBump(d) {
+    if (d.z < 0.1) return 0;
+    let f = 0;
+    for (const E of eyes) {
+      const c = d.dot(E.e);
+      if (c < 0.8) continue;
+      const ox = d.dot(E.xA) / EA, up = d.dot(E.up) / EA, rn = Math.hypot(ox, up);
+      const top = ss(-0.3, 0.8, up / Math.max(rn, 1e-4));
+      f -= 0.06 * ss(1.18, 1.0, rn);                                         // orbita: l'orologio sta infossato
+      f += (0.026 + 0.018 * top) * bell(rn, 1.32, 0.19);                     // bordo di pelle, più alto sopra
+      f += 0.020 * top * bell(rn, 1.70, 0.45);                               // arcata che sfuma nella fronte
+    }
+    const uu = Math.atan2(d.x, d.z) / AZ, au = Math.abs(uu);
+    if (au < 1.35) {
+      const u = Math.max(-1, Math.min(1, uu)), el = elev(d);
+      if (el < 14 && el > -45) {
+        const U = upper(u), h = openH(u), L = U - h;
+        const w = ss(1.14, 0.86, au);
+        const inn = Math.min(U - el, el - L);
+        if (h > 0) f -= 0.13 * ss(-0.3, 1.5, inn) * ss(0, 1.6, h);           // cavo dietro i denti
+        const tU = el - U, tL = L - el;
+        if (tU > -1.5) f += (0.032 * bell(tU, 4.8, 3.9) + 0.018 * bell(tU, 1.2, 1.3)) * w * ss(-1.5, 0.6, tU);
+        if (tL > -1.5) f += 0.040 * bell(tL, 2.4, 2.4) * w * ss(-1.5, 0.6, tL);
+        // piega chiusa dall'apertura all'angolo + guancia che si arriccia attorno all'angolo
+        f -= 0.040 * bell(el, U - h * 0.5, 1.3) * ss(UE(u) - 0.14, UE(u) + 0.04, au) * ss(1.10, 0.96, au);
+        const du = (au - 1) * AZ * DEG, r = Math.hypot(du, el - U);
+        f += 0.030 * bell(r, 4.4, 2.3) * ss(-2.5, 1.5, du);
+      }
+    }
+    return f;
+  }
+
+  /* ---------------- corpo: sfera equirettangolare più fitta sulla faccia ----------------
+     Le UV sono quelle di SphereGeometry (la pelle cotta non cambia), le righe
+     e le colonne si stringono dove ci sono orologi e bocca. */
+  function warp(n, dens) {
+    const M = 2048, C = new Float64Array(M + 1);
+    for (let i = 0; i < M; i++) C[i + 1] = C[i] + dens((i + 0.5) / M);
+    const out = [0];
+    for (let k = 1, i = 0; k < n; k++) {
+      const q = C[M] * k / n;
+      while (C[i + 1] < q) i++;
+      out.push((i + (q - C[i]) / (C[i + 1] - C[i])) / M);
+    }
+    out.push(1);
+    return out;
+  }
+  function buildBody(W, H) {
+    const F = (d) => butt(d) + faceBump(d);
+    const us = warp(W, (u) => 1 + 0.65 * Math.cos(2 * Math.PI * (u - 0.25)) + 0.7 * bell(u, 0.75, 0.10));
+    const vs = warp(H, (v) => 1 + 1.1 * bell(v, 0.52, 0.17) + 0.5 * bell(v, 0.75, 0.08));
+    const nV = (W + 1) * (H + 1);
+    const pos = new Float32Array(nV * 3), nor = new Float32Array(nV * 3), uv = new Float32Array(nV * 2), idx = [];
+    const d = new T.Vector3(), t1 = new T.Vector3(), t2 = new T.Vector3(), q = new T.Vector3();
+    const pa = new T.Vector3(), pb = new T.Vector3(), pc = new T.Vector3(), pd = new T.Vector3(), X = new T.Vector3(1, 0, 0);
+    const P = (s, a, b, out) => { out.copy(d).addScaledVector(a, s * b).normalize(); return out.multiplyScalar(R * (1 + F(out))); };
+    const E = 0.004;
+    for (let j = 0; j <= H; j++) for (let i = 0; i <= W; i++) {
+      const k = j * (W + 1) + i, ph = us[i] * 2 * Math.PI, th = vs[j] * Math.PI, st = Math.sin(th);
+      d.set(-Math.cos(ph) * st, Math.cos(th), Math.sin(ph) * st).normalize();
+      const f = F(d);
+      q.copy(d).multiplyScalar(R * (1 + f)).toArray(pos, k * 3);
+      t1.crossVectors(d, Math.abs(d.y) < 0.9 ? T.Object3D.DEFAULT_UP : X).normalize();
+      t2.crossVectors(d, t1);
+      P(1, t1, E, pa).sub(P(-1, t1, E, pb)); P(1, t2, E, pc).sub(P(-1, t2, E, pd));
+      const n = pa.cross(pc).normalize();
+      if (n.dot(d) < 0) n.negate();
+      n.toArray(nor, k * 3);
+      // ai poli la U sta a metà della colonna (come SphereGeometry)
+      uv[k * 2] = j === 0 && i < W ? (us[i] + us[i + 1]) / 2 : j === H && i > 0 ? (us[i] + us[i - 1]) / 2 : us[i];
+      uv[k * 2 + 1] = 1 - vs[j];
+      if (i < W && j < H) {
+        const a = k + 1, b = k, c = k + W + 1, e = c + 1;
+        if (j > 0) idx.push(a, b, e);
+        if (j < H - 1) idx.push(b, c, e);
+      }
+    }
+    const g = new T.BufferGeometry();
+    g.setAttribute("position", new T.BufferAttribute(pos, 3));
+    g.setAttribute("normal", new T.BufferAttribute(nor, 3));
+    g.setAttribute("uv", new T.BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    if (PK) g.computeTangents();
+    g.computeBoundingSphere();
+    return g;
+  }
+
+  const bodyMat = new T.MeshStandardMaterial(PK ? {
+    map: PK.map, normalMap: PK.normal, aoMap: PK.orm, roughnessMap: PK.orm, roughness: 1, metalness: 0, envMapIntensity: 0.85
+  } : { color: 0x6a1fd6, roughness: 0.5, metalness: 0, envMapIntensity: 0.85 });
+
+  const grp = new T.Group();
+  grp.name = "companion-crono";
+  const body = new T.Mesh(LOW ? buildBody(136, 100) : buildBody(204, 148), bodyMat);
+  body.castShadow = true;
+  body.receiveShadow = true;
+  grp.add(body);
+
+  /* ---------------- quadranti: avorio invecchiato, tacche incise, lancette nere ---------------- */
+  // ore = angoli delle lancette in gradi dall'alto, in senso orario
+  function dial(hour, minute, seed) {
+    const S = LOW ? 256 : 512, cv = document.createElement("canvas");
+    cv.width = cv.height = S;
+    const c = cv.getContext("2d");
+    c.scale(S / 2, S / 2); c.translate(1, 1);              // cerchio unitario, y in giù
+    const bg = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+    bg.addColorStop(0, "#e9dfc6"); bg.addColorStop(0.7, "#dccfb1"); bg.addColorStop(0.9, "#bfae8b"); bg.addColorStop(0.97, "#5a4d3a"); bg.addColorStop(1, "#14100c");
+    c.fillStyle = bg; c.fillRect(-1, -1, 2, 2);
+    let s = seed;                                          // macchie dell'età, sempre uguali
+    const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 26; i++) {
+      const a = rnd() * 6.283, r = Math.sqrt(rnd()) * 0.85, k = 0.05 + rnd() * 0.2, x = Math.cos(a) * r, y = Math.sin(a) * r;
+      const g = c.createRadialGradient(x, y, 0, x, y, k);
+      g.addColorStop(0, "rgba(122,94,54,.10)"); g.addColorStop(1, "rgba(122,94,54,0)");
+      c.fillStyle = g; c.fillRect(x - k, y - k, 2 * k, 2 * k);
+    }
+    c.strokeStyle = c.fillStyle = "#17130f"; c.lineCap = "butt";
+    const tick = (deg, r0, r1, w, off) => {
+      c.save(); c.rotate(deg / DEG); c.lineWidth = w;
+      c.beginPath(); c.moveTo(off || 0, -r0); c.lineTo(off || 0, -r1); c.stroke(); c.restore();
+    };
+    for (let m = 0; m < 60; m++) if (m % 5) tick(m * 6, 0.83, 0.87, 0.012);
+    for (let h = 0; h < 12; h++) {
+      if (h % 3) tick(h * 30, 0.72, 0.87, 0.026);
+      else { tick(h * 30, 0.70, 0.88, 0.022, -0.026); tick(h * 30, 0.70, 0.88, 0.022, 0.026); }   // 12-3-6-9: tacca doppia
+    }
+    const hand = (deg, len, w) => {
+      c.save(); c.rotate(deg / DEG);
+      c.beginPath(); c.moveTo(-w * 0.45, 0.10); c.lineTo(-w * 0.45, -len * 0.5); c.lineTo(-w, -len * 0.66);
+      c.lineTo(0, -len); c.lineTo(w, -len * 0.66); c.lineTo(w * 0.45, -len * 0.5); c.lineTo(w * 0.45, 0.10);
+      c.closePath(); c.fill(); c.restore();
+    };
+    c.shadowColor = "rgba(40,26,10,.55)"; c.shadowBlur = S * 0.012; c.shadowOffsetY = S * 0.010;
+    hand(hour, 0.66, 0.062); hand(minute, 0.80, 0.036);
+    c.beginPath(); c.arc(0, 0, 0.105, 0, 7); c.fill();
+    c.shadowColor = "transparent";
+    c.fillStyle = "#6d655a"; c.beginPath(); c.arc(-0.03, -0.035, 0.028, 0, 7); c.fill();
+    const tx = new T.CanvasTexture(cv);
+    tx.colorSpace = T.SRGBColorSpace;
+    tx.anisotropy = 4;
+    return tx;
+  }
+  {
+    const A = EA * R, geo = new T.SphereGeometry(RC * R, 40, 8, 0, Math.PI * 2, 0, TH);
+    const p = geo.attributes.position, uv = geo.attributes.uv;
+    for (let i = 0; i < p.count; i++) uv.setXY(i, 0.5 + p.getX(i) / (2 * A), 0.5 - p.getZ(i) / (2 * A));
+    const basis = new T.Matrix4();
+    for (const E of eyes) {
+      const eye = new T.Group();
+      eye.quaternion.setFromRotationMatrix(basis.makeBasis(E.xA, E.e, E.zA));
+      const map = E.sx < 0 ? dial(-45, 60, 4711) : dial(226, 58, 1913);
+      const lens = new T.Mesh(geo, new T.MeshStandardMaterial({ map, roughness: 0.14, metalness: 0, envMapIntensity: 1.1 }));
+      lens.name = "crono-orologio";
+      lens.position.y = (B0 - RC * Math.cos(TH)) * R;
+      lens.receiveShadow = true;
+      eye.add(lens);
+      grp.add(eye);
+    }
+  }
+
+  /* ---------------- DENTI: due file di pezzi veri (una mesh sola) ----------------
+     ogni dente è una scatola tonda appoggiata sull'arcata, dietro le labbra */
+  {
+    const pos = [], nor = [], col = [], idx = [];
+    const NU = LOW ? 10 : 14, NV = LOW ? 7 : 10, EX = 0.42;
+    const sp = (x, e) => Math.sign(x) * Math.pow(Math.abs(x), e);
+    const e = new T.Vector3(), r = new T.Vector3(), up = new T.Vector3(), p = new T.Vector3(), n = new T.Vector3();
+    const enamel = new T.Color("#e6d8cc"), root = new T.Color("#8d6f66"), k3 = new T.Color();
+    function tooth(u0, u1, el0, el1, dark) {
+      const az = (u0 + u1) / 2 * AZ, el = (el0 + el1) / 2 / DEG, um = (u0 + u1) / 2;
+      const hw = (u1 - u0) / 2 * AZ * Math.cos(el) * 0.965, hh = Math.abs(el1 - el0) / 2 / DEG * 0.97, hd = 0.055;
+      e.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
+      r.set(Math.cos(az), 0, -Math.sin(az)); up.crossVectors(e, r);
+      const base = pos.length / 3, rc = 0.932 - 0.02 * um * um;
+      for (let j = 0; j <= NV; j++) for (let i = 0; i <= NU; i++) {
+        const a = i / NU * 2 * Math.PI, b = (j / NV - 0.5) * Math.PI;
+        const cb = sp(Math.cos(b), EX), x = cb * sp(Math.cos(a), EX), z = cb * sp(Math.sin(a), EX), y = sp(Math.sin(b), EX);
+        p.copy(e).multiplyScalar(rc + z * hd).addScaledVector(r, x * hw).addScaledVector(up, y * hh);
+        pos.push(p.x * R, p.y * R, p.z * R);
+        // normale della superellissoide (esponente 2 − EX)
+        const m = 2 - EX, c2 = sp(Math.cos(b), m);
+        n.set(0, 0, 0).addScaledVector(r, c2 * sp(Math.cos(a), m) / hw).addScaledVector(up, sp(Math.sin(b), m) / hh)
+          .addScaledVector(e, c2 * sp(Math.sin(a), m) / hd).normalize();
+        nor.push(n.x, n.y, n.z);
+        // più scuro verso la gengiva, ai lati del dente e in fondo alla bocca
+        const g = Math.max(0, el1 > el0 ? y : -y), sd = Math.pow(Math.abs(x), 6);
+        k3.copy(enamel).lerp(root, 0.45 * g * g + 0.25 * sd).multiplyScalar((z < 0 ? 0.35 : 1) * dark);
+        col.push(k3.r, k3.g, k3.b);
+        if (i < NU && j < NV) { const q = base + j * (NU + 1) + i, w = q + NU + 1; idx.push(q, w, q + 1, q + 1, w, w + 1); }
+      }
+    }
+    const rows = [[-0.70, -0.55, -0.37, -0.19, 0, 0.19, 0.37, 0.53, 0.67, 0.80], [-0.66, -0.51, -0.35, -0.18, 0, 0.18, 0.35, 0.50, 0.63, 0.75]];
+    rows.forEach((B, row) => {
+      for (let i = 0; i < B.length - 1; i++) {
+        const um = (B[i] + B[i + 1]) / 2, U = upper(um), h = openH(um), bite = U - h * 0.61;
+        const dark = 1 - 0.55 * ss(0.35, 0.8, Math.abs(um));
+        if (row === 0) tooth(B[i], B[i + 1], bite + 0.1, U + 2.6, dark);
+        else tooth(B[i], B[i + 1], bite - 0.1, U - h - 2.6, dark * 0.93);
+      }
+    });
+    // verso dei triangoli: fuori (la normale decide)
+    const g = new T.BufferGeometry();
+    g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+    g.setAttribute("normal", new T.Float32BufferAttribute(nor, 3));
+    g.setAttribute("color", new T.Float32BufferAttribute(col, 3));
+    const A3 = new T.Vector3(), B3 = new T.Vector3(), C3 = new T.Vector3(), N3 = new T.Vector3();
+    for (let k = 0; k < idx.length; k += 3) {
+      A3.fromArray(pos, idx[k] * 3); B3.fromArray(pos, idx[k + 1] * 3).sub(A3); C3.fromArray(pos, idx[k + 2] * 3).sub(A3);
+      N3.fromArray(nor, idx[k] * 3).add(n.fromArray(nor, idx[k + 1] * 3)).add(n.fromArray(nor, idx[k + 2] * 3));
+      if (B3.cross(C3).dot(N3) < 0) { const q = idx[k + 1]; idx[k + 1] = idx[k + 2]; idx[k + 2] = q; }
+    }
+    g.setIndex(idx);
+    g.computeBoundingSphere();
+    const teeth = new T.Mesh(g, new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.28, metalness: 0, envMapIntensity: 0.8 }));
+    teeth.name = "crono-ghigno";
+    teeth.receiveShadow = true;
+    grp.add(teeth);
+  }
+
+  Companion.addLook("crono", { group: grp, body, mat: bodyMat });
+
+  /* ▼ DEV — tasto in basso a destra (#devbuy-crono, hud.html): clic = la palla
+     diventa Crono, di nuovo = torna il compagno. strip-dev toglie il tasto. ▼ */
+  const devEl = document.getElementById("devbuy-crono");
+  let iconDone = !devEl;
+  if (devEl) devEl.addEventListener("click", (e) => {
+    e.stopPropagation();
+    Companion.setLook(Companion.look() !== "crono" ? "crono" : "celeste");
+  });
+  function update(dt, t) {
+    if (!devEl) return;
+    devEl.classList.toggle("on", Companion.look() === "crono");
+    if (!iconDone && t > 1) {
+      iconDone = true;
+      try { devEl.querySelector("img").src = Companion.portrait(64, "crono"); } catch (e) { console.warn("icona dev di Crono:", e); }
+    }
+  }
+
+  return { group: grp, update, butt, faceBump, seam, inMouth, body };
 })();
 
 yield;
@@ -27463,6 +28257,7 @@ function onDown(e) {
   AudioFX.init(); AudioFX.resume();
   if (level.transitioning) return;      // durante il viaggio nel portale, niente tiri
   if (game.camMove && drag.active) return;   // sguardo in corso: gli altri diti/tasti non contano
+  if (HoopKit.down(e)) return;          // STAKANOV: canestro smontato, il dito prende i pezzi (10d3)
 
   // NEGOZIO: un tocco sullo schermo-inventario apre il primo piano; se è già
   // aperto, un tocco qualsiasi lo chiude. Consuma il tocco (niente tiro/reset).
@@ -27508,8 +28303,11 @@ function onDown(e) {
   // già escluse dal guard level.transitioning qui sopra.
   if (ball.state === "done" || ball.state === "flying") {
     // (2026-12-20) appena il dito tocca la palla torna in mano, e lo stesso dito,
-    // trascinando, gira la visuale: nessuna fascia dove la visuale resta ferma (09b)
-    if (mobileLookBegin(e)) tapForNextShot();
+    // trascinando, gira la visuale; sulla palla e nella fascia bloccata attorno
+    // (09b ballZone) la visuale resta ferma e il tocco riporta solo la palla in mano
+    if (!isFieldPress(e)) return;
+    if (ballZone(pointerPos(e)) === 2) mobileLookBegin(e);
+    tapForNextShot();
     return;
   }
 
@@ -27517,15 +28315,16 @@ function onDown(e) {
 
   // DOPPIO CLIC FUORI DALLA PALLA: se il livello ha un suo floorTap (camerino del
   // negozio, 09c) il secondo tocco si consuma; lo spostamento laterale è tolto.
-  // Zone attorno alla palla (09b ballZone): 0 = tiro, 2 = visuale.
+  // Zone attorno alla palla (09b ballZone): 0 = tiro, 1 = fascia bloccata, 2 = visuale.
   // Sul PC il tiro resta la presa larga di sempre.
   const fp = pointerPos(e);
-  const onBall = ballZone(fp) === 0;
+  const zone = ballZone(fp);
+  const onBall = zone === 0;
   if (!onBall && FloorMove.tryDown(e, fp)) { e.preventDefault(); return; }
 
-  // Fuori dalla palla il dito (o il mouse) sposta la visuale.
+  // Fuori dalla palla il dito (o il mouse) sposta la visuale; nella fascia bloccata niente.
   if (!onBall && !drag.active) {
-    mobileLookBegin(e);
+    if (zone === 2) mobileLookBegin(e);
     return;
   }
 
@@ -27553,6 +28352,7 @@ function onDown(e) {
 }
 function tapForNextShot() {
   if (BallDrop.busy()) return;          // scena di Dominique (10d): prima deve schiantarsi a terra
+  // secondi VERI: questa attesa non segue il tempo rallentato di CRONO (01d, utente 2026-12-22)
   if (game.shotStartMs && performance.now() - game.shotStartMs < 1500) return;
   // Il tiro conta dal LANCIO: ritirare una palla ancora in volo che non è entrata
   // = errore (serie azzerata), come se il tiro si fosse chiuso da solo. Prima,
@@ -27570,6 +28370,8 @@ function onMove(e) {
   if (game.invOpen) { e.preventDefault(); return; }   // primo piano schermo: input congelato
   // TIMONE afferrato (15f): il trascinamento lo gira
   if (grabbing()) { level.current.grabMove(pointerPos(e)); e.preventDefault(); return; }
+  // STAKANOV: il pezzo del canestro segue il dito (10d3)
+  if (HoopKit.held()) { HoopKit.move(e); e.preventDefault(); return; }
   // MINIGUN: col dito ancora premuto la canna segue il trascinamento
   if (minigunHeld()) { minigunMove(pointerPos(e)); e.preventDefault(); return; }
   // MODALITÀ CANNONE: il trascinamento sposta la mira del cannone
@@ -27722,6 +28524,8 @@ function onUp(e) {
   if (game.invOpen) { e.preventDefault(); return; }   // primo piano schermo: input congelato
   // TIMONE lasciato (15f): continua a girare con la spinta del gesto
   if (grabbing()) { level.current.grabUp(pointerPos(e)); e.preventDefault(); return; }
+  // STAKANOV: pezzo lasciato (10d3)
+  if (HoopKit.held()) { HoopKit.up(e); e.preventDefault(); return; }
   // MINIGUN: rilasciando le mani il fuoco cessa e le canne rallentano
   if (minigunHeld()) { minigunRelease(); e.preventDefault(); return; }
   // MODALITÀ CANNONE: rilascio = spara (se è stato un tocco secco)
@@ -28119,7 +28923,7 @@ yield;
    - Doppio tocco/clic veloce fuori dalla palla: la visuale torna dritta.
    - Palla in volo o a terra (2026-12-20): appena il dito tocca, la palla torna
      in mano (dopo 1,5 s dal tiro) e lo stesso dito, trascinando, gira la
-     visuale. Non c'è più nessuna fascia dove la visuale resta ferma.
+     visuale — tranne se tocca la palla o la fascia stretta attorno (ballZone).
    - SOLO TELEFONO (MOBILE_CAM, acceso da tools/mobile-cam.mjs): con il dito
      sulla palla la visuale segue la mira, ma molto meno, e intanto lo zoom sale
      lentamente per dare l'effetto mira. Il tiro NON cambia: la direzione si
@@ -28139,13 +28943,15 @@ const MOBILE_TAP_PX        = 12;     // sotto questo spostamento il gesto è un 
 const MOBILE_TAP_MS        = 250;    // durata massima di un singolo tocco
 const MOBILE_DOUBLE_TAP_MS = 320;    // tempo massimo fra i due tocchi
 const MOBILE_DOUBLE_TAP_PX = 60;     // distanza massima fra i due tocchi
-/* ZONE ATTORNO ALLA PALLA (2026-12-20), due sole zone sullo schermo:
+/* ZONE ATTORNO ALLA PALLA (2026-12-22), sullo schermo:
    0 = PERIMETRO DEL TIRO: toccando qui parte il tiro. Telefono = il pallone
        stesso; PC = la presa larga di sempre.
+   1 = FASCIA BLOCCATA, stretta (BALL_GUARD_M oltre il perimetro del tiro): qui la
+       visuale non si muove, né trascinando né col doppio tocco.
    2 = fuori: il trascinamento gira la visuale (e vale il doppio tocco).
-   La vecchia fascia di margine (zona 1, visuale ferma) è TOLTA.
-   Con la palla in volo o a terra la zona 0 si misura attorno al punto di riposo
-   (dove la palla tornerà in mano) e serve solo a non ricentrare col doppio tocco. */
+   Con la palla in volo o a terra le zone si misurano attorno al punto di riposo
+   (dove la palla tornerà in mano): in 0 e 1 il tocco la fa solo tornare in mano. */
+const BALL_GUARD_M = 0.06;           // larghezza della fascia bloccata, in metri alla distanza della palla (6 cm)
 const _mobileBallPos = new T.Vector3();
 
 const mobileLook = { id: null };
@@ -28188,13 +28994,19 @@ function ballZone(p) {
   const d = Math.hypot(p.x - cx, p.y - cy);
   // perimetro del tiro: telefono = il bordo del pallone; PC = la presa larga di sempre
   const shotR = MOBILE_CAM ? radius : Math.max(90, H * 0.12);
-  return d <= shotR ? 0 : 2;
+  const guardR = shotR + radius * BALL_GUARD_M / ball.r;
+  return d <= shotR ? 0 : d <= guardR ? 1 : 2;
+}
+
+/* Il tocco è sul campo di gioco? No se cade su un pulsante; col mouse vale solo il sinistro. */
+function isFieldPress(e) {
+  if (e.target instanceof Element && e.target.closest("button, a, input, select, [id$='-badge']")) return false;
+  return !!e.changedTouches || e.button === 0;
 }
 
 /* Inizio di un gesto di sguardo: da qui il dito gira la visuale. */
 function mobileLookBegin(e) {
-  if (e.target instanceof Element && e.target.closest("button, a, input, select, [id$='-badge']")) return false;
-  if (!e.changedTouches && e.button !== 0) return false;   // mouse: solo il tasto sinistro
+  if (!isFieldPress(e)) return;
   const t = e.changedTouches ? e.changedTouches[0] : e;
   mobileLook.id = t.identifier;
   game.camMove = true;
@@ -28205,7 +29017,6 @@ function mobileLookBegin(e) {
   drag.camPitch0 = game.viewPitch || 0;
   drag.gnx = drag.gny = 0;
   drag.moveStartT = 0;
-  return true;
 }
 
 function _mobileLookTouch(list) {
@@ -31305,7 +32116,7 @@ function burstPowerupsFrom(px, py, pz) {
    quindi vale per qualsiasi viaggio tramite portale.
    NUOVO potenziamento a tempo = aggiungere qui il suo timer. Basta.
    ============================================================ */
-const TIMED_POWERUP_TIMERS = ["aimGuideTimer", "fireballTimer", "magnetBoostTimer", "hoopWidenTimer", "tripleHoopTimer"];
+const TIMED_POWERUP_TIMERS = ["aimGuideTimer", "fireballTimer", "magnetBoostTimer", "hoopWidenTimer", "tripleHoopTimer", "cronoTimer"];
 
 function resetTimedPowerups() {
   // spegne ogni effetto a tempo attivo
@@ -31382,6 +32193,11 @@ yield;
    La sua vecchia ultimate (sdoppio a ogni urto, 08k3) è ARCHIVIATA per
    un'altra palla futura: il codice resta in 08k3 ma nessuno la accende.
 
+   CRONO (08k6, utente 2026-12-22): stessa carica e stesso sprite, aura VIOLA;
+   il tocco rallenta il tempo del 50% per 30 secondi (CronoTime, 01d). Finché
+   il tempo è rallentato lo sprite non ricompare. Mai nell'1 contro 1 online:
+   il tempo dell'avversario non si può rallentare.
+
    Carica: game.ultBaskets (canestri contati da onLevelBasket, 14-levels;
    salvata nello slot, 11d3). Usata = si riparte da 0.
 
@@ -31438,7 +32254,11 @@ const BallUltimate = (function () {
     celeste: { a: new T.Color(0.16, 0.36, 1.0), b: new T.Color(0.62, 0.20, 1.0), rim: new T.Color(0.75, 0.8, 1.0),
       ma: new T.Color(0x2a5cff), mb: new T.Color(0x9e33ff) },
     nera: { a: new T.Color(1.0, 0.06, 0.03), b: new T.Color(0.62, 0.0, 0.05), rim: new T.Color(1.0, 0.55, 0.45),
-      ma: new T.Color(0xff1a0a), mb: new T.Color(0xa0000e) }
+      ma: new T.Color(0xff1a0a), mb: new T.Color(0xa0000e) },
+    crono: { a: new T.Color(0.52, 0.12, 1.0), b: new T.Color(0.30, 0.02, 0.72), rim: new T.Color(0.86, 0.66, 1.0),
+      ma: new T.Color(0xa45cff), mb: new T.Color(0x6a18e0) },
+    stakanov: { a: new T.Color(1.0, 0.62, 0.08), b: new T.Color(1.0, 0.36, 0.02), rim: new T.Color(1.0, 0.88, 0.55),
+      ma: new T.Color(0xffb020), mb: new T.Color(0xff7a10) }
   };
   const auraU = { uTime: { value: 0 }, uOpen: { value: 0 },
     uColA: { value: new T.Color() }, uColB: { value: new T.Color() }, uRim: { value: new T.Color() } };
@@ -31534,7 +32354,7 @@ const BallUltimate = (function () {
   let fury = -1;
   function setFury(k) { fury = k < 0 ? -1 : Math.min(1, k); }
   function updateAura(dt, t) {
-    const want = (fury >= 0 || (ready() && phase === 0 && !quiet())) &&
+    const want = (fury >= 0 || (usable() && phase === 0 && !quiet())) &&
       Companion.isShown() && ballMesh.visible && !level.transitioning;
     auraOpen = Math.max(0, Math.min(1, auraOpen + (want ? dt / 0.5 : -dt / 0.3)));
     aura.visible = auraOpen > 0.001;
@@ -31573,6 +32393,11 @@ const BallUltimate = (function () {
 
   const charge = () => game.ultBaskets | 0;
   const ready = () => charge() >= BALL_ULT.baskets;
+  const usable = () => ready() && (Companion.look() !== "crono" || cronoFree()) &&
+    (Companion.look() !== "stakanov" || HoopKit.canStart());
+  // STAKANOV: solo dove il canestro si può smontare (10d3; mare: solo con lo scoglio, 15e3; spazio e arena da decidere)
+  // CRONO: non mentre il tempo è già rallentato, non contro un avversario vero (orologio di rete)
+  const cronoFree = () => !CronoTime.active() && !(level.current === arenaLevel && arenaLevel.online);
   // PRIMA DEL GIOCO VERO (utente, 2026-12-02): prologo, dialogo d'entrata e tutorial
   // (21-hub-9e). L'abilità non esiste ancora per il giocatore: carica tenuta a 0
   // (anche quella rimasta da prima), niente aura/occhi socchiusi, niente attivazione.
@@ -31586,7 +32411,7 @@ const BallUltimate = (function () {
 
   // ovunque tranne il NEGOZIO (richiesta dell'utente), anche dove i pickup normali non compaiono
   function canFire() {
-    return phase === 0 && ready() && !quiet() && Companion.isShown() && ball.state === "ready" &&
+    return phase === 0 && usable() && !quiet() && Companion.isShown() && ball.state === "ready" &&
       !level.transitioning && !(level.current && level.current.id === "shop");
   }
 
@@ -31613,15 +32438,25 @@ const BallUltimate = (function () {
     return Companion.look() !== "nera" || (!BallDrop.armed() && !BallDrop.busy());
   }
   // tocco sullo sprite: IVO = portale dei potenziamenti; DOMINIQUE = armata, la scena
-  // parte al tiro (BallDrop, 10d)
+  // parte al tiro (BallDrop, 10d); CRONO = il tempo rallenta (CronoTime, 01d);
+  // STAKANOV = il canestro si smonta in tre pezzi da rimontare altrove (HoopKit, 10d3)
   function tapSprite() {
     if (!spriteWanted()) return false;
     if (Companion.look() === "nera") BallDrop.arm();
+    else if (Companion.look() === "crono") {
+      consume();
+      CronoTime.start();
+      Haptics.pulse(90);
+    }
+    else if (Companion.look() === "stakanov") {
+      if (!HoopKit.start()) return false;
+      consume();
+    }
     else activate();
     return true;
   }
 
-  // PALLA NERA: la scena è partita (10d), la carica si consuma qui
+  // la carica si consuma (PALLA NERA: quando parte la scena, 10d; CRONO: al tocco)
   function consume() { game.ultBaskets = 0; }
 
   function stop() {
@@ -31641,7 +32476,7 @@ const BallUltimate = (function () {
       game.ultBaskets = BALL_ULT.baskets;
     // finché è pronta (non durante dialogo d'entrata e tutorial): palla iniziale = occhi
     // socchiusi + aura blu-viola; palla nera = occhi spalancati, denti che digrignano + aura rossa
-    const showReady = ready() && phase === 0 && !q;
+    const showReady = usable() && phase === 0 && !q;
     const nera = Companion.look() === "nera";
     Companion.setSquint(showReady && !nera ? 1 : 0);
     BlackBall.setRage((showReady || BallDrop.busy()) && nera ? 1 : 0);   // nella scena (10d) la rabbia resta
@@ -32878,39 +33713,735 @@ const BlackHole = (function () {
 
 yield;
 /* ============================================================
+   STAKANOV — ABILITÀ: il canestro si smonta e si rimonta altrove
+   ------------------------------------------------------------
+   Richiesta dell'utente (2026-12-22): "il canestro si smonta in 3 pezzi che
+   iniziano a fluttuare nell'area intorno a dove si trovava ma non vicino tra
+   loro; il giocatore partendo dalla base deve prenderlo, trascinarlo e
+   conficcarlo in un punto del terreno, poi fare la stessa cosa con il secondo
+   pezzo per montarlo sopra, e il terzo. I pezzi sono 1 asta 2 tabellone
+   3 canestro".
+   Regole decise da lui lo stesso giorno:
+   - 6 secondi per rimontarlo; fuori tempo il canestro torna al suo posto;
+   - rimontato resta lì 1 minuto, poi torna al suo posto;
+   - l'asta non si pianta troppo vicino al giocatore (STAK.minDist: 6 m in
+     ogni livello, decisi da lui; hub e techno hanno ~8,3 m di campo davanti);
+     se ci prova compare una LINEA ROSSA dritta ai piedi dell'asta: l'asta ci si
+     ferma contro, lì non si pianta e, lasciata, torna dov'era;
+   - i pezzi fluttuano con una FISICA LORO (drift), non troppo lontani dalla zona
+     del canestro ma nemmeno nello stesso punto (STAK.near / STAK.far);
+   - MARE: solo se ci si arriva con Stakanov c'è uno SCOGLIO tondo (15e3), l'unico
+     posto dove si pianta l'asta, da qualunque posizione della barca (lì i 6 m non
+     valgono, deciso da lui). Il livello lo offre con `kitDock`: il canestro sta
+     sulla balena, si stacca da lei e poi ci torna;
+   - spazio e arena 1vs1: DA DECIDERE. Altrove l'abilità c'è solo dove il livello
+     dichiara `substBounds` (pavimento libero, come la NINJA, 13b).
+
+   Si carica e si attiva come le altre palle (10c: 20 canestri o a caso, tocco
+   sullo sprite sopra la barra del tiro, 10e).
+
+   Fasi: scatter (i pezzi volano via) → build (6 s: si trascinano, un dito
+   alla volta, nell'ordine asta → tabellone → canestro) → rimontato (idle con
+   upT che scorre) oppure back (i pezzi tornano al posto di prima).
+
+   I pezzi sono quelli veri del canestro (08-hoop-net): finché è smontato
+   stanno in tre gruppi figli di hoopGroup, a lavoro finito tornano figli
+   diretti di hoopGroup, così chi li legge (mare, prologo...) non cambia.
+
+   HoopKit.canStart()        si può usare qui e adesso (10c)
+   HoopKit.start()           smonta il canestro
+   HoopKit.active()          pezzi in giro: niente tiri
+   HoopKit.down/move/up(e)   dito (09-input_2); held() = pezzo in mano
+   HoopKit.homeX()           x del canestro al suo posto (la camera guarda lì, 12-loop)
+   HoopKit.snapHome()        tutto a posto all'istante (cambio livello, 14-levels)
+   HoopKit.update(dt, t)     dal loop (12-loop)
+   ============================================================ */
+const STAK = {
+  secs: 6,              // s per rimontare il canestro
+  keep: 60,             // s di permanenza nel posto nuovo
+  minDist: 6,           // m: distanza minima dell'asta dal giocatore (in linea d'aria sul terreno)
+  scatter: 0.7,         // s: i pezzi si staccano e si spargono (il tempo parte dopo)
+  back: 0.8,            // s: i pezzi tornano al loro posto
+  holdH: 0.9,           // m: altezza dell'asta a cui la tiene il dito
+  near: 1.3,            // m: i pezzi fluttuano almeno così lontano dal centro del canestro...
+  far: 2.7              // m: ...e non più di così
+};
+
+const HoopKit = (function () {
+  const smooth = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+  const named = (n) => hoopGroup.children.find((o) => o.name === n);
+
+  /* ---------- i tre pezzi ---------- c = centro del pezzo, coordinate del canestro */
+  const PIECES = [
+    { c: new T.Vector3(0, 1.78, HOOP_POLE_Z), glow: 3.4, rad: 0.15, mass: 1.4, parts: () => hoopPoleParts },
+    { c: new T.Vector3(0, (hoop.boardTop + hoop.boardBottom) / 2, -BOARD_OFFS), glow: 2.9, grab: 1.0, rad: 0.75, mass: 1, parts: () => [boardGroup, named("cannonRig")].filter(Boolean) },
+    { c: new T.Vector3(0, RIM_LOCAL_Y - 0.12, 0), glow: 1.7, grab: 0.5, rad: 0.4, mass: 0.6,
+      parts: () => [rimMesh, ...rimHooks, hoopNetMesh, named("magnetBig"), named("tripleHoop")].filter(Boolean) }
+  ];
+  for (const p of PIECES) {
+    p.grp = new T.Group();
+    p.pos = new T.Vector3(); p.quat = new T.Quaternion();        // posa nel mondo (centro del pezzo)
+    p.from = new T.Vector3(); p.fromQ = new T.Quaternion();      // partenza dell'animazione in corso
+    p.base = new T.Vector3(); p.baseQ = new T.Quaternion();      // punto in cui fluttua
+    p.vel = new T.Vector3(); p.spin = new T.Vector3();           // velocità (m/s) e rotazione (rad/s) mentre fluttua
+    p.last = new T.Vector3();                                    // posizione al frame prima (per la velocità)
+    p.ph = Math.random() * 6.28;
+    p.settle = -1;                                               // 0..1 = si sta incastrando
+    hoopGroup.add(p.grp);
+  }
+
+  /* ---------- aiuti visivi: bagliore sul pezzo da prendere, cerchio dove va, secondi ---------- */
+  const fx = new T.Group();
+  fx.name = "hoop-kit-fx";
+  fx.visible = false;
+  scene.add(fx);
+  const YELLOW = 0xffb020;
+  const glow = new T.Sprite(new T.SpriteMaterial({
+    map: glowTex, color: YELLOW, transparent: true, opacity: 0.5, depthWrite: false,
+    blending: T.AdditiveBlending, fog: false }));
+  glow.renderOrder = 1;
+  const ring = new T.Mesh(new T.RingGeometry(0.36, 0.46, LOW ? 28 : 48), new T.MeshBasicMaterial({
+    color: YELLOW, transparent: true, opacity: 0.8, depthWrite: false,
+    blending: T.AdditiveBlending, side: T.DoubleSide, fog: false, toneMapped: false }));
+  ring.renderOrder = 4;
+  const label = ExtrudedText.makeLabel(fx, { color: 0xffc23a, emissive: 0x5a3400 });
+  label.set([{ text: String(STAK.secs), h: 1 }]);
+  /* LINEA ROSSA: dritta e orizzontale da un lato all'altro dello schermo, per terra
+     appena davanti al punto in cui l'asta è bloccata. Sempre della stessa grandezza a
+     vista e sempre intera (niente depthTest). Centro chiaro, alone rosso. */
+  const redTex = (function () {
+    const c = makeCanvas(4, 128), g = c.getContext("2d");
+    const lg = g.createLinearGradient(0, 0, 0, 128);
+    for (const [k, col] of [[0, "255,20,20,0"], [0.25, "255,20,20,0.10"], [0.41, "255,24,20,0.42"], [0.455, "255,40,30,1"],
+      [0.5, "255,170,150,1"], [0.545, "255,40,30,1"], [0.59, "255,24,20,0.42"], [0.75, "255,20,20,0.10"], [1, "255,20,20,0"]])
+      lg.addColorStop(k, "rgba(" + col + ")");
+    g.fillStyle = lg; g.fillRect(0, 0, 4, 128);
+    return canvasTexture(c, false);
+  })();
+  const redLine = new T.Mesh(new T.PlaneGeometry(16, 0.36), new T.MeshBasicMaterial({
+    map: redTex, transparent: true, opacity: 0, depthWrite: false, depthTest: false,
+    side: T.DoubleSide, fog: false, toneMapped: false }));
+  redLine.renderOrder = 5;
+  redLine.visible = false;
+  let redHit = 0;                 // 1 = l'asta ha appena toccato la linea, poi scende a 0
+  fx.add(glow, ring, redLine);
+  let shownSec = STAK.secs;
+
+  /* ---------- stato ---------- */
+  let phase = "idle", T0 = 0;     // T0 = secondi nella fase
+  let stage = 0;                  // pezzo da montare adesso (3 = finito)
+  let home = null;                // posto vero del canestro (null = è già lì)
+  let upT = -1;                   // secondi che restano nel posto nuovo (−1 = non spostato)
+  let held = false, fingerId = null, moved = false;
+  let snapped = false;            // il pezzo in mano è sul suo posto
+  const finger = { x: 0, y: 0, x0: 0, y0: 0 };
+  // dove andrebbe l'asta (coord. fisiche); near = il dito la vuole troppo vicina: sta ferma sul limite
+  const spot = { ok: false, near: false, depth: 0, x: 0, z: 0, y: 0, fx: 0, fz: 1 };
+
+  const _m = new T.Matrix4(), _inv = new T.Matrix4(), _t = new T.Matrix4();
+  const _s = new T.Vector3(), _v = new T.Vector3(), _w = new T.Vector3(), _d = new T.Vector3();
+  const _q = new T.Quaternion(), _e = new T.Euler();
+
+  const S = () => hoopGroup.scale.x || 1;
+  const bounds = () => (level.current && level.current.substBounds) || null;
+  const dockNow = () => (level.current && level.current.kitDock) || null;   // mare: scoglio (15e3)
+  const cutscene = () => !!(level.current && level.current.cutscene && level.current.cutscene());
+  const active = () => phase !== "idle";
+
+  function roomEnough() {                          // c'è un punto del campo oltre la distanza minima?
+    const B = bounds(), x = camera.position.x, z = -camera.position.z;
+    return !!B && Math.hypot(Math.max(x - B[0], B[1] - x), Math.max(z - B[2], B[3] - z)) > STAK.minDist + 0.5;
+  }
+  function canStart() {
+    const dk = dockNow();
+    return phase === "idle" && !level.transitioning && (!!dk || roomEnough()) && !cutscene() &&
+      hoopGroup.visible && (!!dk || hoopGroup.parent === scene) && hoop.y > -10;
+  }
+
+  /* ---------- pose ---------- */
+  function mountPose(p, pos, quat) {               // il pezzo montato al suo posto sul canestro
+    pos.copy(p.c).applyMatrix4(hoopGroup.matrixWorld);
+    hoopGroup.getWorldQuaternion(quat);            // mare: il canestro è figlio della balena
+  }
+  function applyPose(p) {                          // posa nel mondo → gruppo dentro hoopGroup
+    _m.compose(p.pos, p.quat, _s.setScalar(S()));
+    _m.multiply(_t.makeTranslation(-p.c.x, -p.c.y, -p.c.z));
+    _m.premultiply(_inv.copy(hoopGroup.matrixWorld).invert());
+    _m.decompose(p.grp.position, p.grp.quaternion, p.grp.scale);
+  }
+  function loosen() {
+    hoopGroup.updateMatrixWorld(true);
+    for (const p of PIECES) {
+      p.grp.add(...p.parts());
+      p.settle = -1;
+      mountPose(p, p.pos, p.quat);
+      applyPose(p);
+    }
+  }
+  function tidy() {
+    for (const p of PIECES) {
+      if (p.grp.children.length) hoopGroup.add(...p.grp.children.slice());
+      p.grp.position.set(0, 0, 0); p.grp.quaternion.identity(); p.grp.scale.set(1, 1, 1);
+      p.settle = -1;
+    }
+  }
+
+  /* canestro (gruppo + fisica) con l'asse del ferro in (x, z), piede a quota gy,
+     tabellone verso (dx, dz): coordinate fisiche, z = −z di three */
+  function placeAt(x, z, gy, dx, dz) {
+    hoop.x = x; hoop.z = z; hoop.y = gy + RIM_LOCAL_H * S();
+    updateHoopGeometry();
+    hoop.baseY = gy; hoop.fx = dx; hoop.fz = dz;
+    hoopGroup.position.set(x, gy, -z);
+    hoopGroup.rotation.set(0, Math.atan2(-dx, dz), 0);
+    syncHoopPolePhysics();
+  }
+  function saveHome() {
+    home = { dock: dockNow(), x: hoop.x, y: hoop.y, z: hoop.z, fx: hoop.fx, fz: hoop.fz, baseY: hoop.baseY,
+      py: hoopGroup.position.y, rot: hoopGroup.rotation.clone() };
+  }
+  function restoreHome() {
+    if (!home) return;
+    if (home.dock) { home.dock.attach(); home = null; return; }   // mare: di nuovo sulla balena
+    hoop.x = home.x; hoop.y = home.y; hoop.z = home.z;
+    updateHoopGeometry();
+    hoop.baseY = home.baseY; hoop.fx = home.fx; hoop.fz = home.fz;
+    hoopGroup.position.set(home.x, home.py, -home.z);
+    hoopGroup.rotation.copy(home.rot);
+    syncHoopPolePhysics();
+    home = null;
+  }
+
+  /* ---------- dove vanno a fluttuare ----------
+     Punti a caso attorno al canestro (da STAK.near a STAK.far dal suo centro),
+     dentro lo schermo (il tempo è poco: si devono vedere subito), scelti perché
+     i tre pezzi siano più lontani possibile fra loro. */
+  const Y_RANGE = [[2.1, 3.9], [1.5, 4.3], [1.2, 4.3]];
+  function chooseSlots() {
+    const B = bounds(), sc = S();
+    _w.set(0, 2.2, 0).applyMatrix4(hoopGroup.matrixWorld);          // centro della zona
+    const mid = _w.clone(), gy = hoop.baseY;
+    let cam = camera;
+    camera.updateMatrixWorld();
+    _v.copy(mid).project(camera);
+    if (_v.z > 1 || Math.abs(_v.x) > 0.6) {                          // si guarda altrove: come se guardasse il canestro
+      cam = camera.clone();
+      cam.lookAt(mid);
+      cam.updateMatrixWorld();
+    }
+    const fwd = cam.getWorldDirection(new T.Vector3());
+    const depth = Math.max(2.5, _v.copy(mid).sub(cam.position).dot(fwd));
+    const cand = PIECES.map((p, i) => {
+      const out = [];
+      for (let n = 0; n < 160 && out.length < 16; n++) {
+        _v.set((Math.random() * 2 - 1) * 0.72, -0.3 + Math.random(), 0.5).unproject(cam).sub(cam.position).normalize();
+        const f = depth * (0.72 + Math.random() * 0.3) / Math.max(0.2, _v.dot(fwd));
+        const q = cam.position.clone().addScaledVector(_v, f);
+        if (q.y < gy + Y_RANGE[i][0] * sc || q.y > gy + Y_RANGE[i][1]) continue;
+        if (B && (q.x < B[0] || q.x > B[1] || -q.z < B[2] || -q.z > B[3])) continue;
+        const d = q.distanceTo(mid);
+        if (d < STAK.near * sc || d > STAK.far * sc) continue;
+        out.push(q);
+      }
+      // nessun posto buono: di lato al canestro, fissi
+      if (!out.length) out.push(new T.Vector3((i - 1) * 2 * sc, 2.4 * sc, 0.8 * sc).applyMatrix4(hoopGroup.matrixWorld));
+      return out;
+    });
+    let best = -1, pick = [cand[0][0], cand[1][0], cand[2][0]];
+    for (const a of cand[0]) for (const b of cand[1]) {
+      const ab = a.distanceTo(b);
+      if (ab <= best) continue;
+      for (const c of cand[2]) {
+        const k = Math.min(ab, a.distanceTo(c), b.distanceTo(c));
+        if (k > best) { best = k; pick = [a, b, c]; }
+      }
+    }
+    const sign = () => (Math.random() < 0.5 ? -1 : 1);
+    PIECES.forEach((p, i) => {
+      p.base.copy(pick[i]);
+      // asta quasi di traverso, gli altri storti ma leggibili
+      if (i === 0) _e.set(0.2 * sign(), 0, (0.7 + Math.random() * 0.5) * sign());
+      else _e.set(0.3 * sign(), (0.2 + Math.random() * 0.3) * sign(), (0.2 + Math.random() * 0.35) * sign());
+      p.baseQ.copy(hoopGroup.quaternion).multiply(_q.setFromEuler(_e));
+    });
+  }
+
+  /* ---------- fisica dei pezzi che fluttuano ----------
+     Ognuno va alla deriva per conto suo: spinte lente e irregolari, una molla
+     morbida che lo tiene nella sua zona, un po' d'attrito, rotazione propria. Se due
+     si toccano rimbalzano; per terra rimbalzano piano. Il pezzo in mano e quelli
+     già montati non urtano nessuno. */
+  const _n = new T.Vector3(), _c = new T.Vector3(), _a = new T.Vector3(), _dq = new T.Quaternion();
+  const poleAxis = (p, out) => out.set(0, 1, 0).applyQuaternion(p.quat);
+  function drift(p, i, dt, t) {
+    const a = t + p.ph * 3;
+    // spinte (m/s²) + molla verso la sua zona − attrito
+    _a.set(Math.sin(a * 1.13) + 0.6 * Math.sin(a * 0.61 + 1.7),
+      0.7 * Math.sin(a * 0.97 + 2.1) + 0.4 * Math.sin(a * 1.71),
+      0.7 * Math.sin(a * 0.83 + 4.2)).multiplyScalar(0.62);
+    _a.addScaledVector(_n.copy(p.base).sub(p.pos), 2.2).addScaledVector(p.vel, -0.9);
+    p.vel.addScaledVector(_a, dt);
+    p.pos.addScaledVector(p.vel, dt);
+    // rotazione: stesso principio, attorno alla sua inclinazione
+    _dq.copy(p.quat).invert().premultiply(p.baseQ);
+    const sg = _dq.w < 0 ? -2 : 2;
+    _a.set(Math.sin(a * 0.9 + 0.4), Math.sin(a * 0.7 + 3.1), Math.sin(a * 1.2 + 5.0)).multiplyScalar(0.55);
+    _a.addScaledVector(_n.set(_dq.x * sg, _dq.y * sg, _dq.z * sg), 1.8).addScaledVector(p.spin, -0.8);
+    p.spin.addScaledVector(_a, dt);
+    const w = p.spin.length();
+    if (w > 1e-5) p.quat.premultiply(_dq.setFromAxisAngle(_n.copy(p.spin).divideScalar(w), w * dt)).normalize();
+    // terreno
+    const low = (i === 0 ? 1.72 * Math.abs(poleAxis(p, _n).y) + 0.1 : p.rad) * S();
+    const gy = groundInfo(p.pos.x, -p.pos.z).y;
+    if (p.pos.y - low < gy) { p.pos.y = gy + low; p.vel.y = Math.abs(p.vel.y) * 0.5; }
+  }
+  function bump(p, q, pIsPole) {                    // urto fra due pezzi che fluttuano
+    const sc = S();
+    _c.copy(p.pos);
+    if (pIsPole) {                                  // asta: il punto più vicino lungo il palo
+      poleAxis(p, _n);
+      const h = 1.72 * sc;
+      _c.addScaledVector(_n, Math.max(-h, Math.min(h, _a.copy(q.pos).sub(p.pos).dot(_n))));
+    }
+    _n.copy(q.pos).sub(_c);
+    const d = _n.length(), r = (p.rad + q.rad) * sc;
+    if (d >= r || d < 1e-4) return;
+    _n.divideScalar(d);
+    const ip = 1 / p.mass, iq = 1 / q.mass, tot = ip + iq;
+    p.pos.addScaledVector(_n, -(r - d) * ip / tot);
+    q.pos.addScaledVector(_n, (r - d) * iq / tot);
+    const rel = _a.copy(q.vel).sub(p.vel).dot(_n);
+    if (rel >= 0) return;
+    const J = -1.6 * rel / tot;
+    p.vel.addScaledVector(_n, -J * ip);
+    q.vel.addScaledVector(_n, J * iq);
+    p.spin.addScaledVector(_a.copy(_c).sub(p.pos).cross(_n), -J * ip * 0.6);   // colpita lontano dal centro: gira
+    q.spin.addScaledVector(_a.set(_n.z, 0.5 * _n.x, -_n.x), J * iq * 0.6);
+  }
+  const floats = (i) => i > stage || (i === stage && !held);
+  function trackVel(p, dt) {                        // velocità da come si è mosso (volo o dito)
+    if (dt > 1e-4) p.vel.copy(p.pos).sub(p.last).divideScalar(dt).clampLength(0, 1.6);
+    p.last.copy(p.pos);
+  }
+
+  function start() {
+    if (!canStart()) return false;
+    if (!home) saveHome();                 // già spostato: il posto vero resta quello di prima
+    upT = -1;
+    stage = 0; held = false; snapped = false;
+    loosen();
+    if (home.dock && hoopGroup.parent !== scene) {               // mare: via dalla balena, dritto e fermo
+      scene.add(hoopGroup);
+      placeAt(hoop.x, hoop.z, hoop.y - RIM_LOCAL_H * S(), hoop.fx, hoop.fz);
+      home.dock.released();
+    }
+    chooseSlots();
+    for (const p of PIECES) {
+      p.from.copy(p.pos); p.fromQ.copy(p.quat); p.last.copy(p.pos);
+      p.vel.set(0, 0, 0);
+      p.spin.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5);
+    }
+    phase = "scatter"; T0 = 0;
+    AudioFX.playBoard(1); AudioFX.playRim(0.9);
+    spawnSparks(hoop.x, hoop.y, hoop.z, 22, false);
+    game.shake = Math.max(game.shake, 0.9);
+    Haptics.pulse(120);
+    return true;
+  }
+
+  /* ---------- dito ---------- */
+  function toScreen(v) {                   // punto del mondo → pixel (null = dietro la camera)
+    v.project(camera);
+    if (v.z > 1) return null;
+    return { x: (v.x * 0.5 + 0.5) * window.innerWidth, y: (-v.y * 0.5 + 0.5) * window.innerHeight };
+  }
+  function pxPerMeter(at) {                // quanti pixel vale un metro a quella distanza
+    camera.getWorldDirection(_d);
+    const z = Math.max(0.3, _v.copy(at).sub(camera.position).dot(_d));
+    return window.innerHeight / (2 * z * Math.tan(camera.fov * Math.PI / 360));
+  }
+  function hits(p, at) {
+    const px = pxPerMeter(p.pos);
+    if (p.grab) {
+      const c = toScreen(_w.copy(p.pos));
+      return !!c && Math.hypot(at.x - c.x, at.y - c.y) <= Math.max(50, px * p.grab * S());
+    }
+    // asta: distanza dal segmento piede → cima
+    const h = 1.72 * S();
+    const a = toScreen(_w.set(0, -h, 0).applyQuaternion(p.quat).add(p.pos));
+    const b = toScreen(_w.set(0, h, 0).applyQuaternion(p.quat).add(p.pos));
+    if (!a || !b) return false;
+    const vx = b.x - a.x, vy = b.y - a.y;
+    const k = Math.max(0, Math.min(1, ((at.x - a.x) * vx + (at.y - a.y) * vy) / (vx * vx + vy * vy || 1)));
+    return Math.hypot(at.x - a.x - vx * k, at.y - a.y - vy * k) <= Math.max(48, px * 0.35 * S());
+  }
+  const touchOf = (list) => { for (const t of list) if (t.identifier === fingerId) return t; return null; };
+
+  // true = il tocco è suo (a pezzi in giro non si tira)
+  function down(e) {
+    if (!active() || ball.state !== "ready") return false;
+    if (held) { e.preventDefault(); return true; }
+    if (e.target instanceof Element && e.target.closest("button")) return true;
+    const p = pointerPos(e);
+    if (phase === "build" && stage < 3 && (e.changedTouches || e.button === 0) && hits(PIECES[stage], p)) {
+      held = true; moved = false; snapped = false;
+      fingerId = e.changedTouches ? e.changedTouches[0].identifier : null;
+      finger.x = finger.x0 = p.x; finger.y = finger.y0 = p.y;
+      spot.ok = spot.near = false;
+      PIECES[stage].last.copy(PIECES[stage].pos);
+      PIECES[stage].spin.set(0, 0, 0);
+      Haptics.ballGrab();
+      e.preventDefault();
+      return true;
+    }
+    mobileLookBegin(e);                    // fuori dal pezzo: si gira la visuale, come sempre
+    return true;
+  }
+  function move(e) {
+    const t = e.touches ? touchOf(e.touches) : e;
+    if (!t) return;
+    finger.x = t.clientX; finger.y = t.clientY;
+    if (Math.hypot(finger.x - finger.x0, finger.y - finger.y0) > 12) moved = true;
+  }
+  function up(e) {
+    if (e.changedTouches && !touchOf(e.changedTouches)) return;   // si è alzato un altro dito
+    const p = PIECES[stage];
+    held = false;
+    if (moved && phase === "build") {
+      if (stage === 0) aimPole(); else aimMount(p);
+      if (stage === 0 ? spot.ok : snapped) { lock(p); return; }
+      if (stage === 0 && spot.near) {                             // contro la linea rossa: respinta, torna dov'era
+        p.vel.copy(p.base).sub(p.pos).multiplyScalar(1.6).clampLength(0, 3);
+        return;
+      }
+    }
+    p.base.copy(p.pos); p.baseQ.copy(p.quat);                     // lasciato a mezz'aria: fluttua lì, con la spinta del dito
+  }
+
+  function fingerRay(out) {
+    camera.updateMatrixWorld();
+    return out.set(finger.x / window.innerWidth * 2 - 1, 1 - finger.y / window.innerHeight * 2, 0.5)
+      .unproject(camera).sub(camera.position).normalize();
+  }
+  /* ASTA: il dito la tiene a holdH da terra; il punto del terreno è quello sotto.
+     Più vicino di minDist non si pianta: spot.near, l'asta si ferma dietro la linea
+     rossa. Mai fuori dalla zona libera del livello: se in quella direzione il campo
+     finisce prima di minDist, l'asta si ferma in fondo al campo ed è bloccata lì. */
+  function aimPole() {
+    fingerRay(_v);
+    spot.ok = spot.near = false;
+    if (home && home.dock) { aimRock(home.dock.rock); return; }
+    const B = bounds(), ex = camera.position.x, ez = -camera.position.z;
+    const hl = Math.hypot(_v.x, _v.z);
+    if (!B || hl < 1e-4) return;
+    const dx = _v.x / hl, dz = -_v.z / hl;
+    camera.getWorldDirection(_d);
+    const fl = Math.hypot(_d.x, _d.z) || 1;
+    const cosA = Math.max(0.3, (dx * _d.x - dz * _d.z) / fl);      // per la profondità davanti al giocatore
+    const lim = (o, d, a, b) => (d > 1e-6 ? (b - o) / d : d < -1e-6 ? (a - o) / d : Infinity);
+    const far = Math.min(lim(ex, dx, B[0], B[1]), lim(ez, dz, B[2], B[3]));
+    let d = far, gy = hoop.baseY, close = false;
+    for (let i = 0; i < 2; i++) {          // due giri: il prato del medioevo sale
+      const drop = camera.position.y - gy - STAK.holdH;
+      d = _v.y < -0.004 ? drop * hl / -_v.y : far;
+      close = d < STAK.minDist || far < STAK.minDist;
+      d = Math.min(far, Math.max(STAK.minDist, d));
+      gy = groundInfo(ex + dx * d, ez + dz * d).y;
+    }
+    const x = ex + dx * d, z = ez + dz * d;
+    if (x < B[0] - 0.01 || x > B[1] + 0.01 || z < B[2] - 0.01 || z > B[3] + 0.01) { spot.near = close; spot.depth = 0; return; }
+    spot.depth = d * cosA;
+    spot.ok = !close; spot.near = close; spot.x = x; spot.z = z; spot.y = gy; spot.fx = dx; spot.fz = dz;
+  }
+  /* MARE: l'asta si pianta solo sullo SCOGLIO (15e3). Vale il dito sullo scoglio o
+     appena sopra (dove l'asta si tiene in mano); il punto resta dentro il piano. */
+  function aimRock(R) {
+    const a = toScreen(_w.set(R.x, R.y, -R.z)), b = toScreen(_s.set(R.x, R.y + 1.5 * STAK.holdH, -R.z));
+    if (!a || !b) return;
+    const px = pxPerMeter(_w.set(R.x, R.y, -R.z));
+    const y = Math.max(b.y, Math.min(a.y, finger.y));
+    if (Math.hypot(finger.x - a.x, finger.y - y) > Math.max(56, px * (R.r + 0.3))) return;
+    fingerRay(_v);                                               // pxPerMeter usa _v
+    const ex = camera.position.x, ez = -camera.position.z;
+    const k = Math.hypot(R.x - ex, R.z - ez) / (Math.hypot(_v.x, _v.z) || 1);
+    let ox = ex + _v.x * k - R.x, oz = ez - _v.z * k - R.z;
+    const o = Math.hypot(ox, oz), max = R.r - 0.26;              // il piede (raggio 0,19) resta tutto sulla roccia
+    if (o > max) { ox *= max / o; oz *= max / o; }
+    const dx = R.x + ox - ex, dz = R.z + oz - ez, l = Math.hypot(dx, dz) || 1;
+    spot.x = R.x + ox; spot.z = R.z + oz; spot.y = R.y;
+    spot.fx = dx / l; spot.fz = dz / l; spot.depth = 0;
+    spot.ok = true;
+  }
+  /* TABELLONE e CANESTRO: seguono il dito sul piano del loro posto; vicino al
+     posto giusto si agganciano (snapped). Scrive in _w dove deve andare il pezzo. */
+  function aimMount(p) {
+    mountPose(p, _w, _q);
+    fingerRay(_v);
+    camera.getWorldDirection(_d);
+    const k = _d.dot(_s.copy(_w).sub(camera.position)) / Math.max(0.05, _v.dot(_d));
+    _v.multiplyScalar(k).add(camera.position);
+    const near = Math.max(0.55 * S(), 42 / pxPerMeterAt(k));
+    const was = snapped;
+    snapped = _v.distanceTo(_w) < near;
+    if (snapped) {
+      if (!was) Haptics.pulse(80);
+      _w.addScaledVector(_d, -0.12 * S());                       // appena davanti al suo posto
+    } else {
+      _w.copy(_v);
+      _w.y = Math.max(_w.y, hoop.baseY + 0.4);
+    }
+  }
+  const pxPerMeterAt = (z) => window.innerHeight / (2 * Math.max(0.3, z) * Math.tan(camera.fov * Math.PI / 360));
+
+  /* il pezzo si incastra: animazione breve (settle), il botto alla fine */
+  function lock(p) {
+    if (stage === 0) {
+      const o = POLE_OFFS * S();                                 // l'asse del ferro sta davanti al palo
+      placeAt(spot.x - spot.fx * o, spot.z - spot.fz * o, spot.y, spot.fx, spot.fz);
+      hoopGroup.updateMatrixWorld(true);
+    }
+    p.from.copy(p.pos); p.fromQ.copy(p.quat);
+    p.settle = 0;
+    stage++;
+    snapped = false;
+  }
+  function landed(i) {
+    if (i === 0) {                                               // conficcata nel terreno
+      AudioFX.playBoard(1); AudioFX.playBounce(1);
+      const px = hoop.x + hoop.fx * POLE_OFFS * S(), pz = hoop.z + hoop.fz * POLE_OFFS * S();
+      spawnSparks(px, hoop.baseY + 0.05, pz, 20, true);
+      game.shake = Math.max(game.shake, 1.0);
+    } else if (i === 1) {
+      AudioFX.playBoard(0.9);
+      game.boardShake = Math.max(game.boardShake, 0.8);
+      game.shake = Math.max(game.shake, 0.5);
+    } else {
+      AudioFX.playRim(1);
+      spawnSparks(hoop.x, hoop.y, hoop.z, 18, false);
+      game.netKick = 1;
+      game.shake = Math.max(game.shake, 0.6);
+    }
+    Haptics.pulse(110);
+  }
+
+  /* i pezzi (dove sono adesso) tornano al posto vero del canestro */
+  function goBack() {
+    held = false;
+    if (phase === "idle") loosen();
+    restoreHome();
+    hoopGroup.updateMatrixWorld(true);
+    for (const p of PIECES) { p.from.copy(p.pos); p.fromQ.copy(p.quat); p.settle = -1; }
+    phase = "back"; T0 = 0; upT = -1;
+    AudioFX.playMagicPoof(true);
+  }
+  function snapHome() {
+    if (phase === "idle" && !home) return;
+    held = false;
+    tidy();
+    restoreHome();
+    phase = "idle"; upT = -1;
+    fx.visible = false;
+  }
+
+  /* ---------- a ogni frame ---------- */
+  function flyTo(p, k, toPos, toQ, arc) {
+    p.pos.lerpVectors(p.from, toPos, k);
+    p.pos.y += Math.sin(Math.PI * k) * arc;
+    p.quat.copy(p.fromQ).slerp(toQ, k);
+  }
+  function updateHeld(p, dt) {
+    const k = 1 - Math.exp(-20 * dt);
+    if (stage === 0) {
+      aimPole();
+      if (spot.ok || (spot.near && spot.depth)) {
+        _q.setFromEuler(_e.set(0, Math.atan2(-spot.fx, spot.fz), 0));
+        _w.set(spot.x, spot.y + 0.3 + p.c.y * S(), -spot.z);     // dritta, col piede appena sopra il terreno
+      } else {
+        _w.copy(camera.position).addScaledVector(fingerRay(_v), 4);
+        _q.copy(p.quat);
+      }
+    } else aimMount(p);
+    p.pos.lerp(_w, k);
+    p.quat.slerp(_q, k);
+    trackVel(p, dt);
+  }
+  function updateFx(dt, t) {
+    const build = phase === "build" && stage < 3;
+    fx.visible = build;
+    if (!build) { redLine.visible = false; redLine.material.opacity = redHit = 0; return; }
+    const p = PIECES[stage], pulse = 0.5 + 0.5 * Math.sin(t * 7);
+    camera.getWorldDirection(_d);
+    glow.position.copy(p.pos).addScaledVector(_d, 0.35 * S());
+    glow.scale.setScalar(p.glow * S() * (1 + 0.08 * pulse));
+    glow.material.opacity = held ? 0.25 : 0.35 + 0.3 * pulse;
+    // cerchio: a terra sotto l'asta in mano, poi sul posto del pezzo da montare
+    ring.visible = stage > 0 || (held && spot.ok);
+    if (stage === 0) {
+      ring.position.set(spot.x, spot.y + 0.03, -spot.z);
+      ring.rotation.set(-Math.PI / 2, 0, 0);
+      ring.scale.setScalar(S() * (0.9 + 0.12 * pulse));
+    } else {
+      mountPose(p, ring.position, _q);
+      ring.quaternion.copy(camera.quaternion);
+      ring.scale.setScalar(S() * (snapped ? 1.25 : 0.9 + 0.15 * pulse));
+    }
+    ring.material.opacity = snapped ? 1 : 0.55 + 0.35 * pulse;
+    // linea rossa: si prova a piantare l'asta troppo vicino
+    const no = stage === 0 && held && moved && spot.near && spot.depth > 0;
+    if (no && !redLine.visible) {                                // appena toccata: lampo, colpo e vibrazione
+      redHit = 1;
+      AudioFX.playBoard(0.5);
+      Haptics.pulse(90);
+    }
+    redHit = Math.max(0, redHit - dt * 3.5);
+    redLine.material.opacity = Math.max(0, Math.min(1, redLine.material.opacity + (no ? dt * 14 : -dt * 5)));
+    redLine.visible = no || redLine.material.opacity > 0;
+    const big = 1 + 0.12 * pulse + 1.4 * redHit * redHit;
+    if (no) {
+      camera.getWorldDirection(_d);
+      const l = Math.hypot(_d.x, _d.z) || 1;
+      const k = Math.max(1, spot.depth - 0.35);
+      redLine.position.set(camera.position.x + _d.x / l * k, spot.y + 0.1, camera.position.z + _d.z / l * k);
+      redLine.scale.set(k / 3, 1, 1);
+      redLine.userData.h = k / 3;
+      redLine.rotation.y = Math.atan2(-_d.x, -_d.z);
+    }
+    redLine.scale.y = (redLine.userData.h || 1) * big;
+    // secondi che restano: sospesi dove stava il canestro, sempre della stessa grandezza a vista
+    const left = STAK.secs - T0, sec = Math.max(1, Math.ceil(left));
+    if (sec !== shownSec) {
+      shownSec = sec;
+      label.set([{ text: String(sec), h: 1 }]);
+      AudioFX.playWheelTick(0.8);
+    }
+    if (home.dock) { home.dock.mount(label.group.position); label.group.position.y += 3.1; }
+    else label.group.position.set(home.x, home.py + 3.1 * S(), -home.z);
+    const pop = 1 + 0.35 * Math.pow(Math.max(0, 1 - (sec - left) * 5), 2);
+    label.group.scale.setScalar(0.1 * label.group.position.distanceTo(camera.position) * pop);
+    label.group.lookAt(camera.position);
+  }
+
+  function update(dt, t) {
+    if (phase === "idle") {
+      if (!home) return;
+      // qualcun altro si è preso il canestro: il varco lo risucchia (hub, techno) →
+      // si lascia fare; nascosto dalla boss del medioevo → torna a posto senza scena
+      if (cutscene() || hoop.y < -10 || hoopGroup.parent !== scene) { home = null; upT = -1; return; }
+      if (!hoopGroup.visible) { snapHome(); return; }
+      upT -= dt;
+      const aiming = drag.active && !game.camMove;
+      if (upT <= 0 && ball.state !== "flying" && !aiming && !level.transitioning &&
+          !(home.dock && level.current.cannonActive())) goBack();      // mare: non mentre si è al cannone
+      if (phase === "idle") return;
+    }
+    T0 += dt;
+    hoopGroup.updateMatrixWorld(true);
+    if (phase === "scatter") {
+      const u = Math.min(1, T0 / STAK.scatter), k = u * (1.8 - 0.8 * u);   // arrivano ancora in movimento: poi vanno alla deriva
+      for (const p of PIECES) {
+        flyTo(p, k, p.base, p.baseQ, 0.15);
+        if (u < 1) trackVel(p, dt);
+      }
+      if (T0 >= STAK.scatter) { phase = "build"; T0 = 0; shownSec = -1; }
+    } else if (phase === "build") {
+      PIECES.forEach((p, i) => {
+        if (i < stage) {                                         // montato (o in arrivo)
+          mountPose(p, _w, _q);
+          if (p.settle >= 0) {
+            p.settle = Math.min(1, p.settle + dt / 0.13);
+            flyTo(p, p.settle * p.settle, _w, _q, 0);
+            if (p.settle >= 1) { p.settle = -1; landed(i); }
+          } else { p.pos.copy(_w); p.quat.copy(_q); }
+        } else if (i === stage && held) updateHeld(p, dt);
+        else drift(p, i, Math.min(dt, 0.05), t);                 // fluttua
+      });
+      for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++)
+        if (floats(i) && floats(j)) bump(PIECES[i], PIECES[j], i === 0);
+      if (stage === 3) {
+        if (PIECES[2].settle < 0 && PIECES[1].settle < 0) {      // rimontato: resta qui un minuto
+          tidy();
+          if (home.dock) home.dock.placed();
+          phase = "idle"; upT = STAK.keep;
+        }
+      } else if (T0 >= STAK.secs) goBack();
+    } else {                                                     // back
+      const k = smooth(T0 / STAK.back);
+      for (const p of PIECES) { mountPose(p, _w, _q); flyTo(p, k, _w, _q, 0.5); }
+      if (T0 >= STAK.back) {
+        tidy();
+        phase = "idle";
+        AudioFX.playBoard(0.7);
+        game.netKick = 1;
+      }
+    }
+    if (phase !== "idle") for (const p of PIECES) applyPose(p);
+    updateFx(dt, t);
+  }
+
+  /* ▼ DEV — tasto in alto a sinistra (#devjump-stak, hud.html): la palla diventa
+     STAKANOV con l'abilità già CARICA. strip-dev toglie il tasto. ▼ */
+  const devEl = document.getElementById("devjump-stak");
+  if (devEl) {
+    devEl.addEventListener("click", (e) => {
+      e.stopPropagation();
+      Companion.setLook("stakanov");
+      game.ultBaskets = BALL_ULT.baskets;
+    });
+    setTimeout(() => {
+      try { devEl.querySelector("img").src = Companion.portrait(64, "stakanov"); } catch (e) { console.warn("icona dev di Stakanov:", e); }
+    }, 2500);
+  }
+
+  return { canStart, start, active, down, move, up, snapHome, update,
+    held: () => held, homeX: () => (home ? (home.dock ? home.dock.mount(_n).x : home.x) : hoop.x),
+    // sola lettura (test headless)
+    get state() { return { phase, stage, upT, held, snapped, spot, left: STAK.secs - T0, pieces: PIECES, home, redLine }; } };
+})();
+
+yield;
+/* ============================================================
    SPRITE DELL'ABILITÀ — il personaggio della palla, sopra la barra del tiro
    ------------------------------------------------------------
    Richiesta dell'utente (2026-12-04): per attivare l'abilità della palla
    compare un DISEGNO A SPRITE (pixel art) del personaggio ESATTAMENTE DOVE
    FINISCE LA BARRA DEL TIRO (in cima al misuratore POWER, #powerwrap),
    circondato da un'AURA colorata: BLU per IVO (palla iniziale, 08k),
-   ROSSA per DOMINIQUE (palla nera, 08k2). Gli sprite li ho disegnati io,
+   ROSSA per DOMINIQUE (palla nera, 08k2), VIOLA per CRONO (08k6),
+   AMBRA per STAKANOV (08k5). Gli sprite li ho disegnati io,
    a pixel, qui sotto (ultSpritePixels: puro calcolo, niente immagini).
 
    Compare quando l'abilità è PRONTA e si può usare (BallUltimate.canFire,
    10c: palla in mano, fuori dal negozio, niente tutorial/viaggio); un tocco
    sullo sprite = attivazione (prende il posto del vecchio tocco sulla palla):
    IVO → portale dei potenziamenti; DOMINIQUE → armata, la scena del buco
-   nero parte al tiro (10d).
+   nero parte al tiro (10d); CRONO → il tempo rallenta (01d);
+   STAKANOV → il canestro si smonta (10d3).
 
    UltSprite.update(dt, look, show)   dal BallUltimate.update (10c)
    ============================================================ */
 
 /* Pixel dello sprite: N×N RGBA (Uint8ClampedArray), fondo trasparente.
-   name = "celeste" (IVO) | "nera" (DOMINIQUE). Funzione pura. */
+   name = "celeste" (IVO) | "nera" (DOMINIQUE) | "crono" (CRONO) |
+   "stakanov" (STAKANOV). Funzione pura. */
 function ultSpritePixels(name) {
   const N = 36;
   const out = new Uint8ClampedArray(N * N * 4);
-  const nera = name === "nera";
+  const nera = name === "nera", crono = name === "crono", stak = name === "stakanov";
   const hex = (h) => [(h >> 16) & 255, (h >> 8) & 255, h & 255];
   const P = nera ? {
     body: [0x6c6c7a, 0x474752, 0x2e2e36, 0x1c1c22, 0x111115].map(hex),
     line: hex(0x000000), seam: hex(0x050506), rim: hex(0x7a1410), rim2: hex(0xc0281a)
+  } : crono ? {
+    body: [0xc79bff, 0x9550f2, 0x7426e0, 0x5215ad, 0x350b78].map(hex),
+    line: hex(0x12041f), seam: hex(0x0b090d), rim: hex(0x9a4dff), rim2: hex(0xd9b0ff)
+  } : stak ? {
+    body: [0xfff0a0, 0xffd23f, 0xe8ad1c, 0xb87d0e, 0x855607].map(hex),
+    line: hex(0x2a1a04), seam: hex(0x3a2504), rim: hex(0xd88a10), rim2: hex(0xffd77a)
   } : {
     body: [0xffd592, 0xffa04a, 0xea6c20, 0xb4460f, 0x82300a].map(hex),
     line: hex(0x2a0f04), seam: hex(0x3a1405), rim: hex(0x4a5cff), rim2: hex(0x8fb0ff)
   };
-  const cx = 18, cy = nera ? 19 : 22.6, r = 12.4;
+  const cx = 18, cy = nera || crono ? 19 : stak ? 21.6 : 22.6, r = 12.4;
   const BAYER = [0, 0.5, 0.75, 0.25];
   const put = (x, y, c, a = 255) => {
     if (x < 0 || y < 0 || x >= N || y >= N) return;
@@ -32925,7 +34456,7 @@ function ultSpritePixels(name) {
     const t = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / (vx * vx + vy * vy)));
     return Math.hypot(px - (ax + vx * t), py - (ay + vy * t));
   };
-  const antennae = nera ? [] : [-1, 1].map((s) => ({
+  const antennae = nera || crono || stak ? [] : [-1, 1].map((s) => ({
     pts: [[cx + s * 4.2, cy - r + 2.5], [cx + s * 4.8, cy - r - 2.6], [cx + s * 6.2, cy - r - 5.0], [cx + s * 8.4, cy - r - 6.3]],
     tip: [cx + s * 9.4, cy - r - 6.9]
   }));
@@ -32962,11 +34493,13 @@ function ultSpritePixels(name) {
     if ((((x * 73856093) ^ (y * 19349663)) >>> 0) % 9 === 0 && v > 0.36 && v < 0.93) c = P.body[Math.min(4, (v > 0.66 ? 2 : 3))];
     // riflesso dell'aura sul bordo in basso a destra
     if (d > r - 2.3 && nx + ny > 0.55) c = d > r - 1.7 ? P.rim2 : P.rim;
-    // cuciture: equatore + curve ai lati (+ meridiano in mezzo per DOMINIQUE)
+    // cuciture: equatore + curve ai lati (+ meridiano in mezzo per DOMINIQUE);
+    // CRONO: equatore, meridiano e due righe che si abbassano (alzano) verso i lati
     const lon = Math.atan2(nx, nz), rho = Math.hypot(nx, nz) * r;
-    const curves = nera ? [0, 1.05, -1.05] : [0.87, -0.87];
+    const curves = nera ? [0, 1.05, -1.05] : crono ? [0] : [0.87, -0.87];
     let seam = Math.abs(ny) * r < 0.6 && Math.abs(dy) < 0.6;
     for (const psi of curves) if (Math.abs(Math.sin(lon - psi)) * rho < 0.62 && Math.cos(lon - psi) > 0) seam = true;
+    if (crono && Math.abs(Math.abs(ny) - (0.76 - 0.32 * nx * nx)) * r < 0.55) seam = true;
     if (seam) c = P.seam;
     put(x, y, c);
   }
@@ -33002,7 +34535,78 @@ function ultSpritePixels(name) {
     const hx = Math.round(ex - rx * 0.45 - 0.5), hy = nera ? Math.round(ey - 0.6) : Math.round(ey - 0.4);
     put(hx, hy, hex(0xffffff));
   };
-  eye(-1); eye(1);
+  /* OCCHI di CRONO: due quadranti d'orologio avorio, lancette a ore diverse */
+  const clockEye = (s) => {
+    const ex = cx + s * 5, ey = cy - 3, R = 3.5;
+    for (let y = Math.floor(ey - R - 2); y <= Math.ceil(ey + R + 1); y++)
+      for (let x = Math.floor(ex - R - 2); x <= Math.ceil(ex + R + 1); x++) {
+        const px = x + 0.5 - ex, py = y + 0.5 - ey, d = Math.hypot(px, py);
+        if (d > R + 1) continue;
+        put(x, y, d > R ? P.line : px + py < -2.4 ? hex(0xfffaea) : px + py > 3 ? hex(0xc9b98f) : hex(0xeadfbe));
+      }
+    const ink = hex(0x1d1610);
+    const hand = (dx, dy, len) => {
+      for (let i = 0; i <= len; i++) put(Math.floor(ex + dx * i), Math.floor(ey + dy * i), ink);
+    };
+    if (s < 0) { hand(-0.8, -0.8, 2); hand(1, -0.5, 2); }       // come nel modello (08k6)
+    else { hand(-0.8, 0.8, 2); hand(0.9, -0.7, 2); }
+  };
+  /* OCCHI di STAKANOV: bianchi, iride azzurra, palpebra a metà (annoiato) */
+  const tiredEye = (s) => {
+    const ex = cx + s * 5, ey = cy - 0.6, R = 3.5;
+    for (let y = Math.floor(ey - R - 2); y <= Math.ceil(ey + R + 1); y++)
+      for (let x = Math.floor(ex - R - 2); x <= Math.ceil(ex + R + 1); x++) {
+        const px = x + 0.5 - ex, py = y + 0.5 - ey, d = Math.hypot(px, py);
+        if (d > R + 1) continue;
+        const iris = Math.hypot(px, py - 0.9);
+        put(x, y, d > R ? P.line : py < -0.9 ? P.body[py < -2 ? 1 : 2] : py < 0.1 ? P.line :
+          iris < 0.95 ? hex(0x0b1c30) : iris < 1.9 ? hex(0x3f9be0) : hex(0xf6f3ea));
+      }
+    put(Math.floor(ex - 1), Math.floor(ey + 0.8), hex(0xffffff));
+  };
+  /* ELMETTO da cantiere (cupola, nervatura, tesa) e BOCCA dritta di STAKANOV */
+  const helmetAndMouth = () => {
+    const H = [0xffc46a, 0xff9a26, 0xee7410, 0xb84f06].map(hex);
+    const brim = Math.round(cy - 5.4), hr = 12.2, hh = 12.6;
+    for (let y = 0; y < brim; y++) for (let x = 0; x < N; x++) {
+      const ux = (x + 0.5 - cx) / hr, uy = (brim - y - 0.5) / hh, e = Math.hypot(ux, uy);
+      if (e > 1) continue;
+      const rib = Math.abs(x + 0.5 - cx);
+      const v = -ux * 0.55 + uy * 0.6 + (BAYER[(y & 1) * 2 + (x & 1)] - 0.375) * 0.2;
+      let c = v > 0.62 ? H[0] : v > 0.18 ? H[1] : v > -0.22 ? H[2] : H[3];
+      if (rib < 1.6) c = H[0]; else if (rib < 2.6) c = H[3];
+      put(x, y, e > 0.91 ? P.line : c);
+    }
+    for (let x = cx - 14; x < cx + 14; x++) {
+      const end = x === cx - 14 || x === cx + 13;
+      put(x, brim - 1, end || Math.abs(x + 0.5 - cx) > 11.5 ? P.line : H[3]);
+      put(x, brim, end ? P.line : x < cx ? H[0] : H[1]);
+      put(x, brim + 1, end ? P.line : H[2]);
+      if (!end) put(x, brim + 2, P.line);
+    }
+    const my = Math.round(cy + 6);
+    for (let x = cx - 4; x < cx + 4; x++) put(x, my, P.line);
+  };
+  if (crono) { clockEye(-1); clockEye(1); }
+  else if (stak) { tiredEye(-1); tiredEye(1); helmetAndMouth(); }
+  else { eye(-1); eye(1); }
+
+  /* --- GHIGNO di CRONO: arco largo coi denti, un angolo più alto dell'altro --- */
+  if (crono) {
+    for (let x = cx - 8; x <= cx + 7; x++) {
+      const u = (x + 0.5 - cx) / 8;
+      const mid = cy + 6.6 - 4.2 * u * u - 0.7 * u;            // curva all'insù, più alta a destra
+      const h = Math.max(0, 1.9 * (1 - u * u * 1.15));          // si chiude verso gli angoli
+      const top = Math.round(mid - h), bot = Math.round(mid + h * 0.7);
+      put(x, top - 1, P.line);
+      for (let y = top; y <= bot; y++) {
+        if (h < 0.5) { put(x, y, P.line); continue; }
+        const gap = (x - cx + 64) % 3 === 0;
+        put(x, y, gap ? hex(0x8d6f66) : y === bot ? hex(0xcdbcae) : hex(0xf1e7da));
+      }
+      put(x, bot + 1, P.line);
+    }
+  }
 
   /* --- BOCCA di DOMINIQUE: denti serrati, angoli all'ingiù, labbro di sotto grosso --- */
   if (nera) {
@@ -33079,13 +34683,15 @@ const UltSprite = (function () {
       el.classList.remove("go");
       show = false;
     }
-    const name = look === "nera" ? "nera" : "celeste";
+    const name = look === "nera" || look === "crono" || look === "stakanov" ? look : "celeste";
     if (show && name !== shownLook) {
       shownLook = name;
       img.src = url(name);
       el.classList.toggle("dominique", name === "nera");
-      el.classList.toggle("ivo", name !== "nera");
-      el.setAttribute("aria-label", name === "nera" ? "Dominique" : "Ivo");
+      el.classList.toggle("crono", name === "crono");
+      el.classList.toggle("stakanov", name === "stakanov");
+      el.classList.toggle("ivo", name === "celeste");
+      el.setAttribute("aria-label", name === "nera" ? "Dominique" : name === "crono" ? "Crono" : name === "stakanov" ? "Stakanov" : "Ivo");
     }
     if (show !== vis) { vis = show; el.classList.toggle("show", show); }
   }
@@ -36052,7 +37658,11 @@ const BallSelect = (function () {
           "better a little short-tempered, right?",
         how: "When the ability is ready, tap Dominique, then shoot to activate it."
       }]
-    }
+    },
+    // STAKANOV (08k5): abilità = canestro smontato e rimontato altrove (10d3, utente 2026-12-22); testo della scheda ancora da dettare
+    stakanov: { name: "STAKANOV", color: "#ffc23a", glow: 0xffb020, stats: [], abilities: [] },
+    // CRONO (08k6): abilità = tempo rallentato (01d, utente 2026-12-22); testo della scheda ancora da dettare
+    crono: { name: "CRONO", color: "#a45cff", glow: 0x8a30ff, stats: [], abilities: [] }
   };
   const infoOf = (id) => BALLS[id] || { name: id.toUpperCase(), color: "#ffb347", glow: 0xffa040, stats: [], abilities: [] };
 
@@ -36061,6 +37671,10 @@ const BallSelect = (function () {
     Companion.setLook(id);
     const dev = document.getElementById("devbuy-nera");          // tasto DEV della palla nera (08k2)
     if (dev) dev.classList.toggle("on", id === "nera");
+    const devS = document.getElementById("devbuy-stakanov");     // tasto DEV di Stakanov (08k5)
+    if (devS) devS.classList.toggle("on", id === "stakanov");
+    const devC = document.getElementById("devbuy-crono");        // tasto DEV di Crono (08k6)
+    if (devC) devC.classList.toggle("on", id === "crono");
   }
   try {
     const saved = localStorage.getItem(KEY);
@@ -37165,9 +38779,11 @@ function loop(now) {
   let dt = (now - lastTime) / 1000;
   lastTime = now;
   if (dt > 0.05) dt = 0.05;
+  const realDt = dt;                   // secondi veri: sguardo e dito del giocatore
+  dt = CronoTime.step(dt);             // abilità di CRONO (01d): il tempo del gioco va a metà
   DialogCam.unapply();                 // primo piano dei dialoghi (05p2): via la posa del frame prima
   JetFly.camUnapply();                 // volo nella boss dello spazio (09e): via la visuale sulle mani
-  const t = now / 1000;
+  const t = now / 1000 - CronoTime.lag();
 
   const steps = Math.max(1, Math.ceil(dt / SUBSTEP));
   const h = dt / steps;
@@ -37200,7 +38816,7 @@ function loop(now) {
   // Durante lo SGUARDO (game.camMove) il ricentraggio è sospeso: la visuale
   // resta dove l'hai lasciata e diventa la nuova base (camBaseYaw).
   // Doppio clic/tocco → base dritta, il ritorno lo fa il blocco qui sotto.
-  mobileCamUpdate(dt);   // sguardo a trascinamento (+ zoom di mira solo su telefono)
+  mobileCamUpdate(realDt);   // sguardo a trascinamento (+ zoom di mira solo su telefono)
   // Fionda riposta (scaduta, spenta o ceduta alla minigun) con lo sguardo oltre il
   // cono normale: la base torna dentro, così le mani a coppa restano in quadro.
   // Verso l'alto il tetto è il blocco delle mani (handsPitchUpMax, 09-input_2).
@@ -37209,7 +38825,7 @@ function loop(now) {
   if (!drag.active && !game.camMove) {
     // Ritorna a camBaseYaw/camBasePitch (posizione impostata con lo sguardo),
     // non a 0. Orizzontale e verticale ricentrano insieme.
-    const k = 1 - Math.exp(-(MOBILE_CAM ? MOBILE_CAM_RETURN : 8) * dt);
+    const k = 1 - Math.exp(-(MOBILE_CAM ? MOBILE_CAM_RETURN : 8) * realDt);
     const baseYaw = game.camBaseYaw || 0;
     game.viewYaw += (baseYaw - game.viewYaw) * k;
     if (Math.abs(game.viewYaw - baseYaw) < 1e-3) game.viewYaw = baseYaw;
@@ -37301,6 +38917,7 @@ function loop(now) {
   // così seguono il canestro già aggiornato di questo frame
   updateFlyingPowerups(dt, t);
   BallUltimate.update(dt, t);   // abilità della palla: occhi socchiusi, portale dei potenziamenti (10c)
+  HoopKit.update(dt, t);        // Stakanov: canestro smontato e rimontato altrove (10d3)
   BallDrop.update(dt, t);       // palla nera: sospesa, gonfia, precipita (10d)
   BlackHole.update(dt, t);      // palla nera: il buco nero che risucchia i nemici (10d)
   updateShopPortal(dt, t);   // portale $ dello shop, in ogni livello (13-portal)
@@ -37319,7 +38936,7 @@ function loop(now) {
   // (la postazione spostata a doppio clic, 09c, sposta anche il bersaglio della camView: hub)
   if (camView) camTarget.set(camView.lookX + playerSpot.x, (camView.lookY != null ? camView.lookY : VIEW_LOOK_Y) + playerSpot.y, -4.8 - playerSpot.z);
   else if (playerSpot.on) camTarget.set(playerSpot.x, VIEW_LOOK_Y + playerSpot.y, -playerSpot.z - 4.8);
-  else camTarget.set(hoop.x * 0.6, VIEW_LOOK_Y, -4.8);
+  else camTarget.set(HoopKit.homeX() * 0.6, VIEW_LOOK_Y, -4.8);   // canestro spostato da Stakanov: si guarda il posto di sempre
   camTargetCur.lerp(camTarget, 1 - Math.exp(-4.5 * dt));
 
   // Il livello attivo può prendersi la camera (es. modalità cannone nel mare):
@@ -37351,7 +38968,7 @@ function loop(now) {
     // camera oscilla con lei. Vale 0 fuori dal rollio → nessun effetto altrove.
     if (game.camRoll) camera.rotateZ(game.camRoll);
   }
-  applyAimParallax(dt);      // la "testa" segue il dito mentre si mira (dopo lookAt: niente rotazione)
+  applyAimParallax(realDt);      // la "testa" segue il dito mentre si mira (dopo lookAt: niente rotazione)
   }
 
   JetFly.camApply(dt);       // volo nella boss dello spazio: la visuale si stringe sulle mani (09e)
@@ -37364,6 +38981,8 @@ function loop(now) {
   Companion.update(dt, t);   // compagno di viaggio accanto al giocatore (08k)
   MasterGear.update(dt, t);  // fascia e baffi da maestro sulla palla a sostituzione carica (08k4)
   BlackBall.update(dt, t);   // palla nera (08k2): icona del tasto dev
+  Stakanov.update(dt, t);    // Stakanov (08k5): tasto dev
+  Crono.update(dt, t);       // Crono (08k6): tasto dev
   BlackBallSplit.update(dt, t);   // palla nera: sdoppio a ogni urto (08k3)
   updateMinigun(dt);   // canne, raffica e colpi della minigun (08f)
 
@@ -38841,6 +40460,7 @@ function enterLevel(mod, makes) {
   if (mod.id !== "shop") shopReturn.mod = null;   // in un livello vero: nessun ritorno dal negozio in sospeso
   Subtitles.clear();                   // nessuna battuta si porta dietro nel mondo nuovo
   DialogCam.reset();                   // ...né il primo piano del dialogo (05p2)
+  HoopKit.snapHome();                  // ...né il canestro smontato o spostato da Stakanov (10d3)
 
   // 1) snapshot + spegnimento della scena base
   realmSaved.vis.length = 0;
@@ -38895,6 +40515,7 @@ function enterLevel(mod, makes) {
 function leaveLevel() {
   Subtitles.clear();                   // le battute del mondo che si lascia spariscono con lui
   DialogCam.reset();
+  HoopKit.snapHome();                  // canestro di Stakanov al suo posto prima dell'uscita (10d3)
   const mod = level.current;
   // il mondo del livello = ciò che è in scena e non c'era all'ingresso (scena
   // base e mondi già lasciati) né resta con la palla. Si raccoglie PRIMA di exit(),
@@ -39381,6 +41002,65 @@ const SeaGfx = (function () {
     return { map, normal };
   }
 
+  /* ---------- scoglio di Stakanov (15e3) ----------
+     Vista dall'alto srotolata: il centro della texture è il centro del piano,
+     la distanza dal centro è quella misurata lungo la roccia (piano e fianco).
+     Roccia scura fessurata, chiara e asciutta sopra; verso l'acqua bagnata,
+     con la fascia d'alghe e i cirripedi. */
+  const FRAG_ROCK = `
+    uniform float uSize, uWater;  // lato in metri; distanza del pelo d'acqua dal centro
+    uniform int uMode;            // 0 = colore, 1 = normal map, 2 = rugosità
+    vec2 barn(vec2 q, float mask) {
+      vec2 c = q * 34.0, b = floor(c);
+      vec2 o = vec2(0.0);
+      for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+        vec2 g = b + vec2(float(x), float(y));
+        vec3 r3 = hash33(vec3(g, 4.7));
+        if (r3.z > mask) continue;
+        float r = length(c - g - 0.25 - 0.5 * r3.xy) / (0.28 + 0.24 * r3.y);
+        if (r > 1.0) continue;
+        o = max(o, vec2(sfall(1.0, 0.5, r) - 0.8 * sfall(0.40, 0.15, r), sfall(1.0, 0.85, r)));
+      }
+      return o;
+    }
+    float wetAt(vec2 q) { return smoothstep(uWater - 0.17, uWater - 0.05, length(q) + 0.10 * fbm(vec3(q * 5.0, 2.0), 4)); }
+    // x = altezza (m), y = fessure, z = cirripedi
+    vec3 surf(vec2 q) {
+      vec2 w = q + 0.05 * vec2(fbm(vec3(q * 4.0, 5.0), 3), fbm(vec3(q * 4.0, 8.0), 3));
+      float big = fbm(vec3(w * 4.0, 1.0), 5), fine = fbm(vec3(q * 38.0, 3.0), 4);
+      float crack = sfall(0.035, 0.0, abs(fbm(vec3(w * 3.1, 11.0), 4))) * smoothstep(-0.15, 0.2, fbm(vec3(q * 2.3, 6.0), 3));
+      float pit = smoothstep(0.22, 0.42, fbm(vec3(q * 17.0, 9.0), 3));
+      vec2 b = barn(q, 0.55 * wetAt(q) * smoothstep(-0.1, 0.25, fbm(vec3(q * 6.0, 21.0), 3)));
+      return vec3(0.016 * big + 0.0022 * fine - 0.007 * crack - 0.004 * pit + 0.005 * b.x, crack + 0.5 * pit, b.y);
+    }
+    void main() {
+      vec2 q = (vUv - 0.5) * uSize;
+      vec3 s = surf(q);
+      if (uMode == 1) {
+        float e = uSize / uRes.x;
+        gl_FragColor = vec4(normalize(vec3(s.x - surf(q + vec2(e, 0.0)).x, s.x - surf(q + vec2(0.0, e)).x, e)) * 0.5 + 0.5, 1.0);
+        return;
+      }
+      float wet = wetAt(q);
+      if (uMode == 2) { gl_FragColor = vec4(vec3(clamp(mix(0.92, 0.38, wet) + 0.12 * fbm(vec3(q * 20.0, 7.0), 3) + 0.3 * s.z, 0.05, 1.0)), 1.0); return; }
+      float m = clamp(0.5 + 1.1 * fbm(vec3(q * 5.0, 13.0), 5), 0.0, 1.0);
+      vec3 col = mix(vec3(0.075, 0.070, 0.066), vec3(0.235, 0.215, 0.190), m);
+      col = mix(col, vec3(0.33, 0.31, 0.28), 0.5 * smoothstep(0.1, 0.4, fbm(vec3(q * 9.0, 17.0), 4)));      // sale asciutto
+      col *= 0.85 + 0.45 * (0.5 + fbm(vec3(q * 40.0, 19.0), 3));
+      col *= 1.0 - 0.7 * clamp(s.y, 0.0, 1.0);
+      col *= mix(1.0, 0.45, wet);
+      float alga = wet * smoothstep(-0.12, 0.22, fbm(vec3(q * 8.0, 23.0), 4));
+      col = mix(col, vec3(0.040, 0.066, 0.022), 0.75 * alga);
+      col = mix(col, vec3(0.46, 0.44, 0.38), 0.85 * s.z);
+      gl_FragColor = vec4(max(col, 0.0), 1.0);
+    }
+  `;
+  function rockTextures(size, water) {
+    const S = LOW ? 512 : 1024;
+    const go = (mode, srgb) => bake(FRAG_ROCK, { uMode: { value: mode }, uSize: { value: size }, uWater: { value: water } }, S, S, srgb, 0);
+    return { map: go(0, true), normal: go(1, false), rough: go(2, false) };
+  }
+
   /* ---------- legno a doghe (piastrella 1x1 m) ---------- */
   const FRAG_WOOD = `
     uniform vec3 uPal[6];
@@ -39766,7 +41446,7 @@ const SeaGfx = (function () {
     return bake(FRAG_IRIS, {}, 1024, 512, true, 0);
   }
 
-  return { skyTexture, skyDome, skyEnvironment, seaNormal, seaColor, whaleTextures, woodTextures,
+  return { skyTexture, skyDome, skyEnvironment, seaNormal, seaColor, whaleTextures, woodTextures, rockTextures,
            crabTextures, krakenSkin, krakenBodySkin, tintKraken, irisTexture };
 })();
 
@@ -42098,7 +43778,7 @@ const boatLevel = (function () {
     if (!attackTentacle) buildAttackTentacle();
     if (boatAttack.phase !== "idle") return;
     const a = attackTentacle;
-    ARM_CROSS.x = boatX();                 // esce davanti alla barca, dovunque sia
+    ARM_CROSS.x = rockClearX(boatX(), true);   // esce davanti alla barca, dovunque sia (di lato allo scoglio, 15e3)
     a.manual = false; a.h = 0;
     armSetPose("rise", "rise", 1, 0, false);
     boatAttack.phase = "rise";
@@ -42138,7 +43818,7 @@ const boatLevel = (function () {
     a.clock += dt;
     // la barca naviga anche nella boss fight (15f): il braccio esce dall'acqua
     // davanti a lei e la segue, così la frustata la prende dove si trova
-    if (boatAttack.phase !== "idle") ARM_CROSS.x = boatX();
+    if (boatAttack.phase !== "idle") ARM_CROSS.x = rockClearX(boatX());
     updateArmFX(dt);
     const ph = boatAttack.phase;
     if (ph === "idle") return;
@@ -43643,6 +45323,17 @@ const boatLevel = (function () {
     }
   }
 
+  /* TIRO ANCORA BUONO CONTRO IL KRAKEN. checkShotEnd (10-physics) chiude il
+     tiro ("done") appena la palla scende sotto il ferro: il volo teso della
+     MAZZAFIONDA finiva "done" prima di arrivare al Kraken e non faceva danno.
+     Un tiro chiuso ferisce ancora, una volta sola, finché non ha toccato il
+     ponte, il mare o il Kraken stesso (niente danni dai rimbalzi). I palloni
+     della minigun (shotId negativo) valgono solo in volo, come prima. */
+  let krakenSpentShot = -1;            // ultimo tiro già a terra o già arrivato sul Kraken
+  function krakenShotLive() {
+    return level.shotId > 0 && level.shotId !== krakenSpentShot && !ball.scored;
+  }
+
   /**
    * Chiamata da stepPhysics() a ogni substep di fisica.
    * Controlla e risolve le collisioni della palla con tutti gli oggetti
@@ -43650,6 +45341,9 @@ const boatLevel = (function () {
    */
   function collideBall() {
     if (ball.state !== "flying" && ball.state !== "done") return;
+
+    // la palla ha toccato ponte o mare: da qui il tiro chiuso non ferisce più il Kraken
+    if (level.shotId > 0 && ball.y <= groundInfo(ball.x, ball.z).y + ball.r + 0.03) krakenSpentShot = level.shotId;
 
     // ---- POTENZIAMENTO-MINA fluttuante (anche per i colpi della minigun) ----
     checkMinePickupHit();
@@ -43736,9 +45430,12 @@ const boatLevel = (function () {
           if (bounceSphere(_hbK.x, _hbK.y, -_hbK.z, hp.r, 0.18)) touchedKraken = true;  // tentacolo gommoso
         }
       }
-      // danno da palla (standard BallDamage, danno basso da boss): solo la
-      // palla in volo, non i rimbalzi a tiro chiuso
-      if (touchedKraken && ball.state === "flying") ballHitKraken();
+      // danno da palla (standard BallDamage, danno basso da boss): la palla in
+      // volo, anche se il tiro è già "chiuso" (krakenShotLive)
+      if (touchedKraken) {
+        if (ball.state === "flying" || krakenShotLive()) ballHitKraken();
+        if (level.shotId > 0) krakenSpentShot = level.shotId;
+      }
     }
 
     // ---- TIMONE (posizione fissa, a prua contro la murata sinistra) ----
@@ -43748,6 +45445,9 @@ const boatLevel = (function () {
     // ---- SCAFO: murata + capo di banda (perimetro della barca) ----
     // Legno duro ma non metallico: rimbalzo contenuto.
     bounceBoatWall(0.45);
+
+    // ---- SCOGLIO di Stakanov (15e3): il fianco ----
+    bounceRock(0.5);
   }
 
   /* ---------- ingresso / uscita ---------- */
@@ -43832,6 +45532,9 @@ const boatLevel = (function () {
     if (!ichor) buildIchor();
     if (!attackTentacle) buildAttackTentacle();
 
+    // scoglio di Stakanov: solo se si arriva con quella palla (15e3)
+    rockEnter();
+
     // reset stato dinamico
     resetFinale();          // barile integro, polpo nel barile, gigante nascosto
     drawBanner(level.makes);   // 0, o i canestri già fatti al rientro dal negozio
@@ -43875,7 +45578,9 @@ const boatLevel = (function () {
      balena invece che allineati agli assi come in palestra. */
   function syncHoopToRim() {
     whaleGroup.updateMatrixWorld(true);
-    rimMesh.getWorldPosition(_rimW);
+    if (hoopGroup.parent !== hoopMount) return;     // STAKANOV: il canestro è sullo scoglio (15e3), la balena non lo muove
+    if (HoopKit.active()) _rimW.set(0, RIM_LOCAL_Y, 0).applyMatrix4(hoopGroup.matrixWorld);   // pezzi ancora in volo
+    else rimMesh.getWorldPosition(_rimW);
     hoop.x = _rimW.x;
     hoop.y = _rimW.y;
     hoop.z = -_rimW.z;                 // three_z = -world_z
@@ -43897,6 +45602,7 @@ const boatLevel = (function () {
   function groundAt(x, z) {
     // dentro il perimetro dello scafo c'è il ponte; tutt'intorno mare aperto.
     if (insideBoat(x - boatX(), z)) return DECK;   // la barca naviga sul binario (15f)
+    if (onRock(x, z)) return ROCK_GROUND;          // scoglio di Stakanov (15e3)
     return WATER;
   }
 
@@ -44524,6 +46230,7 @@ const boatLevel = (function () {
   const CANNON_LIFT = 1.6;                    // rialzo sopra il bordo alto del tabellone (≥1.5 m)
   function buildCannonRig() {
     const rig = new T.Group();
+    rig.name = "cannonRig";                   // Stakanov (10d3) lo stacca insieme al tabellone
     const boardTop = hoop.boardTop;           // ~3.95 (coord. hoopGroup)
     const boardZ = -BOARD_OFFS;               // piano del tabellone
     // il cannone vero (creato prima: la torretta usa la sua stessa ghisa)
@@ -45175,7 +46882,7 @@ const boatLevel = (function () {
       }
       // colpo sul Kraken? — check su testa + gonna + tentacoli.
       // Conta DOVE prende: il corpo incassa tutto e si squarcia nel punto
-      // colpito, i tentacoli fanno da scudo (-60% di danno) e si rovinano.
+      // colpito, i tentacoli fanno da scudo (-20% di danno) e si rovinano.
       if (finale.krakenHP > 0 && giantOcto && giantOcto.visible) {
         let hit = false, hitTent = null;
         // testa (mantello): sfera larga ~2.3 dal centro
@@ -45202,7 +46909,7 @@ const boatLevel = (function () {
         }
         if (hit) {
           if (hitTent) {
-            krakenHit(TENT_DMG_MULT);           // il braccio assorbe il 60%
+            krakenHit(TENT_DMG_MULT);           // il braccio assorbe il 20%
             hitTentacle(hitTent, b.x, b.y, b.z);
           } else {
             krakenHit(1);                       // corpo: danno pieno
@@ -45366,7 +47073,7 @@ const boatLevel = (function () {
   const MINE_SIZE        = 0.22; // scala del modello mina nelle mani / in volo
   const MINE_STUCK_SIZE  = 0.35; // scala delle mine appiccicate al Kraken
   const MINE_EXPLODE_R   = 0.9;  // raggio di collisione palla vs mina appiccicata
-  const MINE_DMG         = 1.5;  // danno di una mina che esplode (1.0 = cannone corpo)
+  const MINE_DMG         = 3.0;  // danno di una mina che esplode (1.0 = cannone corpo)
   const MINE_CANNON_MULT = 1.2;  // +20% di danno se la mina è innescata da una cannonata
   const MINE_MAX_STUCK   = 9;    // pool massimo di mine appiccicate simultanee
   const MINE_GRAVITY     = 9.81; // gravità della mina (uguale a GRAVITY del gioco)
@@ -46324,7 +48031,7 @@ const boatLevel = (function () {
      - CORPO (testa/mantello + gonna): danno PIENO alla barra, ma
        NESSUN segno visibile sulla pelle (scelta voluta: il corpo
        resta integro).
-     - TENTACOLI: fanno da scudo, assorbono il 60% del danno (alla
+     - TENTACOLI: fanno da scudo, assorbono il 20% del danno (alla
        barra arriva solo il 40%). Al 1° colpo si squarciano — ferita
        IDENTICA su tutti i bracci, sempre allo stesso punto — e
        ciondolano giu'; al 2° esplodono in un getto di liquido blu e
@@ -46332,7 +48039,7 @@ const boatLevel = (function () {
      Il sangue del polpo e' emolinfa: BLU.
      ========================================================= */
   const TENT_HP = 3;                 // colpi che regge un tentacolo (1-2 feriscono, 3 esplode)
-  const TENT_DMG_MULT = 0.4;         // tentacolo colpito = -60% di danno alla barra
+  const TENT_DMG_MULT = 0.8;         // tentacolo colpito = -20% di danno alla barra
   const TENT_KILL_ATTACK_DELAY = 30; // ogni scudo distrutto rinvia la frustata di +30 s
   const TENT_WOUND_T = 0.55;         // dove si apre lo squarcio (uguale su tutti)
   const TENT_STUMP_T = 0.42;         // dove il braccio viene tranciato di netto
@@ -48118,6 +49825,9 @@ const boatLevel = (function () {
       E.pen = _eTmp.pen; E.nx = _an.x; E.ny = _an.y; E.nz = _an.z; E.boat = true;
     }
     if (p.z < -1.5) {
+      if (ancRockPush(p, r, _eTmp) > E.pen) {        // scoglio di Stakanov (15e3)
+        E.pen = _eTmp.pen; E.nx = _eTmp.nx; E.ny = _eTmp.ny; E.nz = _eTmp.nz; E.boat = false;
+      }
       if (whaleMeshBody) {
         whaleMeshBody.getWorldPosition(_eW);
         if (ancEllPush(p.x, p.y, p.z, _eW.x, _eW.y, _eW.z, BODY_AX, BODY_AY, BODY_AZ, r, _eTmp) > E.pen) {
@@ -49590,6 +51300,194 @@ const boatLevel = (function () {
     }
   }
   /* =========================================================
+     SCOGLIO DI STAKANOV — livello del mare (2026-12-22, richiesta utente)
+     ---------------------------------------------------------
+     "Solo se il giocatore arriva al livello mare con Stakanov, apparirà uno
+     scoglio circolare e piatto davanti al tentacolo del Kraken alla destra
+     del giocatore, presente da inizio livello; non si deve compenetrare col
+     Kraken; sarà l'unica cosa che permette di usare Stakanov qua."
+
+     - Si decide in enter() (rockEnter): palla STAKANOV all'ingresso = scoglio;
+       cambiarla dopo non lo fa comparire né sparire.
+     - L'asta si pianta SOLO qui (kitDock, letto da HoopKit 10d3). Senza
+       scoglio l'abilità nel mare non c'è.
+     - POSTO E MISURA: l'unica zona sempre libera fra prua (tutta la corsa del
+       timone), balena (percorso normale e boss) e Kraken (deriva, bracci,
+       emersione: l'occhio sinistro sale proprio lì dietro). Spostarlo o
+       allargarlo = rifare la misura sulle mesh in movimento:
+       STAKANOV=mareboss node tools/smoke-headless.cjs
+     - Il tentacolo che frusta la barca esce a z −4.6, cioè proprio lì: con lo
+       scoglio in scena la radice si scosta di lato (rockClearX, usata in 15a3)
+       quanto basta a non toccare né lo scoglio né il canestro montato sopra.
+     Coordinate fisiche (z = −z three). Sta PRIMA di 15f (che chiude la IIFE).
+     ========================================================= */
+  const ROCK = {
+    on: false, grp: null, foam: null,
+    x: 3.9, z: 4.3,
+    y: 0.20,           // quota del piano
+    r: 0.56,           // raggio del piano
+    rw: 0.60,          // raggio a pelo d'acqua
+    armClear: 1.5      // m: radice del tentacolo d'attacco dal centro (canestro montato ~1,0 + braccio 0,46)
+  };
+  const ROCK_GROUND = { y: ROCK.y, water: false };
+
+  function buildRock() {
+    const g = new T.Group();
+    g.name = "scoglio-stakanov";
+    // profilo dal centro al fondo: piano, spigolo consumato, fianco che entra in acqua
+    const PROF = [[0, 0.200], [0.10, 0.200], [0.21, 0.200], [0.31, 0.198], [0.40, 0.196], [0.47, 0.190], [0.515, 0.178],
+      [0.545, 0.155], [0.562, 0.120], [0.575, 0.075], [0.588, 0.030], [0.600, -0.020], [0.615, -0.12], [0.64, -0.40]];
+    const N = LOW ? 48 : 80, M = PROF.length;
+    const arc = [0];
+    for (let i = 1; i < M; i++) arc.push(arc[i - 1] + Math.hypot(PROF[i][0] - PROF[i - 1][0], PROF[i][1] - PROF[i - 1][1]));
+    const S = arc[M - 1];
+    const pos = [], uv = [], idx = [];
+    for (let i = 0; i < M; i++)
+      for (let j = 0; j <= N; j++) {
+        const a = (j % N) / N * Math.PI * 2;
+        // bordo appena irregolare, mai più largo del profilo (le distanze sono misurate su quello)
+        const chip = 0.5 + 0.22 * Math.sin(3 * a + 0.7) + 0.16 * Math.sin(7 * a + 2.1) + 0.12 * Math.sin(13 * a + 4.0);
+        const edge = Math.min(1, Math.max(0, (PROF[i][0] - 0.31) / 0.2));
+        const rr = PROF[i][0] * (1 - 0.055 * chip * edge);
+        // piano quasi liscio: gobbe di pochi mm, nulle al centro dove si pianta l'asta
+        const bump = PROF[i][1] > 0.1 ? 0.007 * edge * Math.sin(5 * a + 9 * PROF[i][0]) : 0;
+        pos.push(Math.cos(a) * rr, PROF[i][1] + bump, Math.sin(a) * rr);
+        const k = 0.5 * arc[i] / S;
+        uv.push(0.5 + Math.cos(a) * k, 0.5 + Math.sin(a) * k);
+      }
+    for (let i = 0; i < M - 1; i++)
+      for (let j = 0; j < N; j++) {
+        const a = i * (N + 1) + j, b = a + 1, c = a + N + 1, d = c + 1;
+        if (i) idx.push(a, b, c);
+        idx.push(b, d, c);
+      }
+    const geo = new T.BufferGeometry();
+    geo.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+    geo.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    // cucitura del giro e centro: stessa normale dalle due parti
+    const nor = geo.attributes.normal;
+    for (let i = 0; i < M; i++) {
+      const a = i * (N + 1), b = a + N;
+      const x = nor.getX(a) + nor.getX(b), y = nor.getY(a) + nor.getY(b), z = nor.getZ(a) + nor.getZ(b), l = Math.hypot(x, y, z) || 1;
+      nor.setXYZ(a, x / l, y / l, z / l); nor.setXYZ(b, x / l, y / l, z / l);
+    }
+    for (let j = 0; j <= N; j++) nor.setXYZ(j, 0, 1, 0);
+
+    const tex = SeaGfx.rockTextures(2 * S, arc[10] + 0.03);      // lato in metri, distanza del pelo d'acqua dal centro
+    const mesh = new T.Mesh(geo, new T.MeshPhysicalMaterial({
+      map: tex.map, normalMap: tex.normal, normalScale: new T.Vector2(1, 1),
+      roughnessMap: tex.rough, roughness: 1.0, metalness: 0.0,
+      envMap: skyEnv, envMapIntensity: 0.9
+    }));
+    g.add(mesh);
+
+    // schiuma che lambisce il bordo
+    const c = makeCanvas(256, 256), q = c.getContext("2d");
+    for (let k = 0; k < 230; k++) {
+      const an = Math.random() * Math.PI * 2, f = Math.random();
+      const rr = 128 * (0.70 + 0.22 * f * f), br = 3 + Math.random() * 7;
+      const x = 128 + Math.cos(an) * rr, y = 128 + Math.sin(an) * rr;
+      const gr = q.createRadialGradient(x, y, 0, x, y, br);
+      gr.addColorStop(0, "rgba(255,255,255," + (0.55 * (1 - 0.7 * f)).toFixed(3) + ")");
+      gr.addColorStop(1, "rgba(255,255,255,0)");
+      q.fillStyle = gr; q.beginPath(); q.arc(x, y, br, 0, Math.PI * 2); q.fill();
+    }
+    const foam = new T.Mesh(new T.PlaneGeometry(1.62, 1.62), new T.MeshBasicMaterial({
+      map: canvasTexture(c, true), color: 0xf2fafc, transparent: true, opacity: 0.7, depthWrite: false,
+      polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3
+    }));
+    foam.rotation.x = -Math.PI / 2;
+    foam.position.y = 0.012;
+    foam.renderOrder = 5;
+    g.add(foam);
+
+    g.position.set(ROCK.x, 0, -ROCK.z);
+    world.add(g);
+    ROCK.grp = g; ROCK.foam = foam;
+  }
+
+  function rockEnter() {
+    ROCK.on = Companion.look() === "stakanov";
+    if (ROCK.on && !ROCK.grp) buildRock();
+    if (ROCK.grp) ROCK.grp.visible = ROCK.on;
+  }
+  function updateRock(t) {
+    if (!ROCK.on) return;
+    const k = Math.sin(t * 0.9);
+    ROCK.foam.scale.setScalar(1 + 0.025 * k);
+    ROCK.foam.material.opacity = 0.62 + 0.14 * k;
+  }
+
+  // è sopra lo scoglio? (groundAt, 15c)
+  function onRock(x, z) { return ROCK.on && Math.hypot(x - ROCK.x, z - ROCK.z) < ROCK.r; }
+  // fianco: la palla che arriva di lato, sotto il piano, rimbalza via (il piano è groundAt)
+  function bounceRock(rest) {
+    if (!ROCK.on || ball.y > ROCK.y) return;
+    const dx = ball.x - ROCK.x, dz = ball.z - ROCK.z, d = Math.hypot(dx, dz);
+    const pen = ROCK.rw + ball.r - d;
+    if (pen <= 0 || d < ROCK.r) return;
+    const nx = dx / d, nz = dz / d;
+    ball.x += nx * pen; ball.z += nz * pen;
+    const vn = ball.vx * nx + ball.vz * nz;
+    if (vn >= 0) return;
+    ball.vx -= (1 + rest) * vn * nx; ball.vz -= (1 + rest) * vn * nz;
+    contactFriction(nx, 0, nz, (1 + rest) * -vn, 0.45);
+    if (-vn > 0.4) AudioFX.playBounce(Math.min(0.6, -vn / 6));
+  }
+  // ancora e catena (ancEnv, 15e2): p mondo three, raggio r → o (pen, normale)
+  function ancRockPush(p, r, o) {
+    if (!ROCK.on) return 0;
+    const dx = p.x - ROCK.x, dz = p.z + ROCK.z, d = Math.hypot(dx, dz);
+    const side = ROCK.rw + r - d, up = ROCK.y + r - p.y;
+    if (side <= 0 || up <= 0) return 0;
+    if (up < side || d < 1e-4) { o.pen = up; o.nx = 0; o.ny = 1; o.nz = 0; }
+    else { o.pen = side; o.nx = dx / d; o.ny = 0; o.nz = dz / d; }
+    return o.pen;
+  }
+
+  /* Radice del tentacolo d'attacco: davanti alla barca, ma scostata dallo
+     scoglio. Il lato si sceglie quando parte il colpo e resta quello fino al
+     rientro in acqua (cambiarlo a metà farebbe saltare il braccio). */
+  let rockArmSide = 0;
+  function rockClearX(x, start) {
+    if (!ROCK.on) return x;
+    if (start || !rockArmSide) rockArmSide = x > ROCK.x ? 1 : -1;
+    return rockArmSide > 0 ? Math.max(x, ROCK.x + ROCK.armClear) : Math.min(x, ROCK.x - ROCK.armClear);
+  }
+
+  /* Il canestro fra la balena e lo scoglio, per HoopKit (10d3).
+     attach  = di nuovo sul dorso della balena
+     released = tolto dalla balena: la catena avvolta al palo si sfila (l'ancora
+                resta piantata nella pelle)
+     placed  = rimontato sullo scoglio: il cannone passa sull'angolo lato Kraken
+     mount   = piede del palo sulla balena, nel mondo */
+  const kitDock = {
+    rock: ROCK,
+    attach() {
+      hoopMount.add(hoopGroup);
+      hoopGroup.position.set(HOOP_POLE_Z, 0, 0);
+      hoopGroup.rotation.set(0, -Math.PI / 2, 0);
+      hoopGroup.scale.set(1, 1, 1);
+      syncHoopToRim();
+      placeCannonCorner();
+    },
+    released() {
+      const L = anchor.las;
+      if (!L.Kfull) return;
+      L.Kfull = 0; L.K = 0; L.n = 0;
+      anchor.chainSleep = false; anchor.chainStill = 0;
+    },
+    placed() { placeCannonCorner(); },
+    mount(out) { return hoopMount.getWorldPosition(out); }
+  };
+  // si può smontare adesso? (non al cannone, non a barca che affonda o a Kraken morto)
+  function kitDockNow() {
+    return ROCK.on && cannonCtl.phase === "off" && !finale.sinking && finale.krakenHP > 0 ? kitDock : null;
+  }
+
+  /* =========================================================
      REGIA & CHIUSURA DEL LIVELLO
      ---------------------------------------------------------
      Coda del modulo boatLevel: reset dello stato (resetFinale), il
@@ -49963,6 +51861,9 @@ const boatLevel = (function () {
 
     // ---- ancora con catena, da inizio livello (dopo la barca: ne segue la posa) ----
     updateAnchor(dt);
+
+    // ---- scoglio di Stakanov: schiuma al bordo (15e3) ----
+    updateRock(t);
   }
 
   /* =========================================================
@@ -50084,6 +51985,7 @@ const boatLevel = (function () {
     // si ritirano solo a Kraken morto (esplosione + premio: mazzafionda)
     powerupsBlocked: () => finale.active && finale.krakenHP <= 0,
     // camera + input della modalità cannone (usati dal loop e da 09-input)
+    get kitDock() { return kitDockNow(); },   // STAKANOV (10d3): canestro dalla balena allo scoglio (15e3)
     cameraOverride: cannonCameraOverride, cannonActive, cannonDown, cannonMove, cannonUp,
     // mina del Kraken riusata dal garage (17-level-garage.js)
     buildKrakenMine, updateKrakenMines };
@@ -63049,6 +64951,7 @@ const arenaLevel = (function () {
     collideBall() { if (net.on && !ArenaBot.simulating) ArenaBot.collideGhost(); collideBall(); },
     powerupsBlocked() { return net.on; },
     // ingresso: online (stanza già pronta in 19c) e/o dal menù principale
+    get online() { return net.on; },
     setMode(online, menu) { net.on = !!online; fromMenu = !!menu; },
     // negozio a metà partita (contro il GUEST): al rientro tempo e punti di prima (14-levels)
     shopSave: () => chal.running && !net.on ? { time: chal.time, score: chal.score, streak: chal.streak,

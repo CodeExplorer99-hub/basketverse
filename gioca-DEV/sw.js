@@ -1,9 +1,9 @@
 /* generato da tools/build.mjs */
-const CACHE = "basketverse-dev-vmxxx784n";
+const CACHE = "basketverse-dev-vmxxy2jl0";
 const ASSETS = [
   "./index.html",
   "./vendor/three.min.js",
-  "./gioco/gioco.js?h=c07ae118a8",
+  "./gioco/gioco.js?h=e2d33b3d9e",
   "./manifest.webmanifest",
   "./icon/icon-64.png",
   "./icon/icon-192.png",
@@ -19,6 +19,7 @@ const ASSETS = [
   "./models/balestra_pelle.glb?h=1b57c99225",
   "./models/ballerini_pelle.glb?h=e4898a8f85",
   "./models/braccio_pelle.glb?h=db2840eda5",
+  "./models/crono_pelle.glb?h=f0b08d6ba1",
   "./models/dominique_pelle.glb?h=fa599f4095",
   "./models/drago_pelle.glb?h=f28204aa9e",
   "./models/fumo_pelle.glb?h=6b667f3f80",
@@ -27,6 +28,7 @@ const ASSETS = [
   "./models/ivo_pelle.glb?h=b145ca036e",
   "./models/ruota_pelle.glb?h=093578a64d",
   "./models/soldato_pelle.glb?h=c1663bed45",
+  "./models/stakanov_pelle.glb?h=e501fda775",
   "./models/stregone_pelle.glb?h=45cd884ecc",
   "./models/tifosi_pelle.glb?h=4b2dd63fcd",
   "./ui/statscard.jpg?h=347e4b3afb",
