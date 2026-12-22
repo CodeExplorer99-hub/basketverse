@@ -26952,7 +26952,7 @@ const GhennonTalk = (function () {
   function canStart() {
     const m = level.current;
     return ball.state === "ready" && !drag.active && !game.camMove && !game.minigunOn && !game.cannonMode &&
-      !Subtitles.active() && !DialogCam.busy() && !HubTutorial.quiet() && !jetFlying() &&
+      !Subtitles.active() && !DialogCam.busy() && !HubTutorial.quiet() && !HubTutorial.active() && !jetFlying() &&
       !(window.krakenFightStarted && window.krakenFightStarted()) &&
       !(m && ((m.powerupsBlocked && m.powerupsBlocked()) || (m.cutscene && m.cutscene())));   // prologo, cutscene, boss
   }
@@ -28717,13 +28717,11 @@ if (devTutorialEl) devTutorialEl.addEventListener("click", (e) => {
   if (level.current !== hubLevel) runTransition(exitLevel, "HUB");
   HubTutorial.devStart();
 });
-/* DEV mani sulla palla: TUTORIAL DELLA RUOTA DELLE PALLE (21-hub-9e), per ora si apre
-   solo da qui. Come 📖 fuori dall'hub prima ci porta; di nuovo = lo chiude. */
+/* DEV mani sulla palla: TUTORIAL DELLA RUOTA DELLE PALLE (21-hub-9e) nel livello in cui
+   sei, senza sbloccare palle; di nuovo = lo chiude. */
 const devWheelTutEl = document.getElementById("devbuy-wheeltut");
 if (devWheelTutEl) devWheelTutEl.addEventListener("click", (e) => {
   e.stopPropagation();
-  if (level.transitioning) return;
-  if (level.current !== hubLevel) runTransition(exitLevel, "HUB");
   HubTutorial.devWheel();
 });
 /* DEV 🍸: salta direttamente nella serata TECHNO (20x-level-techno.js). */
@@ -29369,8 +29367,12 @@ function onDown(e) {
       (Subtitles.tap(pointerPos(e)) || TapTargets.tap(pointerPos(e)))) { e.preventDefault(); return; }
   // primo piano di un dialogo (05p2): niente tiri, sguardo o camminata finché non finisce
   if (DialogCam.busy()) { e.preventDefault(); return; }
-  // LEZIONE DELLA RUOTA (21-hub-9e): vale solo il tocco a due dita ai lati della palla (09b2)
-  if (HubTutorial.wantsWheel() && isFieldPress(e)) { TwoFingerTap.down(e); e.preventDefault(); return; }
+  // LEZIONE DELLA RUOTA (21-hub-9e): sul campo vale solo il tocco a due dita ai lati
+  // della palla (09b2); i pulsanti rispondono come sempre
+  if (HubTutorial.wantsWheel()) {
+    if (isFieldPress(e)) { TwoFingerTap.down(e); e.preventDefault(); }
+    return;
+  }
   // TUTORIAL (21-hub-9e): passa solo l'azione del passo in corso (es. la presa per il tiro)
   if (!isGhostMouse(e) && !HubTutorial.allowDown(pointerPos(e))) { e.preventDefault(); return; }
   // SCHEDA aperta / TIRI FINITI / SCHERMATA D'ACQUISTO: niente tiri/telecamera dietro.
@@ -30068,7 +30070,8 @@ yield;
    - Dito o mouse fuori dalla palla: trascinando gira la
      visuale, che resta dove la lasci. game.camMove qui vale "gesto di sguardo
      in corso". Sul PC vale solo il tasto sinistro.
-   - Doppio tocco/clic veloce fuori dalla palla: la visuale torna dritta.
+   - Doppio tocco/clic veloce fuori dalla palla: la visuale va sul canestro
+     (mobileCamHome), non più al centro fisso (2026-12-23, richiesta utente).
    - DURANTE IL TIRO la visuale è bloccata (2026-12-22, richiesta utente): finché
      la palla è in volo (shotInAir) niente trascinamento, doppio tocco o frecce.
      Torna libera quando la palla è a terra o di nuovo in mano.
@@ -30215,13 +30218,35 @@ function mobileLookEnd(e) {
   mobileLookStop();
 }
 
+/* Sguardo che mette il centro del ferro al centro dello schermo, dalla postazione
+   e dal canestro di ADESSO (inverso di cameraNormalLook, 12-loop). Occhi nella posa
+   di gioco senza ondeggi, così lo yaw è esatto e il tiro dritto va al ferro. In su
+   vale il tetto delle mani (viewPitchClamp, 09-input_2). Canestro assente (negozio,
+   boss del medioevo, risucchiato nel portale) → visuale dritta di sempre. */
+const _homeLook = { yaw: 0, pitch: 0 };
+function mobileCamHome() {
+  _homeLook.yaw = 0;
+  _homeLook.pitch = game.camHomePitch || 0;
+  if (!hoopGroup.visible || hoop.y < -10) return _homeLook;
+  const cv = (level.active && level.current && level.current.camView) || null;
+  const ex = (cv ? cv.x : 0) + playerSpot.x;
+  const ey = 1.70 + (cv ? cv.y : VIEW_LIFT) + playerSpot.y;
+  const ez = (cv ? cv.z : 0) - playerSpot.z;
+  const hx = rimCX() - ex, hy = hoop.y - ey, hz = -rimCZ() - ez;               // verso il ferro (z di three)
+  const bx = camTarget.x - ex, by = camTarget.y - ey, bz = camTarget.z - ez;   // sguardo senza rotazioni
+  const turn = Math.atan2(hx, hz) - Math.atan2(bx, bz) - baseYaw();
+  _homeLook.yaw = Math.atan2(Math.sin(turn), Math.cos(turn));
+  _homeLook.pitch = viewPitchClamp(Math.atan2(hy, Math.hypot(hx, hz)) - Math.atan2(by, Math.hypot(bx, bz)));
+  return _homeLook;
+}
+
 /* Basta spostare la base: il ritorno morbido lo fa il loop. Lo yaw si riporta entro
-   mezzo giro, così dopo più giri completi la visuale prende la via breve. */
+   mezzo giro dalla meta, così dopo più giri completi la visuale prende la via breve. */
 function mobileCamRecenter() {
-  const yaw = game.viewYaw || 0;
-  game.viewYaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
-  game.camBaseYaw = 0;
-  game.camBasePitch = game.camHomePitch;
+  const to = mobileCamHome(), off = (game.viewYaw || 0) - to.yaw;
+  game.viewYaw = to.yaw + Math.atan2(Math.sin(off), Math.cos(off));
+  game.camBaseYaw = to.yaw;
+  game.camBasePitch = to.pitch;
   HubTutorial.notify("recenter");        // tutorial, sezione della telecamera (21-hub-9e)
 }
 
@@ -38017,6 +38042,9 @@ yield;
      · livelli vinti (completedLevels);
      · consigli di gioco già mostrati (tipsSeen): in quella run non
        riappaiono più (11d-tips chiede tipSeen/markTip);
+     · palle sbloccate (ballsUnlocked; Ivo c'è sempre): unlockBall(id) alla
+       seconda fa partire il tutorial della ruota (21-hub-9e). Per ora non
+       toglie niente: ruota e YOUR BALLS mostrano comunque tutte le palle;
      · tempo di gioco e data dell'ultimo salvataggio (per la scheda);
      · il LIVELLO in cui si trovava il giocatore (levelId).
    La run si riprende nel livello in cui era stata lasciata (giardino,
@@ -38049,6 +38077,9 @@ const SaveSlots = (function () {
   let onChosen = null;             // callback del menù: riceve beginRun già pronta, la esegue e chiude
   let confirmIdx = -1;             // slot con la conferma di eliminazione aperta
   let tipsSeen = new Set();        // consigli di gioco già visti nella run attiva
+
+  const FIRST_BALL = "celeste";    // Ivo: la palla di ogni partita nuova
+  let balls = new Set([FIRST_BALL]);   // palle sbloccate nella run attiva
 
   /* ---------- storage ---------- */
   function readAll() {
@@ -38101,6 +38132,7 @@ const SaveSlots = (function () {
       crowdReturns: CrowdGrowth.returnsCount(),
       hubSeaOpen: !!hubLevel.seaOpen,     // portale del mare aperto coi 5 canestri dell'hub
       tipsSeen: Array.from(tipsSeen),
+      ballsUnlocked: Array.from(balls),
       levelId: level.active && level.current ? level.current.id : "hub"
     };
   }
@@ -38173,6 +38205,8 @@ const SaveSlots = (function () {
     playMs = data ? num(data.playMs, 0, 1e12) : 0;
     playMark = document.hidden ? 0 : performance.now();
     tipsSeen = new Set(data && Array.isArray(data.tipsSeen) ? data.tipsSeen.filter((k) => typeof k === "string") : []);
+    balls = new Set([FIRST_BALL]);
+    if (data && Array.isArray(data.ballsUnlocked)) data.ballsUnlocked.forEach((id) => { if (Companion.lookNames().includes(id)) balls.add(id); });
     // palla: partita nuova = sempre IVO (utente 2026-12-05); slot ripreso = la sua
     // (i salvataggi vecchi senza "ball" tengono quella scelta nel menù)
     if (!data) BallSelect.choose("celeste");
@@ -38200,6 +38234,7 @@ const SaveSlots = (function () {
     writeAll(d);
     active = -1;
     tipsSeen = new Set();
+    balls = new Set([FIRST_BALL]);
     clearInterval(autosaveTimer);
   }
 
@@ -38211,6 +38246,16 @@ const SaveSlots = (function () {
     tipsSeen.add(key);
     save();
   }
+
+  /* PALLA SBLOCCATA: da chiamare quando il giocatore ne ottiene una (id = nome
+     dell'aspetto, Companion.lookNames). true = è nuova. */
+  function unlockBall(id) {
+    if (balls.has(id) || !Companion.lookNames().includes(id)) return false;
+    balls.add(id);
+    save();
+    return true;
+  }
+  const ballsUnlocked = () => balls.size;
 
   // background/chiusura: salva subito e ferma il cronometro di gioco
   document.addEventListener("visibilitychange", () => {
@@ -38397,7 +38442,7 @@ const SaveSlots = (function () {
   }
 
   const hasRuns = () => readAll().slots.some((r) => !!r);
-  return { open, resume, isOpen, hide, save, endRun, tipSeen, markTip, hasRuns, running: () => active >= 0 };
+  return { open, resume, isOpen, hide, save, endRun, tipSeen, markTip, unlockBall, ballsUnlocked, hasRuns, running: () => active >= 0 };
 })();
 
 yield;
@@ -40459,7 +40504,7 @@ function loop(now) {
      shop compreso (lì niente più frecce: si punta la porta mirando a sinistra). */
   // Durante lo SGUARDO (game.camMove) il ricentraggio è sospeso: la visuale
   // resta dove l'hai lasciata e diventa la nuova base (camBaseYaw).
-  // Doppio clic/tocco → base dritta, il ritorno lo fa il blocco qui sotto.
+  // Doppio clic/tocco → base sul canestro (mobileCamHome, 09b), il ritorno lo fa il blocco qui sotto.
   mobileCamUpdate(realDt);   // sguardo a trascinamento (+ zoom di mira solo su telefono)
   // Fionda riposta (scaduta, spenta o ceduta alla minigun) con lo sguardo oltre il
   // cono normale: la base torna dentro, così le mani a coppa restano in quadro.
@@ -40630,6 +40675,7 @@ function loop(now) {
   GhennonCurl.update(dt, realDt);   // Ghennon (08k8): i 30 s dell'abilità e il lampeggio verde a ogni trascinata (dopo Companion.update)
   CronoTalk.update(dt);      // Crono si presenta la prima volta che lo usi (08k6b)
   GhennonTalk.update(dt);    // Ghennon si presenta la prima volta che lo usi, col suo mini tutorial (08k9)
+  HubTutorial.wheelTick(dt); // seconda palla sbloccata: il tutorial della ruota delle palle (21-hub-9e)
   BlackBallSplit.update(dt, t);   // palla nera: sdoppio a ogni urto (08k3)
   updateMinigun(dt);   // canne, raffica e colpi della minigun (08f)
 
@@ -84175,11 +84221,16 @@ yield;
        sezione dopo parte solo a visuale dritta (fine della telecamera) }
    I tasti dell'HUD restano spenti (tut-lock) in ogni sezione.
 
-   LEZIONE A PARTE — LA RUOTA DELLE PALLE (WHEEL, utente 2026-12-23): per ora si
-   apre solo dal tasto DEV #devbuy-wheeltut. Stesso stile; due mani disegnate
-   (#tut-sides) premono insieme i lati della palla. Passa solo quel gesto
-   (wantsWheel: 09-input_2 e 09b2) e finisce quando la ruota si apre davvero
-   (BallWheel.open → notify "wheel").
+   LEZIONE A PARTE — LA RUOTA DELLE PALLE (WHEEL, utente 2026-12-23): parte da sola,
+   in qualsiasi livello, appena il giocatore sblocca una SECONDA palla
+   (SaveSlots.unlockBall, 11d3), al primo momento libero: palla in mano, niente
+   dialoghi, cutscene o boss (GhennonTalk.canStart). Una volta per salvataggio e
+   solo coi consigli accesi; interrotta a metà (cambio di livello, boss), riparte
+   dopo. Solo sul telefono: sul PC il gesto non c'è e il gioco resterebbe bloccato.
+   Dal tasto DEV #devbuy-wheeltut si apre sempre, anche sul PC.
+   Stesso stile; due mani disegnate (#tut-sides) premono insieme i lati della palla.
+   Passa solo quel gesto (wantsWheel: 09-input_2 e 09b2) e finisce quando la ruota si
+   apre davvero (BallWheel.open → notify "wheel"). La fa andare il loop (wheelTick).
 
    API: start(), update(dt) (dall'update dell'hub), allowDown(p) (09-input
    onDown: false = tocco consumato), playerAction() (09-input onDown, prima
@@ -84240,9 +84291,7 @@ const HubTutorial = (function () {
   const WHEEL = [
     { id: "wheel", spot: true,
       tips: ["Press both sides of me at the same time to open the ball wheel!"],
-      enter() { if (ball.state !== "ready") resetBall(); },     // la ruota si apre solo con la palla in mano
-      allow: () => false,                  // il gesto passa da wantsWheel, tutto il resto è fermo
-      gesture: "sides",                    // due mani ai lati della palla, da subito
+      gesture: "sides",                    // dopo la battuta: due mani ai lati della palla
       done: "wheel" }
   ];
   let list = SECTIONS;                     // la lezione in corso
@@ -84302,13 +84351,14 @@ const HubTutorial = (function () {
   }
 
   /* DUE MANI (#tut-sides): una per lato, premono insieme il bordo della palla. Il
-     movimento è tutto in CSS (game_2.css); qui si segue la palla sullo schermo. */
+     movimento è tutto in CSS (game_2.css); qui si segue la palla sullo schermo.
+     Compaiono finita la battuta: il sottotitolo sta in basso, proprio sopra la palla. */
   let sidesEl = null;
   function sidesFrame() {
     if (!on || list[cur].gesture !== "sides") return;      // le toglie cancel()
     if (!sidesEl) sidesEl = document.getElementById("tut-sides");
     if (!sidesEl) return;
-    const b = ballScreen(!game.slingshotOn), show = ball.state === "ready" && !b.behind;
+    const b = ballScreen(!game.slingshotOn), show = tipT < 0 && ball.state === "ready" && !b.behind;
     sidesEl.classList.toggle("on", show);
     if (!show) return;
     sidesEl.style.transform = `translate(${b.x}px, ${b.y}px)`;
@@ -84332,12 +84382,15 @@ const HubTutorial = (function () {
     return !!(speakerEl && spotEl);
   }
 
-  // icona di chi parla a sinistra: il ritratto si disegna una volta sola
+  // icona di chi parla a sinistra: il compagno; nella lezione della ruota la palla in mano.
+  // Il ritratto si ridisegna solo se cambia
+  let face = "";
   function showSpeaker(v) {
     if (!nodes()) return;
     if (v) {
       const img = speakerEl.querySelector("img");
-      if (!img.src) { try { img.src = Companion.portrait(192); } catch (e) { console.warn("icona della palla:", e); } }
+      const id = list === WHEEL ? Companion.look() : "celeste";
+      if (!img.src || face !== id) { try { img.src = Companion.portrait(192, id); face = id; } catch (e) { console.warn("icona della palla:", e); } }
     }
     speakerEl.classList.toggle("on", v);
   }
@@ -84400,18 +84453,23 @@ const HubTutorial = (function () {
   const waiting = () => waitBall || waitCam;
   function camCentered() {
     return !game.camMove && !drag.active &&
-      Math.abs(game.viewYaw || 0) < 0.005 &&
-      Math.abs((game.viewPitch || 0) - (game.camHomePitch || 0)) < 0.005;
+      Math.abs((game.viewYaw || 0) - (game.camBaseYaw || 0)) < 0.005 &&
+      Math.abs((game.viewPitch || 0) - (game.camBasePitch || 0)) < 0.005;
   }
   function complete() {
-    if (cur + 1 >= list.length) { cancel(); return; }
+    if (cur + 1 >= list.length) {
+      if (auto) { told = true; SaveSlots.markTip(WHEEL_KEY); }     // lezione della ruota: mai più in questo salvataggio
+      cancel();
+      return;
+    }
     if (list[cur].resetCam) {
       dropTip();
       if (game.camMove) mobileLookStop();            // un dito ancora sullo sguardo: si chiude qui
-      const yaw = game.viewYaw || 0;                 // via breve, entro mezzo giro (come 09b)
-      game.viewYaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
-      game.camBaseYaw = 0;
-      game.camBasePitch = game.camHomePitch || 0;    // il ritorno morbido lo fa il loop (12-loop)
+      const to = mobileCamHome();                    // sul canestro, come il doppio tocco (09b)
+      const off = (game.viewYaw || 0) - to.yaw;      // via breve, entro mezzo giro
+      game.viewYaw = to.yaw + Math.atan2(Math.sin(off), Math.cos(off));
+      game.camBaseYaw = to.yaw;
+      game.camBasePitch = to.pitch;                  // il ritorno morbido lo fa il loop (12-loop)
       waitCam = true;
       return;
     }
@@ -84450,7 +84508,7 @@ const HubTutorial = (function () {
     lockHud(false);
     if (gestEl) gestEl.classList.remove("on");     // via il dito disegnato
     if (sidesEl) sidesEl.classList.remove("on");   // ...e le due mani
-    on = false; cur = -1; tipT = -1; pending = null; waitBall = false; waitCam = false; lastLob = false;
+    on = false; cur = -1; tipT = -1; pending = null; auto = false; wait = 0; waitBall = false; waitCam = false; lastLob = false;
   }
 
   // DEV 📖 (09-input): tutorial da capo appena si è nell'hub, a viaggio finito
@@ -84464,6 +84522,32 @@ const HubTutorial = (function () {
     return !running;
   }
 
+  /* LEZIONE DELLA RUOTA, dal loop (12-loop) in ogni livello */
+  const WHEEL_KEY = "ballWheel", START_DELAY = 0.8;      // s liberi prima che la palla parli (come 08k9)
+  let auto = false, wait = 0;                      // auto = partita da sola (non dal tasto DEV)
+  let told = false;                                // già fatta, partita senza salvataggio
+  function wheelDue() {
+    if (!MOBILE_CAM || SaveSlots.ballsUnlocked() < 2) return false;
+    if (SaveSlots.running() ? SaveSlots.tipSeen(WHEEL_KEY) : told) return false;
+    try { return localStorage.getItem("bh_tipsOn") !== "0"; } catch (e) { return true; }
+  }
+  // il gesto adesso aprirebbe davvero la ruota (stesse condizioni di 09b2)
+  const wheelFree = () => ball.state === "ready" && BallWheel.canOpen() && !game.minigunOn && !game.cannonMode && !jetFlying();
+  function wheelTick(dt) {
+    if (wantsWheel()) {
+      if (!wheelFree() || (auto && !wheelDue())) cancel();         // interrotta: se era partita da sola riproverà
+      else step(dt);
+      return;
+    }
+    const dev = pending === WHEEL;
+    if (!dev && !wheelDue()) { wait = 0; return; }
+    if (dev && HubIntroTalk.active()) HubIntroTalk.cancel();       // il dialogo d'entrata non si sovrappone
+    if (!wheelFree() || !GhennonTalk.canStart()) { wait = 0; return; }
+    if ((wait += dt) < START_DELAY) return;
+    start(WHEEL);
+    auto = !dev;
+  }
+
   // anello attorno alla palla in mano + buco nello scuro, seguono la palla
   function placeSpot() {
     if (!ringEl) return;
@@ -84474,12 +84558,17 @@ const HubTutorial = (function () {
     spotEl.style.setProperty("--r", r + "px");
   }
 
+  // dall'update dell'hub: il tutorial delle regole
   function update(dt) {
+    if (pending === WHEEL || wantsWheel()) return;   // la lezione della ruota va da wheelTick
     if (pending && !level.transitioning && !game.menuOpen) {
       HubIntroTalk.cancel();                         // il dialogo d'entrata non si sovrappone
-      start(pending);
+      start();
       return;
     }
+    step(dt);
+  }
+  function step(dt) {
     if (on && waitCam && camCentered()) { waitCam = false; nextSection(); }
     if (on && waitBall && ball.state === "ready") { waitBall = false; enterSection(cur + 1); }
     // sezioni completate da uno stato (visuale girata)
@@ -84502,11 +84591,12 @@ const HubTutorial = (function () {
      a fine tutorial il tempo degli eventi NON scorre e non si vede niente che non
      sia ancora stato mostrato: abilità della palla (10c: niente carica, aura, occhi
      socchiusi né attivazione), potenziamenti volanti (10b), portale $ (13-portal). */
-  const quiet = () => on || !!pending || HubIntroTalk.active();
+  // La lezione della ruota arriva a gioco iniziato: cariche e anelli in volo restano.
+  const quiet = () => (on && list !== WHEEL) || pending === SECTIONS || HubIntroTalk.active();
   // lezione della ruota: passa solo il tocco a due dita ai lati della palla (09b2)
-  const wantsWheel = () => on && list === WHEEL;
+  function wantsWheel() { return on && list === WHEEL; }
 
-  return { start, cancel, devStart, devWheel, wantsWheel, update, allowDown, playerAction, notify, shot, basket, active: () => on, quiet };
+  return { start, cancel, devStart, devWheel, wantsWheel, wheelTick, update, allowDown, playerAction, notify, shot, basket, active: () => on, quiet };
 })();
 
 yield;
