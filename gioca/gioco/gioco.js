@@ -33727,7 +33727,10 @@ yield;
    - l'asta non si pianta troppo vicino al giocatore (STAK.minDist: 6 m in
      ogni livello, decisi da lui; hub e techno hanno ~8,3 m di campo davanti);
      se ci prova compare una LINEA ROSSA dritta ai piedi dell'asta: l'asta ci si
-     ferma contro, lì non si pianta e, lasciata, torna dov'era;
+     ferma contro e non la supera; lasciata sulla linea si pianta lì (2026-12-22);
+   - mentre si trascina un pezzo la VISUALE lo segue (2026-12-22, lookFollow);
+     montato il pezzo torna dov'era, così si vedono quelli rimasti; montato
+     l'ultimo resta girata verso il canestro finché lui non torna al suo posto;
    - i pezzi fluttuano con una FISICA LORO (drift), non troppo lontani dalla zona
      del canestro ma nemmeno nello stesso punto (STAK.near / STAK.far);
    - MARE: solo se ci si arriva con Stakanov c'è uno SCOGLIO tondo (15e3), l'unico
@@ -33751,6 +33754,7 @@ yield;
    HoopKit.canStart()        si può usare qui e adesso (10c)
    HoopKit.start()           smonta il canestro
    HoopKit.active()          pezzi in giro: niente tiri
+   HoopKit.planting()        l'asta è ancora da piantare
    HoopKit.down/move/up(e)   dito (09-input_2); held() = pezzo in mano
    HoopKit.homeX()           x del canestro al suo posto (la camera guarda lì, 12-loop)
    HoopKit.snapHome()        tutto a posto all'istante (cambio livello, 14-levels)
@@ -33763,6 +33767,10 @@ const STAK = {
   scatter: 0.7,         // s: i pezzi si staccano e si spargono (il tempo parte dopo)
   back: 0.8,            // s: i pezzi tornano al loro posto
   holdH: 0.9,           // m: altezza dell'asta a cui la tiene il dito
+  lookYaw: 0.6,         // la visuale segue il pezzo trascinato: rad di sguardo per rad di dito, di lato...
+  lookPitch: 0.4,       // ...e in su/giù (sotto 1: il pezzo resta sotto il dito e la visuale si ferma con lui)
+  lookMax: 0.55,        // rad: di lato gira al massimo così (~31°), sennò si finirebbe a guardare fuori dal campo
+  lookEase: 6,          // 1/s: quanto è pronta a seguirlo
   near: 1.3,            // m: i pezzi fluttuano almeno così lontano dal centro del canestro...
   far: 2.7              // m: ...e non più di così
 };
@@ -33835,7 +33843,10 @@ const HoopKit = (function () {
   let held = false, fingerId = null, moved = false;
   let snapped = false;            // il pezzo in mano è sul suo posto
   const finger = { x: 0, y: 0, x0: 0, y0: 0 };
-  // dove andrebbe l'asta (coord. fisiche); near = il dito la vuole troppo vicina: sta ferma sul limite
+  const look = { yaw0: 0, pitch0: 0, az0: 0, el0: 0 };   // visuale e dito alla presa (lookFollow)
+  let rest = null;                // visuale di prima di prendere i pezzi: { yaw, pitch, left = base lasciata da noi }
+  let homeLook = null;            // visuale di quando il canestro era al suo posto: ci si torna con lui (goBack)
+  // dove andrebbe l'asta (coord. fisiche); ok = lì si pianta; near = il dito la vuole troppo vicina: sta ferma sulla linea rossa
   const spot = { ok: false, near: false, depth: 0, x: 0, z: 0, y: 0, fx: 0, fz: 1 };
 
   const _m = new T.Matrix4(), _inv = new T.Matrix4(), _t = new T.Matrix4();
@@ -34029,6 +34040,8 @@ const HoopKit = (function () {
     if (!home) saveHome();                 // già spostato: il posto vero resta quello di prima
     upT = -1;
     stage = 0; held = false; snapped = false;
+    // rismontato dal posto nuovo: fra un pezzo e l'altro si torna alla visuale di adesso
+    if (rest && rest.left === game.camBaseYaw) { rest.yaw = game.camBaseYaw; rest.pitch = game.camBasePitch; } else rest = null;
     loosen();
     if (home.dock && hoopGroup.parent !== scene) {               // mare: via dalla balena, dritto e fermo
       scene.add(hoopGroup);
@@ -34075,6 +34088,39 @@ const HoopKit = (function () {
     const k = Math.max(0, Math.min(1, ((at.x - a.x) * vx + (at.y - a.y) * vy) / (vx * vx + vy * vy || 1)));
     return Math.hypot(at.x - a.x - vx * k, at.y - a.y - vy * k) <= Math.max(48, px * 0.35 * S());
   }
+  /* ---------- la visuale segue il pezzo in mano ----------
+     Gira in proporzione a quanto il dito si è spostato dalla presa: dito fermo =
+     visuale ferma. Si muove la base (camBaseYaw/Pitch), a cui 12-loop riporta già
+     lo sguardo quando non si mira: il ritorno morbido è quello di sempre. */
+  function fingerAngles(out) {             // dito → angoli dal centro dello schermo
+    const h = Math.tan(camera.fov * Math.PI / 360);
+    out.az = Math.atan((finger.x / window.innerWidth * 2 - 1) * h * camera.aspect);
+    out.el = Math.atan((1 - finger.y / window.innerHeight * 2) * h);
+    return out;
+  }
+  const _fa = { az: 0, el: 0 };
+  function lookGrab() {
+    // visuale girata a mano dopo l'ultimo pezzo: il posto a cui tornare è quello nuovo
+    if (!rest || rest.left !== game.camBaseYaw) rest = { yaw: game.camBaseYaw || 0, pitch: game.camBasePitch || 0, left: 0 };
+    if (!homeLook) homeLook = { yaw: rest.yaw, pitch: rest.pitch };
+    fingerAngles(_fa);
+    look.yaw0 = game.viewYaw || 0; look.pitch0 = game.viewPitch || 0;
+    look.az0 = _fa.az; look.el0 = _fa.el;
+  }
+  function lookFollow(dt) {
+    fingerAngles(_fa);
+    const yaw = look.yaw0 - (_fa.az - look.az0) * STAK.lookYaw;
+    game.camBaseYaw = Math.max(rest.yaw - STAK.lookMax, Math.min(rest.yaw + STAK.lookMax, yaw));
+    game.camBasePitch = viewPitchClamp(look.pitch0 + (_fa.el - look.el0) * STAK.lookPitch);
+    const k = 1 - Math.exp(-STAK.lookEase * dt);
+    game.viewYaw += (game.camBaseYaw - game.viewYaw) * k;
+    game.viewPitch += (game.camBasePitch - game.viewPitch) * k;
+  }
+  function lookRelease(to) {               // to = visuale a cui tornare; null = resta qui
+    game.camBaseYaw = to ? to.yaw : game.viewYaw;
+    game.camBasePitch = to ? to.pitch : game.viewPitch;
+    rest.left = game.camBaseYaw;
+  }
   const touchOf = (list) => { for (const t of list) if (t.identifier === fingerId) return t; return null; };
 
   // true = il tocco è suo (a pezzi in giro non si tira)
@@ -34088,6 +34134,7 @@ const HoopKit = (function () {
       fingerId = e.changedTouches ? e.changedTouches[0].identifier : null;
       finger.x = finger.x0 = p.x; finger.y = finger.y0 = p.y;
       spot.ok = spot.near = false;
+      lookGrab();
       PIECES[stage].last.copy(PIECES[stage].pos);
       PIECES[stage].spin.set(0, 0, 0);
       Haptics.ballGrab();
@@ -34109,12 +34156,14 @@ const HoopKit = (function () {
     held = false;
     if (moved && phase === "build") {
       if (stage === 0) aimPole(); else aimMount(p);
-      if (stage === 0 ? spot.ok : snapped) { lock(p); return; }
-      if (stage === 0 && spot.near) {                             // contro la linea rossa: respinta, torna dov'era
+      if (stage === 0 ? spot.ok : snapped) { lock(p); lookRelease(stage < 3 ? rest : null); return; }
+      if (stage === 0 && spot.near) {                             // campo finito prima della linea rossa: respinta, torna dov'era
         p.vel.copy(p.base).sub(p.pos).multiplyScalar(1.6).clampLength(0, 3);
+        lookRelease(rest);
         return;
       }
     }
+    lookRelease(null);
     p.base.copy(p.pos); p.baseQ.copy(p.quat);                     // lasciato a mezz'aria: fluttua lì, con la spinta del dito
   }
 
@@ -34124,8 +34173,8 @@ const HoopKit = (function () {
       .unproject(camera).sub(camera.position).normalize();
   }
   /* ASTA: il dito la tiene a holdH da terra; il punto del terreno è quello sotto.
-     Più vicino di minDist non si pianta: spot.near, l'asta si ferma dietro la linea
-     rossa. Mai fuori dalla zona libera del livello: se in quella direzione il campo
+     Più vicino di minDist non ci va: spot.near, l'asta si ferma sulla linea rossa e
+     lì si può piantare. Mai fuori dalla zona libera del livello: se in quella direzione il campo
      finisce prima di minDist, l'asta si ferma in fondo al campo ed è bloccata lì. */
   function aimPole() {
     fingerRay(_v);
@@ -34151,7 +34200,7 @@ const HoopKit = (function () {
     const x = ex + dx * d, z = ez + dz * d;
     if (x < B[0] - 0.01 || x > B[1] + 0.01 || z < B[2] - 0.01 || z > B[3] + 0.01) { spot.near = close; spot.depth = 0; return; }
     spot.depth = d * cosA;
-    spot.ok = !close; spot.near = close; spot.x = x; spot.z = z; spot.y = gy; spot.fx = dx; spot.fz = dz;
+    spot.ok = far >= STAK.minDist; spot.near = close; spot.x = x; spot.z = z; spot.y = gy; spot.fx = dx; spot.fz = dz;
   }
   /* MARE: l'asta si pianta solo sullo SCOGLIO (15e3). Vale il dito sullo scoglio o
      appena sopra (dove l'asta si tiene in mano); il punto resta dentro il piano. */
@@ -34226,6 +34275,8 @@ const HoopKit = (function () {
 
   /* i pezzi (dove sono adesso) tornano al posto vero del canestro */
   function goBack() {
+    if (rest && (held || rest.left === game.camBaseYaw)) lookRelease(homeLook);   // se intanto non l'ha girata il giocatore
+    rest = homeLook = null;
     held = false;
     if (phase === "idle") loosen();
     restoreHome();
@@ -34236,7 +34287,7 @@ const HoopKit = (function () {
   }
   function snapHome() {
     if (phase === "idle" && !home) return;
-    held = false;
+    held = false; rest = homeLook = null;
     tidy();
     restoreHome();
     phase = "idle"; upT = -1;
@@ -34250,6 +34301,7 @@ const HoopKit = (function () {
     p.quat.copy(p.fromQ).slerp(toQ, k);
   }
   function updateHeld(p, dt) {
+    lookFollow(dt);
     const k = 1 - Math.exp(-20 * dt);
     if (stage === 0) {
       aimPole();
@@ -34393,6 +34445,7 @@ const HoopKit = (function () {
   }
 
   return { canStart, start, active, down, move, up, snapHome, update,
+    planting: () => (phase === "scatter" || phase === "build") && stage === 0,   // asta ancora da piantare (mare: lo scoglio lampeggia, 15e3)
     held: () => held, homeX: () => (home ? (home.dock ? home.dock.mount(_n).x : home.x) : hoop.x),
     // sola lettura (test headless)
     get state() { return { phase, stage, upT, held, snapped, spot, left: STAK.secs - T0, pieces: PIECES, home, redLine }; } };
@@ -51316,13 +51369,17 @@ const boatLevel = (function () {
        emersione: l'occhio sinistro sale proprio lì dietro). Spostarlo o
        allargarlo = rifare la misura sulle mesh in movimento:
        STAKANOV=mareboss node tools/smoke-headless.cjs
+     - LAMPEGGIO ROSSO (utente, 2026-12-22): attivata l'abilità, lo scoglio lampeggia
+       di rosso finché l'asta non è piantata (o il tempo finisce): updateRock.
      - Il tentacolo che frusta la barca esce a z −4.6, cioè proprio lì: con lo
        scoglio in scena la radice si scosta di lato (rockClearX, usata in 15a3)
        quanto basta a non toccare né lo scoglio né il canestro montato sopra.
      Coordinate fisiche (z = −z three). Sta PRIMA di 15f (che chiude la IIFE).
      ========================================================= */
   const ROCK = {
-    on: false, grp: null, foam: null,
+    on: false, grp: null, foam: null, mat: null,
+    blinkHz: 1.6, blinkI: 5,     // lampeggio rosso: lampi al secondo, forza (moltiplica la texture, che è scura)
+    blinkT: 0, red: 0,           // stato del lampeggio: secondi dall'attivazione, quanto è rosso adesso (0..1)
     x: 3.9, z: 4.3,
     y: 0.20,           // quota del piano
     r: 0.56,           // raggio del piano
@@ -51379,9 +51436,11 @@ const boatLevel = (function () {
     const mesh = new T.Mesh(geo, new T.MeshPhysicalMaterial({
       map: tex.map, normalMap: tex.normal, normalScale: new T.Vector2(1, 1),
       roughnessMap: tex.rough, roughness: 1.0, metalness: 0.0,
-      envMap: skyEnv, envMapIntensity: 0.9
+      envMap: skyEnv, envMapIntensity: 0.9,
+      emissive: 0xff1408, emissiveMap: tex.map, emissiveIntensity: 0     // lampeggio rosso (updateRock)
     }));
     g.add(mesh);
+    ROCK.mat = mesh.material;
 
     // schiuma che lambisce il bordo
     const c = makeCanvas(256, 256), q = c.getContext("2d");
@@ -51412,12 +51471,23 @@ const boatLevel = (function () {
     ROCK.on = Companion.look() === "stakanov";
     if (ROCK.on && !ROCK.grp) buildRock();
     if (ROCK.grp) ROCK.grp.visible = ROCK.on;
+    ROCK.blinkT = ROCK.red = 0;
+    if (ROCK.mat) ROCK.mat.emissiveIntensity = 0;
   }
-  function updateRock(t) {
+  function updateRock(dt, t) {
     if (!ROCK.on) return;
     const k = Math.sin(t * 0.9);
     ROCK.foam.scale.setScalar(1 + 0.025 * k);
     ROCK.foam.material.opacity = 0.62 + 0.14 * k;
+    // lampeggio rosso: qui va piantata l'asta (parte a metà e sale, si spegne sfumando)
+    if (HoopKit.planting()) {
+      ROCK.red = 0.5 + 0.5 * Math.sin(ROCK.blinkT * ROCK.blinkHz * Math.PI * 2);
+      ROCK.blinkT += dt;
+    } else {
+      ROCK.blinkT = 0;
+      ROCK.red = Math.max(0, ROCK.red - dt * 5);
+    }
+    ROCK.mat.emissiveIntensity = ROCK.blinkI * ROCK.red;
   }
 
   // è sopra lo scoglio? (groundAt, 15c)
@@ -51862,8 +51932,8 @@ const boatLevel = (function () {
     // ---- ancora con catena, da inizio livello (dopo la barca: ne segue la posa) ----
     updateAnchor(dt);
 
-    // ---- scoglio di Stakanov: schiuma al bordo (15e3) ----
-    updateRock(t);
+    // ---- scoglio di Stakanov: schiuma al bordo, lampeggio rosso (15e3) ----
+    updateRock(dt, t);
   }
 
   /* =========================================================
