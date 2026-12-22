@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#04060a">
 <title>BasketVerse — Prima Persona</title>
 <link rel="preload" as="script" href="vendor/three.min.js">
-<link rel="preload" as="script" href="gioco/gioco.js?h=586fcfb6dd">
+<link rel="preload" as="script" href="gioco/gioco.js?h=22a7ddadb3">
 <link rel="icon" href="icon/icon-64.png">
 <link rel="apple-touch-icon" href="icon/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -744,7 +744,7 @@ window.__BV_ASSETS_ALL.then(function(){window.__BV_ASSETS_DONE=true;},function()
   }
 
   /* ▼ DEV ACQUISTO — icone in basso a destra: ruota della fortuna, portale $,
-       palla nera. Rimuovere prima della pubblicazione. ▼ */
+       palle. Rimuovere prima della pubblicazione. ▼ */
   #devbuy {
     position: absolute; bottom: 22px; right: 92px;
     display: flex; gap: 8px; z-index: 50;
@@ -763,7 +763,7 @@ window.__BV_ASSETS_ALL.then(function(){window.__BV_ASSETS_DONE=true;},function()
   #devbuy #devbuy-wheel svg { width: 28px; height: 28px; pointer-events: none; }
   /* tasto $: fa comparire il portale dello shop (13-portal) */
   #devbuy #devbuy-portal { color: #35ff7a; font-size: 21px; font-weight: 700; }
-  /* tasto PALLA NERA (08k2): l'immagine della palla, acceso = palla nera in gioco */
+  /* tasti delle PALLE (08k5, 08k6, 08k7): l'immagine della palla, acceso = palla in gioco */
   #devbuy button.db-img img { width: 30px; height: 30px; pointer-events: none; }
   #devbuy button.db-img img:not([src]) { visibility: hidden; }
   #devbuy button.db-img.on { border-color: rgba(255,70,40,.95); box-shadow: 0 0 12px rgba(255,60,30,.6); }
@@ -2654,6 +2654,6 @@ html.ball-wheel #slingtoggle, html.ball-wheel #ultsprite { visibility: hidden !i
   </div>
 </div>
 <script src="vendor/three.min.js"></script>
-<script src="gioco/gioco.js?h=586fcfb6dd"></script>
+<script src="gioco/gioco.js?h=22a7ddadb3"></script>
 <script>if("serviceWorker" in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));</script>
 </body></html>

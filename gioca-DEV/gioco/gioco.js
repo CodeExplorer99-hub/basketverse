@@ -739,36 +739,39 @@ const Haptics = (() => {
 
 yield;
 /* ============================================================
-   CRONO — ABILITÀ: IL TEMPO RALLENTA
+   CRONO — ABILITÀ: IL TEMPO RALLENTA O ACCELERA
    ------------------------------------------------------------
    Richiesta dell'utente (2026-12-22): "il tempo rallenta del 50% per 30
-   secondi". Rallenta TUTTO il gioco (palla, nemici, livelli, animazioni e
+   secondi"; poi (stesso giorno) la SCELTA: accesa l'abilità, le due frecce
+   sulla palla brillano; toccando la VERDE il tempo va il 50% più veloce, con la
+   ROSSA rallenta del 50% (frecce e tocco: Crono, 08k6). Vale per TUTTO il gioco (palla, nemici, livelli, animazioni e
    timer): il loop (12-loop) moltiplica il tempo del frame per CronoTime.k().
-   Non rallentano: i 30 secondi (veri, di orologio), il dito e lo sguardo del
+   Non cambiano: i 30 secondi (veri, di orologio), il dito e lo sguardo del
    giocatore, l'audio, l'attesa per cliccare e riavere la palla in mano
    (tapForNextShot, 09-input_2: 1,5 s veri; utente 2026-12-22).
    Si carica e si attiva come le abilità delle altre palle (BallUltimate 10c,
    sprite 10e). Viaggio col portale = finita (TIMED_POWERUP_TIMERS, 10b).
 
-   CronoTime.start()     parte (o riparte da 30 s)
+   CronoTime.start(k)    parte (o riparte da 30 s) alla velocità k: CRONO_TIME.slow o .fast
    CronoTime.active()    in corso
    CronoTime.k()         velocità del tempo: 1 = normale
    CronoTime.step(dt)    dal loop, coi secondi veri: → secondi di gioco
    CronoTime.hold(s)     tempo FERMO per s secondi veri (ruota delle palle, 11f)
-   CronoTime.lag()       secondi persi finora: l'orologio di gioco `t` resta
-                         indietro di tanto, senza salti
+   CronoTime.lag()       secondi persi finora (guadagnati = negativi): l'orologio
+                         di gioco `t` resta indietro (avanti) di tanto, senza salti
    ============================================================ */
 const CRONO_TIME = {
-  slow: 0.5,     // velocità del tempo durante l'abilità (−50%)
+  slow: 0.5,     // freccia ROSSA: velocità del tempo (−50%)
+  fast: 1.5,     // freccia VERDE: velocità del tempo (+50%)
   secs: 30       // durata in secondi veri
 };
 game.cronoTimer = 0;
 
 const CronoTime = (function () {
-  let lost = 0;
+  let lost = 0, speed = CRONO_TIME.slow;
   const active = () => game.cronoTimer > 0;
-  const k = () => active() ? CRONO_TIME.slow : 1;
-  function start() { game.cronoTimer = CRONO_TIME.secs; }
+  const k = () => active() ? speed : 1;
+  function start(v) { speed = v; game.cronoTimer = CRONO_TIME.secs; }
   function step(dt) {
     const g = dt * k();
     lost += dt - g;
@@ -21118,7 +21121,7 @@ ballHandsGroup.rotation.order = 'YXZ';
 
 function updateBallHands() {
   const now = performance.now();
-  const dt  = _ha.nowMs < 0 ? 0 : Math.min((now - _ha.nowMs) * 0.001, 0.05) * CronoTime.k();   // a metà con l'abilità di CRONO (01d)
+  const dt  = _ha.nowMs < 0 ? 0 : Math.min((now - _ha.nowMs) * 0.001, 0.05) * CronoTime.k();   // segue il tempo cambiato da CRONO (01d)
   _ha.nowMs = now;
   // mani di fionda/minigun (pose MetaHuman, LazyGeo): si preparano in sottofondo solo da
   // quando l'oggetto è tuo, mai all'avvio (costano secondi di CPU sul telefono)
@@ -24327,10 +24330,8 @@ yield;
    La hitbox resta la sfera ball.r: occhi, labbra e denti sono grafica.
    Frame locale: +z = faccia, +y = su, −z = dietro. Unità: R = ball.r.
 
-   DEV: tasto in basso a destra #devbuy-nera (hud.html, dentro il blocco
-   DEV ACQUISTO → lo tolgono strip-dev/prepara-web) con l'immagine della
-   palla nera: clic = la palla diventa la palla nera, di nuovo = torna
-   il compagno. BlackBall.update(dt, t) dal loop (12-loop).
+   DEV: tasto in alto a sinistra #devjump-bh (10d): la palla nera con
+   l'abilità carica.
    BlackBall.setRage(k) 0..1: ultimate pronta (10c) = occhi spalancati e
    denti che digrignano. BlackBall.setFury(k) 0..1: ancora di più, nella
    scena dell'abilità (buco nero, 10d).
@@ -24716,27 +24717,7 @@ const BlackBall = (function () {
 
   Companion.addLook("nera", { group: grp, body, mat, update(dt, t) { eyeTime.value = t; updateRage(dt, t); } });
 
-  /* ▼ DEV — tasto in basso a destra (#devbuy-nera, hud.html) con l'immagine della
-     palla nera: clic = la palla diventa la palla nera, di nuovo = torna il
-     compagno. strip-dev toglie il tasto; senza tasto qui non si disegna niente. ▼ */
-  const devEl = document.getElementById("devbuy-nera");
-  let iconDone = !devEl;
-  if (devEl) devEl.addEventListener("click", (e) => {
-    e.stopPropagation();
-    const on = Companion.look() !== "nera";
-    Companion.setLook(on ? "nera" : "celeste");
-    devEl.classList.toggle("on", on);
-  });
-
-  function update(dt, t) {
-    // icona del tasto dev, al primo secondo di gioco (texture già cotte)
-    if (!iconDone && t > 1) {
-      iconDone = true;
-      try { devEl.querySelector("img").src = Companion.portrait(64, "nera"); } catch (e) { console.warn("icona dev della palla nera:", e); }
-    }
-  }
-
-  return { group: grp, update, setRage, setFury, faceBump };
+  return { group: grp, setRage, setFury, faceBump };
 })();
 
 yield;
@@ -25814,6 +25795,16 @@ yield;
    Frame locale: +z = faccia, +y = su, +x = a destra per chi lo guarda.
    Unità: R = ball.r. Angoli del ghigno in gradi.
 
+   ABILITÀ (utente 2026-12-22): toccato lo sprite (10c/10e) le due frecce
+   BRILLANO ognuna del suo colore finché il giocatore non ne tocca una sulla
+   palla in mano: VERDE = tempo +50%, ROSSA = tempo −50% (CronoTime, 01d). La
+   carica si consuma con la scelta. È un tocco secco: trascinando si tira come
+   sempre. Cambio palla, viaggio o palla nascosta prima di scegliere = frecce
+   spente e carica ancora piena (come Dominique, 10d).
+   Crono.arm() / armed()   frecce accese, in attesa della scelta
+   Crono.arrowAt(p)        freccia sotto il dito: "slow", "fast" o "" (09-input_2)
+   Crono.choose(which)     parte il tempo scelto
+
    DEV: tasto in basso a destra #devbuy-crono (hud.html, blocco DEV
    ACQUISTO): clic = la palla diventa Crono, di nuovo = torna il compagno.
    ============================================================ */
@@ -26052,9 +26043,11 @@ const Crono = (function () {
 
   /* ---------------- SOPRACCIGLIA: due frecce in rilievo sopra gli orologi ----------------
      seguono la pelle (faceBump), fra l'orbita e la cucitura alta. Due strati:
-     un filo scuro largo e basso, sopra la freccia colorata coi bordi tondi. */
+     un filo scuro largo e basso, sopra la freccia colorata coi bordi tondi.
+     Ogni freccia colorata è una mesh sua: si accende da sola (glow, più sotto). */
+  const arrows = [];                                      // { which, mat, halo, c } rossa e verde
   {
-    const pos = [], col = [], idx = [];
+    let pos = [], col = [], idx = [];
     const UPB = 19.6 / DEG, INW = 0.012;                  // quanto sta sopra il centro dell'orologio, e verso il naso
     const LEN = 0.172, NECK = 0.040, SHAFT = 0.026, HEAD = 0.074;   // mezza lunghezza, attacco della punta, mezze altezze (in R)
     const K = HEAD / (LEN - NECK), SK = Math.sqrt(1 + K * K), NX = LOW ? 8 : 14, NY = LOW ? 8 : 14;
@@ -26090,20 +26083,75 @@ const Crono = (function () {
       B.push([xt, 0, -0.02]);
       strip(A); strip(B);
     }
-    for (const E of eyes) {
-      plate(E, 0.011, 0.012, "#17130f");
-      plate(E, 0, 0.030, E.sx < 0 ? "#e0140f" : "#0fa32e");
+    function flush(name, glow) {                          // i pezzi fatti finora → una mesh
+      const g = new T.BufferGeometry();
+      g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+      g.setAttribute("color", new T.Float32BufferAttribute(col, 3));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      g.computeBoundingSphere();
+      pos = []; col = []; idx = [];
+      const m = new T.Mesh(g, new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0, envMapIntensity: 0.85,
+        emissive: new T.Color(glow || 0x000000), emissiveIntensity: 0 }));
+      m.name = name;
+      m.receiveShadow = true;
+      grp.add(m);
+      return m.material;
     }
-    const g = new T.BufferGeometry();
-    g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
-    g.setAttribute("color", new T.Float32BufferAttribute(col, 3));
-    g.setIndex(idx);
-    g.computeVertexNormals();
-    g.computeBoundingSphere();
-    const brows = new T.Mesh(g, new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0, envMapIntensity: 0.85 }));
-    brows.name = "crono-sopracciglia";
-    brows.receiveShadow = true;
-    grp.add(brows);
+    for (const E of eyes) plate(E, 0.011, 0.012, "#17130f");
+    flush("crono-sopracciglia");
+    for (const E of eyes) {
+      const red = E.sx < 0, glow = red ? 0xff1a10 : 0x12ff48;
+      plate(E, 0, 0.030, red ? "#e0140f" : "#0fa32e");
+      const mat = flush("crono-freccia-" + (red ? "rossa" : "verde"), glow);
+      const c = c0.clone().addScaledVector(E.xA, -INW * E.sx).normalize().multiplyScalar(R * 1.03);
+      // alone del suo colore, un po' verso chi guarda (se no la palla lo taglia a metà)
+      const halo = new T.Sprite(new T.SpriteMaterial({ map: glowTex, color: glow, transparent: true, opacity: 0,
+        blending: T.AdditiveBlending, depthWrite: false, toneMapped: false }));
+      halo.name = "crono-alone";
+      halo.position.copy(c); halo.position.z += 0.35 * R;
+      halo.visible = false;
+      halo.renderOrder = 9;
+      grp.add(halo);
+      arrows.push({ which: red ? "slow" : "fast", mat, halo, c });
+    }
+  }
+
+  /* ---------------- ABILITÀ: frecce accese e scelta ---------------- */
+  let armedLvl = null, lit = 0;                           // lit = quanto brillano, 0..1
+  function arm() { armedLvl = level.current; Haptics.pulse(90); }
+  const armed = () => armedLvl !== null;
+  const _ap = new T.Vector3();
+  function arrowAt(p) {
+    if (!armed() || ball.state !== "ready" || !Companion.isShown()) return "";
+    // la freccia più vicina al dito, con un margine da dito: le frecce sullo schermo sono piccole
+    let best = "", bd = Math.max(26, ballScreenRadius(ballScreenPos()) * 0.42);
+    grp.updateWorldMatrix(true, false);
+    for (const a of arrows) {
+      grp.localToWorld(_ap.copy(a.c)).project(camera);
+      const d = Math.hypot((_ap.x * 0.5 + 0.5) * window.innerWidth - p.x, (-_ap.y * 0.5 + 0.5) * window.innerHeight - p.y);
+      if (d < bd) { bd = d; best = a.which; }
+    }
+    return best;
+  }
+  function choose(which) {
+    if (!armed() || !BallUltimate.usable()) return;
+    armedLvl = null;
+    BallUltimate.consume();
+    CronoTime.start(CRONO_TIME[which]);
+    Haptics.pulse(90);
+  }
+  function updateGlow(dt, t) {
+    if (armed() && (!BallUltimate.usable() || level.current !== armedLvl || level.transitioning || !Companion.isShown())) armedLvl = null;
+    if (!armed() && lit === 0) return;
+    lit = Math.max(0, Math.min(1, lit + (armed() ? dt / 0.35 : -dt / 0.25)));
+    const k = lit * (0.78 + 0.22 * Math.sin(t * 5.2));    // pulsano insieme
+    for (const a of arrows) {
+      a.mat.emissiveIntensity = 2.4 * k;
+      a.halo.visible = lit > 0;
+      a.halo.material.opacity = 0.75 * k;
+      a.halo.scale.setScalar(R * (0.85 + 0.15 * k));
+    }
   }
 
   /* ---------------- DENTI: due file di pezzi veri (una mesh sola) ----------------
@@ -26176,6 +26224,7 @@ const Crono = (function () {
     Companion.setLook(Companion.look() !== "crono" ? "crono" : "celeste");
   });
   function update(dt, t) {
+    updateGlow(dt, t);
     if (!devEl) return;
     devEl.classList.toggle("on", Companion.look() === "crono");
     if (!iconDone && t > 1 && PelleCotta.pronta("crono")) {
@@ -26184,7 +26233,74 @@ const Crono = (function () {
     }
   }
 
-  return { group: grp, update, butt, faceBump, seam, inMouth, body };
+  return { group: grp, update, butt, faceBump, seam, inMouth, body, arm, armed, arrowAt, choose, arrows };
+})();
+
+yield;
+/* ============================================================
+   CRONO — SI PRESENTA LA PRIMA VOLTA CHE LO USI (2026-12-22)
+   ------------------------------------------------------------
+   Testo dell'utente, tradotto in inglese. Stesso sistema di Ghennon (08k9):
+   sottotitoli (05p), primo piano su chi parla (DialogCam, 05p2), icona a
+   sinistra (#tut-speaker); un tocco sul testo salta la battuta.
+   Una volta per salvataggio (SaveSlots). Parte a palla in mano, coi tempi e i
+   divieti di Ghennon (GhennonTalk.canStart). Palla o livello cambiati a metà:
+   ricomincia la volta dopo.
+   L'ultima battuta spiega le due frecce (utente, stesso giorno): verde = tempo
+   accelerato, rossa = rallentato.
+     - update(dt): dal loop, dopo la camera del frame.
+   ============================================================ */
+const CronoTalk = (function () {
+  const KEY = "cronoTalk";
+  const LINES = [
+    "Hey kid, do you know what time it is? All of them at once, when you're with Crono.",
+    "Let me show you what I can do.",
+    "Tap the green arrow and time speeds up. Tap the red one and time slows down."   // frecce: 08k6
+  ];
+  const START_DELAY = 0.8;               // s con la palla in mano prima della prima battuta
+  const DUR = LINES.map((s) => Math.max(4, s.split(/\s+/).length * 0.26 + 1.5));   // come i discorsi di Ivo
+
+  let line = -1, t = 0, wait = 0;
+  let told = false;                      // già detto, partita senza salvataggio
+
+  const seen = () => SaveSlots.running() ? SaveSlots.tipSeen(KEY) : told;
+  const inUse = () => Companion.look() === "crono" && Companion.isShown() && !level.transitioning;
+
+  function say(i) {
+    line = i; t = 0;
+    Subtitles.say("crono", LINES[i], next);          // tocco sul testo = battuta dopo
+    AudioFX.playArcSnap(0.35);                       // la palla "sfrigola" quando parla
+    Haptics.pulse(80);
+  }
+  function start() {
+    DialogCam.focus("crono", (out) => out.copy(ballMesh.position));
+    GhennonTalk.showSpeaker(true, "crono");
+    say(0);
+  }
+  function next() {
+    if (line + 1 < LINES.length) { say(line + 1); return; }
+    stop();
+    told = true;
+    SaveSlots.markTip(KEY);
+  }
+  function stop() {
+    Subtitles.clear("crono");
+    DialogCam.release("crono");
+    GhennonTalk.showSpeaker(false);
+    line = -1; wait = 0;
+  }
+
+  function update(dt) {
+    if (line >= 0) {
+      if (!inUse()) stop();
+      else if (!GhennonTalk.paused() && (t += dt) >= DUR[line]) next();
+      return;
+    }
+    if (seen() || !inUse() || GhennonTalk.paused() || Crono.armed() || !GhennonTalk.canStart()) { wait = 0; return; }
+    if ((wait += dt) >= START_DELAY) start();
+  }
+
+  return { update, active: () => line >= 0 };
 })();
 
 yield;
@@ -26210,7 +26326,9 @@ yield;
    (x, y dell'immagine divisi per il raggio), specchiate: u = |x|.
 
    DEV: tasto in alto a sinistra #devjump-ghennon (hud.html): clic = la palla
-   diventa Ghennon con l'abilità subito attiva.
+   diventa Ghennon con l'abilità subito attiva. In basso a destra
+   #devbuy-ghennon (dal 2026-12-22 al posto di quello della palla nera): clic =
+   Ghennon, di nuovo = torna il compagno. Ghennon.update(dt, t) dal loop.
    ============================================================ */
 const Ghennon = (function () {
   const R = ball.r, DEG = 180 / Math.PI;
@@ -26563,8 +26681,25 @@ const Ghennon = (function () {
     }), 2500);
   }
 
+  /* ▼ DEV — tasto in basso a destra (#devbuy-ghennon, hud.html): clic = Ghennon,
+     di nuovo = torna il compagno. strip-dev toglie il tasto. ▼ */
+  const devBuyEl = document.getElementById("devbuy-ghennon");
+  let iconDone = !devBuyEl;
+  if (devBuyEl) devBuyEl.addEventListener("click", (e) => {
+    e.stopPropagation();
+    Companion.setLook(Companion.look() !== "ghennon" ? "ghennon" : "celeste");
+  });
+  function update(dt, t) {
+    if (!devBuyEl) return;
+    devBuyEl.classList.toggle("on", Companion.look() === "ghennon");
+    if (!iconDone && t > 1 && PelleCotta.pronta("ghennon")) {
+      iconDone = true;
+      try { devBuyEl.querySelector("img").src = Companion.portrait(64, "ghennon"); } catch (e) { console.warn("icona dev di Ghennon:", e); }
+    }
+  }
+
   // base, place, seam, muzzle, contorni: li legge l'esportatore per la scultura
-  return { group: grp, base, place, seam, muzzle, mouthY, eyeDist: (u, y) => sdPoly(EYE, u, y, 0.1), browDist: (u, y) => sdPoly(BROW, u, y, 0.1), body };
+  return { group: grp, update, base, place, seam, muzzle, mouthY, eyeDist: (u, y) => sdPoly(EYE, u, y, 0.1), browDist: (u, y) => sdPoly(BROW, u, y, 0.1), body };
 })();
 
 yield;
@@ -26710,6 +26845,7 @@ yield;
    (bh_tipsOn). Parte a palla in mano, mai sopra un altro dialogo né in mezzo a
    uno scontro. Palla o livello cambiati a metà: ricomincia la volta dopo.
      - update(dt): dal loop, dopo la camera del frame (serve la palla a schermo).
+     - canStart(), paused(), showSpeaker(v, palla): usati anche da Crono (08k6b).
    ============================================================ */
 const GhennonTalk = (function () {
   const KEY = "ghennonTalk";
@@ -26744,10 +26880,10 @@ const GhennonTalk = (function () {
 
   /* ---------- battute ---------- */
   // icona di chi parla: il ritratto si toglie alla fine, così chi parla dopo ci mette il suo
-  function showSpeaker(v) {
+  function showSpeaker(v, id) {
     const el = document.getElementById("tut-speaker"), img = el && el.querySelector("img");
     if (!img) return;
-    if (v) { try { img.src = Companion.portrait(192, "ghennon"); } catch (e) { console.warn("icona di Ghennon:", e); } }
+    if (v) { try { img.src = Companion.portrait(192, id); } catch (e) { console.warn("icona di " + id + ":", e); } }
     else img.removeAttribute("src");
     el.classList.toggle("on", v);
   }
@@ -26761,7 +26897,7 @@ const GhennonTalk = (function () {
     lines = tipsEnabled() ? TALK.concat(TIP) : TALK;
     teach = false;
     DialogCam.focus("ghennon", (out) => out.copy(ballMesh.position));
-    showSpeaker(true);
+    showSpeaker(true, "ghennon");
     say(0);
   }
   function next() {
@@ -26829,7 +26965,7 @@ const GhennonTalk = (function () {
     if ((wait += dt) >= START_DELAY) start();
   }
 
-  return { update, active: () => line >= 0, teaching: () => teach };
+  return { update, active: () => line >= 0, teaching: () => teach, canStart, paused, showSpeaker };
 })();
 
 yield;
@@ -29035,6 +29171,7 @@ const drag = {
   x: 0, y: 0,          // posizione corrente del cursore
   startX: 0, startY: 0, // punto in cui è iniziato il trascinamento (presa)
   gnx: 0, gny: 0,       // punto afferrato sulla palla, normalizzato (-1..1 dal centro)
+  arrow: "",            // freccia accesa di CRONO sotto il dito alla presa (08k6), "" = nessuna
   moveStartT: 0,        // timestamp dell'ULTIMO riarmo (frustata veloce) (0 = non ancora caricato)
   grabT: 0,             // timestamp della PRESA sulla palla (0 = nessuna presa in corso)
   samples: []           // storico recente {t,x,y} per misurare la velocità su una FINESTRA, non sul singolo evento
@@ -29241,6 +29378,7 @@ function onDown(e) {
     const gl = Math.hypot(gnx, gny);
     if (gl > 1) { gnx /= gl; gny /= gl; }
     drag.gnx = gnx; drag.gny = gny;
+    drag.arrow = Crono.arrowAt(p);   // CRONO: dito su una freccia accesa (08k6), si decide al rilascio
     drag.moveStartT = 0;   // il timer parte solo con una frustata veloce, non ora
     drag.grabT = performance.now();   // avvia il lockout iniziale (vedi flickAmount)
     drag.samples = [{ t: drag.grabT, x: p.x, y: p.y }];   // reset dello storico velocità
@@ -29250,7 +29388,7 @@ function onDown(e) {
 }
 function tapForNextShot() {
   if (BallDrop.busy()) return;          // scena di Dominique (10d): prima deve schiantarsi a terra
-  // secondi VERI: questa attesa non segue il tempo rallentato di CRONO (01d, utente 2026-12-22)
+  // secondi VERI: questa attesa non segue il tempo cambiato da CRONO (01d, utente 2026-12-22)
   if (game.shotStartMs && performance.now() - game.shotStartMs < 1500) return;
   // Il tiro conta dal LANCIO: ritirare una palla ancora in volo che non è entrata
   // = errore (serie azzerata), come se il tiro si fosse chiuso da solo. Prima,
@@ -29439,6 +29577,16 @@ function onUp(e) {
   drag.active = false;
   powerWrap.style.opacity = 0;
   aimDots.visible = false;
+  // CRONO: tocco secco su una freccia accesa = scelta del tempo (08k6), non un tiro
+  if (drag.arrow) {
+    const which = drag.arrow, p = pointerPos(e);
+    drag.arrow = "";
+    if (Math.hypot(p.x - drag.startX, p.y - drag.startY) < MOBILE_TAP_PX) {
+      Crono.choose(which);
+      e.preventDefault();
+      return;
+    }
+  }
   const l = computeLaunch();
   if (l.power > 0.07) {
     // la traiettoria parte dal punto della palla afferrato dal cursore
@@ -33102,9 +33250,10 @@ yield;
    un'altra palla futura: il codice resta in 08k3 ma nessuno la accende.
 
    CRONO (08k6, utente 2026-12-22): stessa carica e stesso sprite, aura VIOLA;
-   il tocco rallenta il tempo del 50% per 30 secondi (CronoTime, 01d). Finché
-   il tempo è rallentato lo sprite non ricompare. Mai nell'1 contro 1 online:
-   il tempo dell'avversario non si può rallentare.
+   il tocco accende le due FRECCE sulla palla (Crono, 08k6): toccando la verde il
+   tempo va il 50% più veloce, con la rossa il 50% più lento, per 30 secondi
+   (CronoTime, 01d). Fino alla fine dell'effetto lo sprite non ricompare. Mai nell'1 contro 1 online:
+   il tempo dell'avversario non si può cambiare.
 
    Carica: game.ultCharge = { palla: 0..1 }, salvata nello slot (11d3).
    Usata = quella palla riparte da 0.
@@ -33317,7 +33466,7 @@ const BallUltimate = (function () {
     (Companion.look() !== "stakanov" || HoopKit.canStart());
   // GHENNON (08k7): niente ultimate, la sua abilità è passiva (si guida in volo, 08k8)
   // STAKANOV: solo dove il canestro si può smontare (10d3; mare: solo con lo scoglio, 15e3; spazio e arena da decidere)
-  // CRONO: non mentre il tempo è già rallentato, non contro un avversario vero (orologio di rete)
+  // CRONO: non mentre il tempo è già cambiato, non contro un avversario vero (orologio di rete)
   const cronoFree = () => !CronoTime.active() && !(level.current === arenaLevel && arenaLevel.online);
   // PRIMA DEL GIOCO VERO (utente, 2026-12-02): prologo, dialogo d'entrata e tutorial
   // (21-hub-9e). L'abilità non esiste ancora per il giocatore: carica tenuta a 0
@@ -33356,19 +33505,16 @@ const BallUltimate = (function () {
   // lo SPRITE del personaggio sopra la barra del tiro (10e) si vede quando l'abilità si può usare
   function spriteWanted() {
     if (!canFire() || game.menuOpen || game.statsOpen || game.gameOver || game.buyOpen || DialogCam.busy()) return false;
+    if (Companion.look() === "crono") return !Crono.armed();
     return Companion.look() !== "nera" || (!BallDrop.armed() && !BallDrop.busy());
   }
   // tocco sullo sprite: IVO = portale dei potenziamenti; DOMINIQUE = armata, la scena
-  // parte al tiro (BallDrop, 10d); CRONO = il tempo rallenta (CronoTime, 01d);
+  // parte al tiro (BallDrop, 10d); CRONO = si accendono le frecce, si sceglie toccandone una (Crono, 08k6);
   // STAKANOV = il canestro si smonta in tre pezzi da rimontare altrove (HoopKit, 10d3)
   function tapSprite() {
     if (!spriteWanted()) return false;
     if (Companion.look() === "nera") BallDrop.arm();
-    else if (Companion.look() === "crono") {
-      consume();
-      CronoTime.start();
-      Haptics.pulse(90);
-    }
+    else if (Companion.look() === "crono") Crono.arm();
     else if (Companion.look() === "stakanov") {
       if (!HoopKit.start()) return false;
       consume();
@@ -33377,7 +33523,7 @@ const BallUltimate = (function () {
     return true;
   }
 
-  // la carica si consuma (PALLA NERA: quando parte la scena, 10d; CRONO: al tocco)
+  // la carica si consuma (PALLA NERA: quando parte la scena, 10d; CRONO: alla scelta della freccia, 08k6)
   function consume() { setCharge(0); }
 
   function stop() {
@@ -33503,7 +33649,7 @@ const BallUltimate = (function () {
   window.devBallUltimate = fill;
 
   // aura: la nasconde anche lo sfondo del menù (MenuArt, 11e), insieme alla palla che circonda
-  return { onBasket, charge, fill, save, load, tapSprite, consume, setFury, update, ready, portalPhoto, aura, get active() { return phase !== 0; } };
+  return { onBasket, charge, fill, save, load, tapSprite, consume, setFury, update, ready, usable, portalPhoto, aura, get active() { return phase !== 0; } };
 })();
 
 yield;
@@ -33690,11 +33836,7 @@ const BallDrop = (function () {
   let devBhIcon = !devBhEl;
   if (devBhEl) devBhEl.addEventListener("click", (e) => {
     e.stopPropagation();
-    if (Companion.look() !== "nera") {
-      Companion.setLook("nera");
-      const nb = document.getElementById("devbuy-nera");
-      if (nb) nb.classList.add("on");
-    }
+    Companion.setLook("nera");
     BallUltimate.fill();
   });
   function drawDevBhIcon() {
@@ -35387,7 +35529,7 @@ yield;
    10c: palla in mano, fuori dal negozio, niente tutorial/viaggio); un tocco
    sullo sprite = attivazione (prende il posto del vecchio tocco sulla palla):
    IVO → portale dei potenziamenti; DOMINIQUE → armata, la scena del buco
-   nero parte al tiro (10d); CRONO → il tempo rallenta (01d);
+   nero parte al tiro (10d); CRONO → si accendono le frecce (08k6);
    STAKANOV → il canestro si smonta (10d3).
 
    UltSprite.update(dt, look, show)   dal BallUltimate.update (10c)
@@ -38641,7 +38783,7 @@ const BallSelect = (function () {
     },
     // STAKANOV (08k5): abilità = canestro smontato e rimontato altrove (10d3, utente 2026-12-22); testo della scheda ancora da dettare
     stakanov: { name: "STAKANOV", color: "#ffc23a", glow: 0xffb020, stats: [], abilities: [] },
-    // CRONO (08k6): abilità = tempo rallentato (01d, utente 2026-12-22); testo della scheda ancora da dettare
+    // CRONO (08k6): abilità = tempo più veloce o più lento, a scelta (01d, utente 2026-12-22); testo della scheda ancora da dettare
     crono: { name: "CRONO", color: "#a45cff", glow: 0x8a30ff, stats: [], abilities: [] },
     // GHENNON (08k7): solo il modello (2026-12-22), sotto il nome "COMING SOON" e non si può
     // scegliere (utente): soon = true, da togliere quando è pronta (il tasto DEV funziona lo stesso); abilità e testo della scheda li decide l'utente
@@ -38652,8 +38794,8 @@ const BallSelect = (function () {
   /* ---------- scelta salvata: si riapplica subito, prima che il gioco parta ---------- */
   function applyLook(id) {
     Companion.setLook(id);
-    const dev = document.getElementById("devbuy-nera");          // tasto DEV della palla nera (08k2)
-    if (dev) dev.classList.toggle("on", id === "nera");
+    const devG = document.getElementById("devbuy-ghennon");      // tasto DEV di Ghennon (08k7)
+    if (devG) devG.classList.toggle("on", id === "ghennon");
     const devS = document.getElementById("devbuy-stakanov");     // tasto DEV di Stakanov (08k5)
     if (devS) devS.classList.toggle("on", id === "stakanov");
     const devC = document.getElementById("devbuy-crono");        // tasto DEV di Crono (08k6)
@@ -40019,7 +40161,7 @@ function loop(now) {
   lastTime = now;
   if (dt > 0.05) dt = 0.05;
   const realDt = dt;                   // secondi veri: sguardo e dito del giocatore
-  dt = CronoTime.step(dt);             // abilità di CRONO (01d): il tempo del gioco va a metà
+  dt = CronoTime.step(dt);             // abilità di CRONO (01d): il tempo del gioco va a metà o una volta e mezza
   DialogCam.unapply();                 // primo piano dei dialoghi (05p2): via la posa del frame prima
   JetFly.camUnapply();                 // volo nella boss dello spazio (09e): via la visuale sulle mani
   const t = now / 1000 - CronoTime.lag();
@@ -40221,10 +40363,11 @@ function loop(now) {
   Jetpack.update(dt);        // guanti a reazione sulle mani, fiamme e scintille (08l): dopo le mani
   Companion.update(dt, t);   // compagno di viaggio accanto al giocatore (08k)
   MasterGear.update(dt, t);  // fascia e baffi da maestro sulla palla a sostituzione carica (08k4)
-  BlackBall.update(dt, t);   // palla nera (08k2): icona del tasto dev
   Stakanov.update(dt, t);    // Stakanov (08k5): tasto dev
-  Crono.update(dt, t);       // Crono (08k6): tasto dev
+  Crono.update(dt, t);       // Crono (08k6): frecce accese, tasto dev
+  Ghennon.update(dt, t);     // Ghennon (08k7): tasto dev
   GhennonCurl.update(dt);    // Ghennon (08k8): lampeggio verde a ogni trascinata (dopo Companion.update)
+  CronoTalk.update(dt);      // Crono si presenta la prima volta che lo usi (08k6b)
   GhennonTalk.update(dt);    // Ghennon si presenta la prima volta che lo usi, col suo mini tutorial (08k9)
   BlackBallSplit.update(dt, t);   // palla nera: sdoppio a ogni urto (08k3)
   updateMinigun(dt);   // canne, raffica e colpi della minigun (08f)
