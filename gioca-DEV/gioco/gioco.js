@@ -2702,7 +2702,7 @@ function baseFov(aspect) {
 /* FOV della visuale di gioco col ZOOM DEL LIVELLO: un modulo può dichiarare
    `viewZoom` (1 = standard, <1 = meno zoom / campo più largo; 0.85 = zoom
    ridotto del 15%). Si scala tan(fov/2), cioè l'ingrandimento vero.
-   L'abilità di STAKANOV la allarga di un altro 20% finché è attiva (10d3 viewWide). */
+   L'abilità di STAKANOV la allarga di un altro 50% finché è attiva (10d3 viewWide). */
 function viewFov(aspect) {
   const f = baseFov(aspect);
   const z = ((level.active && level.current && level.current.viewZoom) || 1) / HoopKit.viewWide();
@@ -35158,7 +35158,7 @@ yield;
    - i pezzi fluttuano con una FISICA LORO (drift), non troppo lontani dalla zona
      del canestro ma nemmeno nello stesso punto (STAK.near / STAK.far);
    - VISUALE (2026-12-23): SOLO ad abilità attiva, cioè finché il canestro è smontato,
-     il campo visivo si allarga del 20% (tan(fov/2) × 1,2: viewFov, 04-scene), con un
+     il campo visivo si allarga del 50% (tan(fov/2) × 1,5: viewFov, 04-scene), con un
      passaggio morbido; montato l'ultimo pezzo o finito il tempo torna normale;
    - MARE: solo se ci si arriva con Stakanov c'è uno SCOGLIO tondo (15e3), l'unico
      posto dove si pianta l'asta, da qualunque posizione della barca (lì i 6 m non
@@ -35182,7 +35182,7 @@ yield;
    HoopKit.start(lesson)     smonta il canestro; lesson = tutorial (08k5b): senza limite di tempo
    HoopKit.cancel()          pezzi in giro: tornano subito al loro posto
    HoopKit.active()          pezzi in giro: niente tiri
-   HoopKit.viewWide()        di quanto è allargata la visuale: 1 = normale, 1,2 = piena
+   HoopKit.viewWide()        di quanto è allargata la visuale: 1 = normale, 1,5 = piena
    HoopKit.planting()        l'asta è ancora da piantare
    HoopKit.down/move/up(e)   dito (09-input_2); held() = pezzo in mano
    HoopKit.homeX()           x del canestro al suo posto (la camera guarda lì, 12-loop)
@@ -35201,7 +35201,7 @@ const STAK = {
   panSecs: 0.35,        // s: incastrato un pezzo, la visuale scorre verso quelli rimasti (+0,1 s per rad di strada)
   edge: 0.76,           // oltre questa parte di mezzo schermo il dito non ha più strada: la visuale continua a girare...
   edgeSpeed: 2.4,       // ...fino a così (rad/s) col dito sul bordo
-  wide: 1.2,            // visuale ad abilità attiva (+20%)...
+  wide: 1.5,            // visuale ad abilità attiva (+50%: il 20% si notava poco, utente 2026-12-23)...
   wideIn: 0.6,          // ...s del passaggio, in apertura e in chiusura (meno di scatter: ferma quando si prende un pezzo)
   near: 1.3,            // m: i pezzi fluttuano almeno così lontano dal centro del canestro...
   far: 2.7              // m: ...e non più di così
