@@ -12377,7 +12377,7 @@ const InventoryTV = (function () {
       src: "ui/minigun-tv.png?h=42a7642d30",   // sagoma scontornata di MINIGUN.jpg (assets/ui/minigun-tv.png)
       desc: "Hold to spin up and fire",
       owned: () => !!game.hasMinigun,   timer: () => game.minigunWarmupTimer, on: () => !!game.minigunOn },
-    { name: "NINJA",        badge: "trunk-badge", accent: "#e0a865",   // simbolo: fascia nera (badge HUD)
+    { name: "NINJA",        badge: "trunk-badge", accent: "#e0a865",   // simbolo: capelli, sopracciglia e barba (badge HUD)
       desc: "Teleport where the ball lands",
       owned: () => !!game.hasTrunk,     timer: () => game.trunkWarmupTimer,   on: () => !!game.trunkOn },
   ];
@@ -24051,7 +24051,7 @@ const Companion = (function () {
      (dataURL), di tre quarti con la faccia verso di noi, fondo trasparente.
      Lo usano il tasto dev dell'abilità (10c) e l'icona di chi parla nel
      tutorial (21-hub-9e). Un ritratto per grandezza, poi dalla cache.
-     opts.acc  = con gli ACCESSORI addosso (fascia e baffi, 08k4); senza, mai. */
+     opts.acc  = con gli ACCESSORI addosso (il NINJA, 08k4); senza, mai. */
   const portraits = {};
   const accessories = [];                        // addAccessory: figli di g accesi da fuori
   function addAccessory(obj) { accessories.push(obj); g.add(obj); }
@@ -24778,26 +24778,30 @@ const BlackBallSplit = (function () {
 
 yield;
 /* ============================================================
-   FASCIA E BAFFI DA MAESTRO — nuovo SIMBOLO della sostituzione
+   CAPELLI, SOPRACCIGLIA E BARBA DA MAESTRO — il SIMBOLO del NINJA
    ------------------------------------------------------------
-   Copia dell'immagine dell'utente (foglio a 6 viste, 2026-12-15): sul
-   pallone-compagno una FASCIA NERA da karate, di stoffa, appena sopra gli
-   occhi e sotto le antenne, un filo più alta davanti che dietro, annodata
-   DIETRO con un nodo e due CODE che scendono fin sopra il sederino; sotto
-   gli occhi dei BAFFI NERI lunghissimi da maestro di arti marziali: folti
-   in mezzo, scendono ai lati seguendo la palla, poi escono dalla sagoma e
-   finiscono in punte sottili e sfilacciate (ciocche di peli).
+   Copia della foto dell'utente (vecchio maestro di arti marziali,
+   2026-12-26; prima qui c'erano la fascia nera e i baffi neri): sul
+   pallone-compagno CAPELLI bianchi tirati indietro dalla fronte alta e
+   raccolti in una crocchia in cima, fermata da uno SPILLONE chiaro a punta
+   che sporge di lato; due ciocche sottili e lunghissime che scendono dalle
+   tempie; SOPRACCIGLIA bianche foltissime che escono dal viso ai lati con
+   la punta sfilacciata; BAFFI bianchi che girano attorno alla bocca e si
+   uniscono alla BARBA, lunga e a punta.
 
-   L'effetto dell'oggetto resta quello della sostituzione (13b, il tronco):
-   cambia solo il simbolo. Fascia e baffi stanno sulla palla quando la
-   sostituzione è CARICA (o accesa); consumata, spariscono.
+   L'effetto dell'oggetto non cambia (13b). Tutto sta sulla palla quando il
+   NINJA è CARICO (o acceso); consumato, sparisce.
+
+   Com'è fatto: ogni pezzo folto è un CORPO pieno coperto di CIOCCHE (tubi
+   schiacciati e affusolati) che seguono la stessa linea guida; il pelo fine
+   lo dà una texture di striature. Tre mesh: peli, sopracciglia, spillone.
 
    Frame locale = quello del compagno (08k): +z faccia, +y su, −z dietro;
    unità R = ball.r. Grafica pura: la hitbox resta la sfera.
    MasterGear.update(dt, t) dal loop (12-loop), dopo Companion.update.
    ============================================================ */
 const MasterGear = (function () {
-  const R = ball.r;
+  const R = ball.r, DEG = Math.PI / 180;
   const root = new T.Group();          // figlio del compagno: segue posizione e rotazione
   root.name = "master-gear";
   const pop = new T.Group();           // scala della comparsa
@@ -24805,369 +24809,296 @@ const MasterGear = (function () {
   root.visible = false;
   Companion.addAccessory(root);
 
-  /* ---------------- materiali ---------------- */
-  // trama della stoffa: normal map a canvas (intreccio fitto), ripetuta
-  const weave = (() => {
-    const S = 64, c = makeCanvas(S, S), g = c.getContext("2d"), img = g.createImageData(S, S);
-    const H = (x, y) => {
-      const cx = Math.floor(x / 8), cy = Math.floor(y / 8);
-      const fx = (x % 8) / 8, fy = (y % 8) / 8;
-      // fili alternati sopra/sotto: in un quadretto corre il filo orizzontale, nel vicino il verticale
-      return ((cx + cy) & 1) ? Math.sin(Math.PI * fy) : Math.sin(Math.PI * fx);
-    };
-    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-      const dx = H((x + 1) % S, y) - H((x + S - 1) % S, y);
-      const dy = H(x, (y + 1) % S) - H(x, (y + S - 1) % S);
-      const nx = -dx * 0.9, ny = -dy * 0.9, l = Math.hypot(nx, ny, 1);
-      const o = (y * S + x) * 4;
-      img.data[o] = (nx / l * 0.5 + 0.5) * 255;
-      img.data[o + 1] = (ny / l * 0.5 + 0.5) * 255;
-      img.data[o + 2] = (1 / l * 0.5 + 0.5) * 255;
-      img.data[o + 3] = 255;
-    }
-    g.putImageData(img, 0, 0);
-    const t = canvasTexture(c, false);
-    t.wrapS = t.wrapT = T.RepeatWrapping;
-    return t;
-  })();
-  // stoffa e peli: DoubleSide, così ogni faccia prende la luce dal lato che si vede
-  const clothMat = new T.MeshStandardMaterial({
-    color: 0x141414, roughness: 0.9, metalness: 0, envMapIntensity: 0.5,
-    normalMap: weave, normalScale: new T.Vector2(0.4, 0.4), side: T.DoubleSide
-  });
-  const hairMat = new T.MeshStandardMaterial({
-    color: 0x0c0c0c, roughness: 0.42, metalness: 0, envMapIntensity: 0.85, side: T.DoubleSide
-  });
-
   const ss = (e0, e1, x) => { const k = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return k * k * (3 - 2 * k); };
-  const bump = (d) => Companion.bodyBump(d);   // sederino: fascia e code ci passano sopra
+  const lerp = (a, b, k) => a + (b - a) * k;
+  // seme fisso: i peli sono sempre uguali
+  let seed = 7;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  const rs = () => rnd() * 2 - 1;
 
-  /* ---------------- LOFT generico ----------------
-     rings = anelli di vertici (tutti lunghi K) lungo un percorso; li cuce in
-     una pelle, con tappi opzionali (vertici propri) o chiusa ad anello. */
-  function loftInto(out, rings, o) {
-    const K = rings[0].length, N = rings.length, base = out.pos.length / 3;
-    rings.forEach((ring, i) => ring.forEach((p, k) => {
-      out.pos.push(p.x, p.y, p.z);
-      out.uv.push(i * (o.uStep || 0.5), (k / K) * 3);      // trama della stoffa
-    }));
-    const M = o.loop ? N : N - 1;
-    for (let i = 0; i < M; i++) {
-      const i2 = (i + 1) % N;
-      for (let k = 0; k < K; k++) {
-        const a = base + i * K + k, b = base + i * K + (k + 1) % K;
-        const c = base + i2 * K + k, d = base + i2 * K + (k + 1) % K;
-        out.idx.push(a, b, c, b, d, c);
-      }
-    }
-    const cap = (ring, flip) => {
-      const c0 = out.pos.length / 3, cen = new T.Vector3();
-      for (const p of ring) cen.add(p);
-      cen.divideScalar(K);
-      out.pos.push(cen.x, cen.y, cen.z);
-      out.uv.push(0.5, 0.5);
-      for (const p of ring) { out.pos.push(p.x, p.y, p.z); out.uv.push(0.5 + (p.x - cen.x) / R * 4, 0.5 + (p.y - cen.y) / R * 4); }
-      for (let k = 0; k < K; k++) {
-        const a = c0 + 1 + k, b = c0 + 1 + (k + 1) % K;
-        if (flip) out.idx.push(c0, b, a); else out.idx.push(c0, a, b);
-      }
+  /* ---------------- materiali ----------------
+     Striature del pelo: x = lungo il pelo, y = di traverso. Colore (peli
+     chiari, solchi grigi) e normali dallo stesso rilievo, che si ripete. */
+  const streaks = (() => {
+    const W = 64, H = 256;
+    const row = [];
+    for (let i = 0; i < 128; i++) row.push(rnd());
+    const line = (y, n) => {                       // rumore di riga, periodico su H
+      const f = y / H * n, i = Math.floor(f), k = f - i, u = k * k * (3 - 2 * k);
+      return lerp(row[((i % n) + n) % n], row[(((i + 1) % n) + n) % n], u);
     };
-    if (o.capStart) cap(rings[0], true);
-    if (o.capEnd) cap(rings[N - 1], false);
+    const hgt = (x, y) => {
+      const w = Math.sin(x / W * Math.PI * 2);
+      return 0.45 * line(y + 1.5 * w, 32) + 0.55 * line(y - 1.2 * w + 40, 96);
+    };
+    const mk = () => { const c = makeCanvas(W, H), g = c.getContext("2d"); return { c, g, img: g.createImageData(W, H) }; };
+    const col = mk(), nor = mk();
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const o = (y * W + x) * 4, h = hgt(x, y);
+      const v = 255 * lerp(0.70, 1, ss(0.2, 0.65, h));
+      col.img.data[o] = v; col.img.data[o + 1] = v; col.img.data[o + 2] = v; col.img.data[o + 3] = 255;
+      const dx = (hgt(x + 1, y) - hgt(x - 1, y)) * 1.6, dy = (hgt(x, y + 1) - hgt(x, y - 1)) * 1.6;
+      const l = Math.hypot(dx, dy, 1);
+      nor.img.data[o] = (-dx / l * 0.5 + 0.5) * 255;
+      nor.img.data[o + 1] = (dy / l * 0.5 + 0.5) * 255;      // l'immagine è capovolta rispetto alle UV
+      nor.img.data[o + 2] = (1 / l * 0.5 + 0.5) * 255;
+      nor.img.data[o + 3] = 255;
+    }
+    const done = (m, srgb) => {
+      m.g.putImageData(m.img, 0, 0);
+      const t = canvasTexture(m.c, srgb);
+      t.wrapS = t.wrapT = T.RepeatWrapping;
+      return t;
+    };
+    return { map: done(col, true), normal: done(nor, false) };
+  })();
+  // DoubleSide: ogni faccia prende la luce dal lato che si vede
+  const hairMat = new T.MeshStandardMaterial({
+    color: 0xece9e2, roughness: 0.55, metalness: 0, envMapIntensity: 0.6, vertexColors: true,
+    map: streaks.map, normalMap: streaks.normal, normalScale: new T.Vector2(0.6, 0.6), side: T.DoubleSide
+  });
+  const pinMat = new T.MeshStandardMaterial({ color: 0xd8cfbd, roughness: 0.32, metalness: 0.15, envMapIntensity: 0.9 });
+
+  /* ---------------- costruzione ---------------- */
+  const hair = { pos: [], uv: [], col: [], idx: [] };
+  const brows = { pos: [], uv: [], col: [], idx: [] };     // a parte: su Crono stanno più basse (update)
+  const sph = (lon, lat, r) => new T.Vector3(
+    Math.cos(lat * DEG) * Math.sin(lon * DEG), Math.sin(lat * DEG), Math.cos(lat * DEG) * Math.cos(lon * DEG)).multiplyScalar(r * R);
+  const vec = (x, y, z) => new T.Vector3(x, y, z).multiplyScalar(R);
+
+  /* Pelle fra anelli di vertici (tutti lunghi K), chiusa alle due punte.
+     shade(i) = tinta dell'anello; le righe del pelo vanno e tornano attorno
+     all'anello (niente cucitura). */
+  function loft(out, rings, len, vRep, shade) {
+    const K = rings[0].length, N = rings.length, base = out.pos.length / 3;
+    const v0 = rnd();
+    rings.forEach((ring, i) => ring.forEach((p, k) => {
+      const c = shade(i / (N - 1));
+      out.pos.push(p.x, p.y, p.z);
+      out.uv.push(i / (N - 1) * len, v0 + Math.abs(k / K * 2 - 1) * vRep);
+      out.col.push(c, c, c * 0.985);
+    }));
+    for (let i = 0; i < N - 1; i++) for (let k = 0; k < K; k++) {
+      const a = base + i * K + k, b = base + i * K + (k + 1) % K;
+      out.idx.push(a, b, a + K, b, b + K, a + K);
+    }
+    for (let k = 1; k < K - 1; k++) {
+      const e = base + (N - 1) * K;
+      out.idx.push(base, base + k + 1, base + k, e, e + k, e + k + 1);
+    }
   }
   function geoOf(out) {
     const geo = new T.BufferGeometry();
     geo.setAttribute("position", new T.Float32BufferAttribute(out.pos, 3));
     geo.setAttribute("uv", new T.Float32BufferAttribute(out.uv, 2));
+    geo.setAttribute("color", new T.Float32BufferAttribute(out.col, 3));
     geo.setIndex(out.idx);
     geo.computeVertexNormals();
     geo.computeBoundingSphere();
     return geo;
   }
-  /* sezione di NASTRO: rettangolo dagli angoli tondi (superellisse),
-     mezza larghezza w lungo `side`, mezzo spessore t lungo `thick`. */
-  function ribbonRing(p, side, thick, w, t, K, cut, tg) {
-    const ring = [];
-    for (let k = 0; k < K; k++) {
-      const a = (k / K) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
-      const x = Math.sign(c) * Math.pow(Math.abs(c), 0.3), y = Math.sign(s) * Math.pow(Math.abs(s), 0.3);
-      const q = p.clone().addScaledVector(side, x * w).addScaledVector(thick, y * t);
-      if (cut) q.addScaledVector(tg, cut * x);     // taglio in diagonale in fondo alla coda
-      ring.push(q);
-    }
-    return ring;
+
+  /* CIUFFO lungo una linea guida: { curve, w(t), d(t), outY }.
+     w, d = mezza larghezza e mezzo spessore; outY = quanto il "fuori" segue
+     la palla in verticale (1 = normale della sfera, 0 = orizzontale, per ciò
+     che pende). frameAt mette in P/tg/sd/th punto, tangente, larghezza, fuori. */
+  const P = new T.Vector3(), tg = new T.Vector3(), sd = new T.Vector3(), th = new T.Vector3(), nn = new T.Vector3();
+  function frameAt(G, t) {
+    const c = Math.min(1, t);
+    G.curve.getPointAt(c, P);
+    G.curve.getTangentAt(c, tg);
+    if (t > 1) P.addScaledVector(tg, (t - 1) * G.len);      // oltre la punta: dritto
+    nn.set(P.x, P.y * G.outY, P.z).normalize();
+    sd.crossVectors(tg, nn).normalize();
+    th.crossVectors(sd, tg).normalize();
+    if (th.dot(nn) < 0) th.negate();
   }
+  function tuft(points, w, d, outY) {
+    const curve = new T.CatmullRomCurve3(points, false, "centripetal");
+    return { curve, len: curve.getLength(), w, d, outY };
+  }
+  // corpo pieno: sezione a goccia, pancia verso fuori, con solchi per lungo
+  function tuftBody(G, grooves, tint, out) {
+    const SEG = LOW ? 12 : 20, K = LOW ? 10 : 16, rings = [];
+    for (let i = 0; i <= SEG; i++) {
+      const t = Math.pow(i / SEG, 1.25);
+      frameAt(G, t);
+      const cap = lerp(0.25, 1, Math.sqrt(Math.min(1, t / 0.09)));      // attacco tondo, non tagliato
+      const w = G.w(t) * cap * R, d = G.d(t) * cap * R, ring = [];
+      for (let k = 0; k < K; k++) {
+        const a = (k / K) * Math.PI * 2, s = Math.sin(a);
+        const gr = 1 - 0.14 * Math.pow(0.5 + 0.5 * Math.cos(a * grooves + t * 3), 2);
+        ring.push(P.clone().addScaledVector(sd, Math.cos(a) * w * gr).addScaledVector(th, s * d * (s > 0 ? 1 : 0.6) * gr));
+      }
+      rings.push(ring);
+    }
+    loft(out || hair, rings, G.len / R * 1.5, 1.5, (t) => tint * lerp(0.8, 1, ss(0, 0.3, t)));
+  }
+  /* ciocca: parte a t0 della guida e arriva a t1 (oltre 1 = esce dalla punta),
+     a cu (−1..1) della larghezza; fan = quanto si apre in fuori, wave = onda. */
+  function lock(G, o) {
+    const SEG = LOW ? 6 : 9, K = LOW ? 3 : 5, rings = [];
+    const ph = rnd() * 6.28, jx = rs(), jy = rs(), lift = o.lift === undefined ? 0.8 : o.lift;
+    for (let i = 0; i <= SEG; i++) {
+      const f = i / SEG, t = lerp(o.t0, o.t1, f), tc = Math.min(1, t);
+      frameAt(G, t);
+      const cu = o.cu * lerp(1, o.close === undefined ? 1 : o.close, f);
+      const w = G.w(tc) * R, dome = Math.sqrt(Math.max(0, 1 - cu * cu));
+      const c = P.clone()
+        .addScaledVector(sd, cu * w + (o.fan * o.cu * f * f + o.wave * Math.sin(ph + f * 5) * f + 0.012 * jx * f) * R)
+        .addScaledVector(th, G.d(tc) * R * dome * lift + (0.004 + 0.018 * jy * f * f) * R);
+      // spessa in mezzo, radice che nasce dal corpo, punta di pelo
+      const k = Math.pow(Math.sin(Math.PI * Math.min(1, 0.16 + 0.84 * f)), 0.75) * lerp(1, 0.75, f) + 0.03;
+      const ring = [];
+      for (let q = 0; q < K; q++) {
+        const a = (q / K) * Math.PI * 2;
+        ring.push(c.clone().addScaledVector(sd, Math.cos(a) * o.w * k * R).addScaledVector(th, Math.sin(a) * o.w * 0.62 * k * R));
+      }
+      rings.push(ring);
+    }
+    const tint = o.tint || 0.86 + 0.14 * rnd();
+    loft(o.out || hair, rings, 1.5, 0.35, (t) => tint * lerp(0.72, 1, ss(0, 0.35, t)));
+  }
+  const many = (n) => LOW ? Math.ceil(n * 0.6) : n;
+  const fat = LOW ? 1.3 : 1;                               // meno ciocche = un po' più larghe
 
   /* =========================================================
-     FASCIA — striscia di stoffa piatta e pulita, larghezza costante,
-     bordi tondi che poggiano sulla palla. Nel suo frame (prima
-     dell'inclinazione) è un anello fra le latitudini A0..A1; inclinata di
-     TILT attorno a x: davanti più alta (sopra gli occhi), dietro più bassa
-     (nodo). Solo vicino al nodo la stoffa si stringe e fa pieghe per lungo.
+     CAPELLI — calotta pettinata: ogni pelo va dall'attaccatura (fronte
+     alta, basette, nuca) dritto alla crocchia. Solchi veri che si
+     stringono verso la cima.
      ========================================================= */
-  const TILT = 0.09;                       // ~5°
-  const A0 = 0.31, A1 = 0.60;              // ~18°..34° → davanti 23°..39°, dietro 13°..29°
-  const AM = (A0 + A1) / 2, AW = A1 - A0;
-  const BAND_T = 0.042 * R;                // spessore della stoffa
-  const qTilt = new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), -TILT);
-  // direzione sulla sfera nel frame della fascia (az 0 = davanti, π = dietro)
-  function bandDir(az, a, out) {
-    return out.set(Math.cos(a) * Math.sin(az), Math.sin(a), Math.cos(a) * Math.cos(az)).applyQuaternion(qTilt);
-  }
-  function buildBand() {
-    const NA = LOW ? 120 : 200, NS = LOW ? 10 : 16;
-    const pos = [], uv = [], idx = [];
-    const d = new T.Vector3();
+  const KNOT = sph(0, 97, 1).normalize();                  // la crocchia: in cima, un filo indietro
+  {
+    // attaccatura: latitudine per longitudine (0 = fronte, 180 = nuca)
+    const LINE = [[0, 47], [22, 48], [42, 44], [56, 34], [66, 16], [76, 3], [90, 0], [120, -4], [150, -7], [180, -8]];
+    const hairline = (lon) => {
+      const a = Math.abs(lon);
+      let i = 0; while (i < LINE.length - 2 && a > LINE[i + 1][0]) i++;
+      return lerp(LINE[i][1], LINE[i + 1][1], ss(LINE[i][0], LINE[i + 1][0], a));
+    };
+    const NA = LOW ? 108 : 200, NS = LOW ? 8 : 13;
+    const tab = []; for (let i = 0; i < 97; i++) tab.push(rnd());
+    const n1 = (u, n) => { const f = u * n, i = Math.floor(f), k = f - i; return lerp(tab[i % n], tab[(i + 1) % n], k * k * (3 - 2 * k)); };
+    const base = hair.pos.length / 3, d = new T.Vector3(), h0 = new T.Vector3();
     for (let i = 0; i <= NA; i++) {
-      const u = i / NA;
-      const az = Math.PI + u * Math.PI * 2;        // giuntura dietro, sotto il nodo
-      const da = Math.abs(((az % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) - Math.PI);   // distanza dal dietro
-      const g = Math.exp(-(da / 0.4) * (da / 0.4));                // vicinanza al nodo
-      const wf = 1 - 0.45 * g;                                     // la stoffa si raccoglie nel nodo
+      const u = i / NA, lon = -180 + u * 360;              // giuntura sulla nuca
+      const ridge = 0.6 * n1(u % 1, 37) + 0.4 * n1(u % 1, 83);
+      h0.copy(sph(lon, hairline(lon) + lerp(2.2, 9, ss(70, 110, Math.abs(lon))) * (n1(u % 1, 83) - 0.5), 1)).normalize();
+      const ang = h0.angleTo(KNOT), sn = Math.sin(ang);
       for (let j = 0; j <= NS; j++) {
-        const s = j / NS, e = 2 * s - 1;
-        bandDir(az, AM + e * AW * 0.5 * wf, d);
-        const prof = Math.sqrt(Math.max(0, 1 - Math.pow(Math.abs(e), 8)));     // dorso piatto, bordi tondi
-        const pleat = g * (0.5 + 0.5 * Math.cos(e * Math.PI * 4));             // pieghe per lungo verso il nodo
-        const h = 0.004 * R + BAND_T * prof * (1 + 0.3 * g) + 0.012 * R * pleat * prof;
-        const r = R * (1 + bump(d)) + h;
-        pos.push(d.x * r, d.y * r, d.z * r);
-        uv.push(u * 46, s * 2.5);
+        const s = Math.pow(j / NS, 1.35) * 0.95;           // più fitto all'attaccatura
+        d.copy(h0).multiplyScalar(Math.sin((1 - s) * ang) / sn).addScaledVector(KNOT, Math.sin(s * ang) / sn).normalize();
+        const up = ss(0, 0.16, s);
+        const h = -0.006 + 0.062 * up + 0.04 * (ridge - 0.5) * up * (1 - 0.5 * s) + 0.03 * ss(0.75, 0.95, s);
+        const r = R * (1 + Companion.bodyBump(d) + h);
+        hair.pos.push(d.x * r, d.y * r, d.z * r);
+        hair.uv.push(s * ang * 1.2, u * 9);
+        const c = lerp(0.74, 1, 0.3 * ss(0, 0.2, s) + 0.7 * ridge) * lerp(1, 0.8, ss(0.85, 0.95, s));
+        hair.col.push(c, c, c * 0.985);
       }
     }
     for (let i = 0; i < NA; i++) for (let j = 0; j < NS; j++) {
-      const a = i * (NS + 1) + j, b = a + NS + 1;
-      idx.push(a, b, a + 1, b, b + 1, a + 1);
+      const a = base + i * (NS + 1) + j, b = a + NS + 1;
+      hair.idx.push(a, b, a + 1, b, b + 1, a + 1);
     }
-    const geo = new T.BufferGeometry();
-    geo.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
-    geo.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
-    geo.setIndex(idx);
-    geo.computeVertexNormals();
-    return geo;
   }
-  const band = new T.Mesh(buildBand(), clothMat);
-  band.castShadow = true;
-  pop.add(band);
-
-  /* ---------------- NODO dietro ----------------
-     Un groppo di stoffa schiacciato (pieghe che vanno verso i lati, dove
-     entra la fascia) e un giro di nastro che lo stringe in diagonale. */
-  const knotDir = bandDir(Math.PI, AM, new T.Vector3()).normalize();
-  // frame del nodo: +z fuori dalla palla, +x lungo la fascia, +y su
-  const kZ = knotDir.clone(), kX = new T.Vector3().crossVectors(new T.Vector3(0, 1, 0), kZ).normalize();
-  const kY = new T.Vector3().crossVectors(kZ, kX);
-  const knotC = knotDir.clone().multiplyScalar(R * (1 + bump(knotDir)) + BAND_T + 0.03 * R);
+  /* crocchia: capelli girati su sé stessi, con i giri a spirale */
+  const bunC = KNOT.clone().multiplyScalar(1.17 * R);
   {
-    const geo = new T.SphereGeometry(1, LOW ? 18 : 28, LOW ? 12 : 20);
-    const p = geo.attributes.position, v = new T.Vector3();
-    for (let i = 0; i < p.count; i++) {
-      v.fromBufferAttribute(p, i);
-      const ang = Math.atan2(v.y, Math.abs(v.x) + 0.15);
-      const k = 1 + 0.07 * Math.sin(ang * 6) * Math.abs(v.x);     // pieghe che corrono verso i lati
-      p.setXYZ(i, v.x * 0.125 * R * k, v.y * 0.095 * R * k, v.z * 0.07 * R);
+    const NU = LOW ? 20 : 36, NV = LOW ? 10 : 18, base = hair.pos.length / 3;
+    const q = new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), KNOT), v = new T.Vector3();
+    for (let j = 0; j <= NV; j++) for (let i = 0; i <= NU; i++) {
+      const a = i / NU * Math.PI * 2, b = (j / NV - 0.5) * Math.PI;
+      const g = 0.5 + 0.5 * Math.cos(a + b * 7), k = 1 - 0.13 * g * g * Math.cos(b);
+      v.set(Math.cos(b) * Math.cos(a) * 0.20 * k, Math.sin(b) * 0.155, Math.cos(b) * Math.sin(a) * 0.20 * k)
+        .multiplyScalar(R).applyQuaternion(q).add(bunC);
+      hair.pos.push(v.x, v.y, v.z);
+      hair.uv.push(i / NU * 2, j / NV * 1.5);
+      const c = lerp(1, 0.7, g * g);
+      hair.col.push(c, c, c * 0.985);
     }
-    geo.computeVertexNormals();
-    const knot = new T.Mesh(geo, clothMat);
-    knot.castShadow = true;
-    knot.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(kX, kY, kZ));
-    knot.position.copy(knotC);
-    pop.add(knot);
+    for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) {
+      const a = base + j * (NU + 1) + i, b = a + NU + 1;
+      hair.idx.push(a, b, a + 1, b, b + 1, a + 1);
+    }
   }
+
+  for (const sx of [-1, 1]) {
+    /* ---- ciocche lunghe e sottili dalle tempie ---- */
+    const side = tuft([sph(66 * sx, 24, 1.03), sph(65 * sx, 6, 1.08), vec(0.97 * sx, -0.30, 0.47), vec(0.95 * sx, -0.75, 0.48), vec(0.90 * sx, -1.30, 0.46)],
+      (t) => lerp(0.05, 0.03, t), () => 0.012, 0);
+    lock(side, { t0: 0, t1: 1, cu: 0, fan: 0, wave: 0.012, w: 0.034, tint: 1 });
+    for (let i = 0; i < many(6); i++)
+      lock(side, { t0: 0.02 * i, t1: 0.7 + 0.36 * rnd(), cu: rs(), fan: 0.03, wave: 0.022, w: 0.013 * fat });
+
+    /* ---- SOPRACCIGLIA: nascono basse vicino al naso, salgono sopra
+       l'occhio, escono dal viso e finiscono in un ciuffo aperto ---- */
+    const brow = tuft([sph(6 * sx, 22, 1.03), sph(19 * sx, 28, 1.055), sph(35 * sx, 31, 1.065), sph(52 * sx, 27.5, 1.08), vec(0.99 * sx, 0.43, 0.52), vec(1.17 * sx, 0.37, 0.40)],
+      (t) => t < 0.3 ? lerp(0.055, 0.105, ss(0, 0.3, t)) : lerp(0.105, 0.012, Math.pow((t - 0.3) / 0.7, 1.5)),
+      (t) => lerp(0.062, 0.01, Math.pow(t, 1.6)), 1);
+    tuftBody(brow, 5, 0.86, brows);
+    const NB = many(24);
+    for (let i = 0; i < NB; i++) {
+      const f = i / (NB - 1), t0 = 0.62 * f;
+      lock(brow, { out: brows, t0, t1: Math.min(1.14, t0 + 0.42 + 0.22 * rnd()), cu: ((i * 0.618) % 1 * 2 - 1) * 0.92, fan: 0.05 + 0.09 * f, wave: 0.012, w: (0.034 - 0.010 * f) * fat });
+    }
+
+    /* ---- BAFFI: da sotto il naso girano attorno alla bocca e scendono
+       ai lati della barba ---- */
+    const tash = tuft([sph(-1 * sx, -20.5, 1.03), sph(12 * sx, -22, 1.06), sph(24 * sx, -29, 1.075), sph(27 * sx, -41, 1.10), vec(0.29 * sx, -1.00, 0.86), vec(0.15 * sx, -1.45, 0.84)],
+      (t) => t < 0.22 ? lerp(0.055, 0.085, ss(0, 0.22, t)) : lerp(0.085, 0.008, Math.pow((t - 0.22) / 0.78, 1.3)),
+      (t) => lerp(0.055, 0.01, t), 0.5);
+    tuftBody(tash, 5, 0.88);
+    const NT = many(18);
+    for (let i = 0; i < NT; i++) {
+      const t0 = 0.5 * i / (NT - 1);
+      lock(tash, { t0, t1: t0 + 0.45 + 0.2 * rnd(), cu: ((i * 0.618 + 0.3) % 1 * 2 - 1) * 0.9, fan: 0.02, wave: 0.014, w: 0.027 * fat });
+    }
+  }
+
+  /* ---- BARBA: folta sul mento, pende davanti e si stringe a punta ---- */
   {
-    // giro di nastro attorno al groppo, inclinato di ~25°
-    const out = { pos: [], uv: [], idx: [] };
-    const NL = LOW ? 18 : 28, K = LOW ? 8 : 12;
-    const ax = kX.clone().applyAxisAngle(kZ, 0.45);           // larghezza del giro
-    const up = new T.Vector3().crossVectors(kZ, ax);          // il giro corre su/giù
-    const rings = [], tg = new T.Vector3(), th = new T.Vector3();
-    for (let i = 0; i < NL; i++) {
-      const a = (i / NL) * Math.PI * 2;
-      const c = Math.cos(a), s = Math.sin(a);
-      const p = knotC.clone().addScaledVector(up, c * 0.108 * R).addScaledVector(kZ, s * 0.082 * R);
-      tg.copy(up).multiplyScalar(-s * 0.108).addScaledVector(kZ, c * 0.082).normalize();
-      th.crossVectors(ax, tg).normalize();
-      rings.push(ribbonRing(p, ax, th, 0.05 * R, 0.012 * R, K));
-    }
-    loftInto(out, rings, { loop: true });
-    const wrap = new T.Mesh(geoOf(out), clothMat);
-    wrap.castShadow = true;
-    pop.add(wrap);
-  }
-
-  /* ---------------- CODE del nodo ----------------
-     Due nastri piatti, larghi come la fascia, che scendono lungo la
-     schiena aprendosi a V, passano sopra il sederino, alla fine si staccano
-     un poco dalla palla e finiscono con un taglio in diagonale. */
-  {
-    const out = { pos: [], uv: [], idx: [] };
-    const N = LOW ? 16 : 26, K = LOW ? 10 : 14;
-    const knotLat = Math.asin(knotDir.y);
-    const d = new T.Vector3(), tg = new T.Vector3(), th = new T.Vector3();
-    for (const s of [-1, 1]) {
-      const pts = [], sides = [];
-      for (let i = 0; i < N; i++) {
-        const u = i / (N - 1);
-        const lat = knotLat - 0.06 - u * (knotLat + 0.95);          // giù fino a ~ −52°
-        const az = Math.PI + s * (0.06 + 0.24 * u + 0.025 * Math.sin(u * 5));
-        d.set(Math.cos(lat) * Math.sin(az), Math.sin(lat), Math.cos(lat) * Math.cos(az));
-        const ripple = 0.010 * R * Math.sin(u * 7 + (s > 0 ? 0.8 : 2.1));   // la stoffa ondeggia
-        const r = R * (1 + bump(d)) + BAND_T * 0.7 + 0.02 * R + 0.07 * R * u * u + ripple * ss(0.1, 0.4, u);
-        pts.push(d.clone().multiplyScalar(r));
-        // larghezza lungo il giro della palla, con un filo di torsione
-        const side = new T.Vector3(Math.cos(az), 0, -Math.sin(az));
-        side.applyAxisAngle(d, s * 0.22 * Math.sin(u * Math.PI * 1.3));
-        sides.push(side);
-      }
-      const rings = [];
-      for (let i = 0; i < N; i++) {
-        const u = i / (N - 1);
-        tg.copy(pts[Math.min(N - 1, i + 1)]).sub(pts[Math.max(0, i - 1)]).normalize();
-        const side = sides[i].addScaledVector(tg, -sides[i].dot(tg)).normalize();
-        th.crossVectors(side, tg).normalize();
-        const w = R * (0.05 + 0.04 * ss(0, 0.3, u));                // raccolta al nodo, poi larga come la fascia
-        const cut = i === N - 1 ? s * 0.07 * R : 0;
-        rings.push(ribbonRing(pts[i], side, th, w, 0.012 * R, K, cut, tg));
-      }
-      loftInto(out, rings, { capStart: true, capEnd: true });
-    }
-    const tails = new T.Mesh(geoOf(out), clothMat);
-    tails.castShadow = true;
-    pop.add(tails);
-  }
-
-  /* =========================================================
-     BAFFI — un corpo pieno per lato lungo una linea guida: parte sotto
-     gli occhi, folto in mezzo (i due lati si toccano sulla cucitura),
-     scende seguendo la palla, esce dalla sagoma e si affina fino a una
-     punta sottile. Solchi per lungo = ciocche di pelo, che in punta si
-     fanno più marcati; qualche pelo sciolto sfilaccia la punta.
-     ========================================================= */
-  {
-    const body = { pos: [], uv: [], idx: [] };
-    const wisp = { pos: [], nrm: [], idx: [] };
-    const SEG = LOW ? 22 : 40, K = LOW ? 16 : 32, GROOVES = LOW ? 4 : 7;
-    const WISPS = LOW ? 4 : 8, WSEG = LOW ? 8 : 12;
-    const DEG = Math.PI / 180;
-    // seme fisso: i baffi sono sempre uguali
-    let seed = 7;
-    const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
-    const sph = (sx, th, ph, rr) => new T.Vector3(sx * Math.cos(ph) * Math.sin(th), Math.sin(ph), Math.cos(ph) * Math.cos(th)).multiplyScalar(rr * R);
-    const halfW = (t) => R * (0.006 + 0.118 * Math.pow(1 - t, 1.15)) * (0.88 + 0.12 * ss(0, 0.1, t));
-    const halfD = (t) => R * (0.006 + 0.052 * Math.pow(1 - t, 1.1));
-    const P = new T.Vector3(), tg = new T.Vector3(), n = new T.Vector3(), sd = new T.Vector3(), th = new T.Vector3();
-    // frame della sezione al punto t della guida: sd = alto/basso del baffo, th = spessore (verso fuori)
-    const frame = (guide, t) => {
-      guide.getPointAt(t, P);
-      guide.getTangentAt(t, tg);
-      n.copy(P).normalize();
-      sd.crossVectors(tg, n).normalize();
-      th.crossVectors(sd, tg).normalize();
-      if (th.dot(n) < 0) th.negate();
-    };
-    for (const sx of [-1, 1]) {
-      const guide = new T.CatmullRomCurve3([
-        sph(sx, 1 * DEG, -30 * DEG, 1.045),
-        sph(sx, 22 * DEG, -31 * DEG, 1.055),
-        sph(sx, 40 * DEG, -36 * DEG, 1.06),
-        sph(sx, 54 * DEG, -47 * DEG, 1.07),
-        new T.Vector3(0.74 * sx, -0.90, 0.45).multiplyScalar(R),
-        new T.Vector3(0.84 * sx, -0.99, 0.41).multiplyScalar(R)
-      ], false, "centripetal");
-      const rings = [];
-      for (let i = 0; i <= SEG; i++) {
-        const t = i / SEG;
-        frame(guide, t);
-        const w = halfW(t), dp = halfD(t);
-        const gAmp = 0.05 + 0.12 * ss(0.45, 1, t);                // solchi più marcati verso la punta
-        const ring = [];
-        for (let k = 0; k < K; k++) {
-          const a = (k / K) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
-          // sezione a goccia: pancia verso fuori, piatta contro la palla
-          const bulge = s > 0 ? 1 : 0.5;
-          const gr = 1 - gAmp * Math.pow(0.5 + 0.5 * Math.cos(a * GROOVES + t * 4 * sx), 3) * (s > -0.2 ? 1 : 0.3);
-          ring.push(P.clone()
-            .addScaledVector(sd, c * w * gr)
-            .addScaledVector(th, s * dp * bulge * gr + dp * 0.2));
-        }
-        rings.push(ring);
-      }
-      loftInto(body, rings, { capStart: true, capEnd: true });
-
-      // peli sciolti in punta: partono dalla pancia del baffo e si aprono appena
-      for (let h = 0; h < WISPS; h++) {
-        const t0 = 0.5 + 0.25 * rnd(), cu = (rnd() * 2 - 1) * 0.75;
-        const jit = new T.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize();
-        const ext = R * (0.02 + 0.05 * rnd()), splay = R * (0.015 + 0.03 * rnd());
-        const r0 = R * (LOW ? 0.011 : 0.008) * (0.8 + 0.4 * rnd());
-        const pts = [];
-        for (let i = 0; i <= WSEG; i++) {
-          const f = i / WSEG, t = t0 + (1 - t0) * f;
-          frame(guide, t);
-          const q = P.clone()
-            .addScaledVector(sd, cu * halfW(t) * 0.85)
-            .addScaledVector(th, halfD(t) * 1.05 + 0.002 * R)
-            .addScaledVector(jit, splay * ss(0.6, 1, f))
-            .addScaledVector(tg, ext * f * f);
-          pts.push(q);
-        }
-        tubeInto(wisp, pts, (i) => { const f = i / WSEG; const r = r0 * (1 - 0.85 * f); return [r, r]; },
-          (i, o) => o.copy(pts[i]).normalize(), LOW ? 3 : 4);
-      }
-    }
-    const tash = new T.Mesh(geoOf(body), hairMat);
-    tash.castShadow = true;
-    pop.add(tash);
-    const wisps = new T.Mesh(finish(wisp), hairMat);
-    pop.add(wisps);
-  }
-
-  /* ---------------- TUBI sottili (peli sciolti) ----------------
-     pts = centri, rad(i) = [semiasse lungo "side", semiasse lungo "up"],
-     side(i) = asse della larghezza. Anelli di K vertici. */
-  function tubeInto(out, pts, radFn, sideFn, K) {
-    const base = out.pos.length / 3;
-    const tg = new T.Vector3(), sd = new T.Vector3(), up = new T.Vector3(), n = new T.Vector3();
-    const N = pts.length;
+    const beard = tuft([vec(0, -0.57, 0.785), vec(0, -0.78, 0.81), vec(0, -1.05, 0.83), vec(0, -1.38, 0.80), vec(0, -1.72, 0.72)],
+      (t) => t < 0.16 ? lerp(0.17, 0.28, ss(0, 0.16, t)) : lerp(0.28, 0.012, Math.pow((t - 0.16) / 0.84, 1.1)),
+      (t) => lerp(0.10, 0.012, t), 0);
+    tuftBody(beard, 7, 0.84);
+    const N = many(40);
     for (let i = 0; i < N; i++) {
-      tg.copy(pts[Math.min(N - 1, i + 1)]).sub(pts[Math.max(0, i - 1)]).normalize();
-      sideFn(i, sd);
-      sd.addScaledVector(tg, -sd.dot(tg)).normalize();
-      up.crossVectors(tg, sd);
-      const [ra, rb] = radFn(i);
-      for (let k = 0; k < K; k++) {
-        const a = (k / K) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
-        out.pos.push(pts[i].x + sd.x * c * ra + up.x * s * rb,
-                     pts[i].y + sd.y * c * ra + up.y * s * rb,
-                     pts[i].z + sd.z * c * ra + up.z * s * rb);
-        n.copy(sd).multiplyScalar(c / Math.max(ra, 1e-5)).addScaledVector(up, s / Math.max(rb, 1e-5)).normalize();
-        out.nrm.push(n.x, n.y, n.z);
-      }
-    }
-    for (let i = 0; i < N - 1; i++) for (let k = 0; k < K; k++) {
-      const a = base + i * K + k, b = base + i * K + (k + 1) % K;
-      out.idx.push(a, b, a + K, b, b + K, a + K);
+      const cu = ((i * 0.618) % 1) * 2 - 1, t0 = 0.05 * cu * cu + 0.32 * rnd();
+      lock(beard, { t0, t1: Math.min(1.1, t0 + 0.5 + 0.4 * rnd()), cu: cu * 0.96, close: 0.9, fan: 0.03, wave: 0.024, w: (0.026 + 0.014 * rnd()) * fat, lift: 0.9 });
     }
   }
-  function finish(out) {
-    const geo = new T.BufferGeometry();
-    geo.setAttribute("position", new T.Float32BufferAttribute(out.pos, 3));
-    geo.setAttribute("normal", new T.Float32BufferAttribute(out.nrm, 3));
-    geo.setIndex(out.idx);
-    geo.computeBoundingSphere();
-    return geo;
+  const hairMesh = new T.Mesh(geoOf(hair), hairMat), browMesh = new T.Mesh(geoOf(brows), hairMat);
+  hairMesh.name = "peli"; browMesh.name = "sopracciglia";
+  hairMesh.castShadow = browMesh.castShadow = true;
+  pop.add(hairMesh, browMesh);
+
+  /* ---- SPILLONE: attraversa la crocchia, la punta sporge a sinistra (per
+     chi guarda la faccia) un po' più in basso, come nella foto ---- */
+  {
+    const prof = [[0, 0.001], [0.06, 0.020], [0.16, 0.036], [0.26, 0.024], [0.6, 0.026], [0.94, 0.030], [1, 0.012]];
+    const pin = new T.Mesh(new T.LatheGeometry(prof.map(([y, r]) => new T.Vector2(r * R, y * 1.18 * R)), LOW ? 8 : 14), pinMat);
+    pin.name = "spillone";
+    const dir = new T.Vector3(1, 0.15, 0).normalize();     // dalla punta all'altro capo
+    pin.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), dir);
+    pin.position.copy(bunC).addScaledVector(dir, -0.80 * R);
+    pin.castShadow = true;
+    pop.add(pin);
   }
 
   /* =========================================================
      COMPARSA E ICONA
      ========================================================= */
   let k = 0;                     // 0..1 comparsa
+  // Crono (08k6) ha due FRECCE da toccare sopra gli occhi: a lui le sopracciglia stanno
+  // più basse, così le frecce si vedono intere
+  const BROW_DOWN = { crono: 6 * DEG };
   function wanted() {
     if (!game.hasTrunk || !Companion.isShown()) return false;
     if (game.trunkOn) return true;
     return !game.trunkRecharging && game.trunkActiveTimer <= 0 && trunkCharged();
   }
-  // icona: sagoma fissa della sola fascia (niente baffi) nel badge HUD (hud.html, assets/master-badge.png);
+  // icona: sagoma fissa di questo modello nel badge HUD (hud.html, assets/master-badge.png);
   // il tasto dev (solo build DEV) prende la stessa immagine
   {
     const badge = document.getElementById("trunk-badge");
@@ -25180,22 +25111,28 @@ const MasterGear = (function () {
     k = Math.max(0, Math.min(1, k + (want ? dt / 0.3 : -dt / 0.2)));
     root.visible = k > 0.001;
     if (!root.visible) return;
+    browMesh.rotation.x = BROW_DOWN[Companion.look()] || 0;
     // comparsa con un piccolo rimbalzo (easeOutBack), sparizione che si stringe
     const e = want ? 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2) : k * k;
     pop.scale.setScalar(Math.max(0.001, e));
   }
 
-  /* Copia di fascia e baffi (senza palla) per la schermata premio del medioevo
-     (ItemShowcase, 08m), alta/larga 2 unità. Geometrie, materiali e trama sono
+  /* Copia del modello (senza palla) per la schermata premio del medioevo
+     (ItemShowcase, 08m), alta/larga 2 unità. Geometrie, materiali e texture sono
      SUOI: la vetrina li distrugge alla chiusura senza toccare quelli della palla. */
   function buildDisplay() {
-    const tex = weave.clone(); tex.needsUpdate = true;
-    const cloth = clothMat.clone(), hair = hairMat.clone();
-    cloth.normalMap = tex;
-    cloth.addEventListener("dispose", () => tex.dispose());
+    const own = new Map();
+    const matOf = (m) => {
+      if (own.has(m)) return own.get(m);
+      const c = m.clone(), tex = [];
+      for (const s of ["map", "normalMap"]) if (m[s]) { c[s] = m[s].clone(); c[s].needsUpdate = true; tex.push(c[s]); }
+      c.addEventListener("dispose", () => tex.forEach((x) => x.dispose()));
+      own.set(m, c);
+      return c;
+    };
     const inner = new T.Group();
     for (const m of pop.children) {
-      const c = new T.Mesh(m.geometry.clone(), m.material === hairMat ? hair : cloth);
+      const c = new T.Mesh(m.geometry.clone(), matOf(m.material));
       c.position.copy(m.position); c.quaternion.copy(m.quaternion);
       inner.add(c);
     }
@@ -28963,7 +28900,7 @@ const ITEM_GUIDE_TEXT = {
   slingshot: "Tap the screen to aim, then pull the ball to charge the shot!",
   stone:     "This ball is heavier than a normal one, it might come in handy!",
   minigun:   "Hold down to charge and fire, make them pay!",
-  trunk:     "You'll appear where the ball lands. Hit the log to go back!"
+  trunk:     "Drag the marker, then double-tap it to appear there. Hit the log to go back!"
 };
 const itemGuideSeen = new Set();
 function showItemGuide(id) {
@@ -29263,9 +29200,9 @@ if (devMinigunEl) devMinigunEl.addEventListener("click", (e) => {
    #trunk-badge sotto la minigun + anello #trunk-ring che si carica a
    tempo/canestri; a pieno il badge è premibile e accende l'oggetto per
    la finestra attiva SLING_ACTIVE_SECS).
-   EFFETTO (13b-substitution.js): la palla in mano si avvolge in un
-   mini-portale; dove cade, lì si sposta il giocatore, e dove stava resta
-   un tronco nel fumo. Colpendo il tronco si torna indietro. Si consuma
+   EFFETTO (13b-substitution.js): a terra lampeggia un segnalino (13b1) da
+   trascinare; col doppio clic sopra ci si teletrasporta lì, e dove si stava
+   resta un tronco nel fumo. Colpendo il tronco si torna indietro. Si consuma
    al teletrasporto riuscito.
    ============================================================ */
 const devTrunkEl = document.getElementById("devbuy-trunk");
@@ -29475,9 +29412,11 @@ function onDown(e) {
       isGhostMouse(e)) return;
   AudioFX.init(); AudioFX.resume();
   if (level.transitioning) return;      // durante il viaggio nel portale, niente tiri
+  if (NinjaMarker.held()) { e.preventDefault(); return; }     // segnalino del NINJA in mano: gli altri diti aspettano
   if (TwoFingerTap.down(e)) { e.preventDefault(); return; }   // due dita ai lati della palla: ruota delle palle (09b2)
   if (game.camMove && drag.active) return;   // sguardo in corso: gli altri diti/tasti non contano
   if (HoopKit.down(e)) return;          // STAKANOV: canestro smontato, il dito prende i pezzi (10d3)
+  if (NinjaMarker.down(e)) { e.preventDefault(); return; }    // NINJA: segnalino da trascinare, doppio clic = teletrasporto (13b1)
 
   // NEGOZIO: un tocco sullo schermo-inventario apre il primo piano; se è già
   // aperto, un tocco qualsiasi lo chiude. Consuma il tocco (niente tiro/reset).
@@ -29593,6 +29532,7 @@ function tapForNextShot() {
 function onMove(e) {
   if (isGhostMouse(e)) return;
   if (game.invOpen) { e.preventDefault(); return; }   // primo piano schermo: input congelato
+  if (NinjaMarker.move(e)) { e.preventDefault(); return; }    // segnalino del NINJA (13b1)
   // TIMONE afferrato (15f): il trascinamento lo gira
   if (grabbing()) { level.current.grabMove(pointerPos(e)); e.preventDefault(); return; }
   // STAKANOV: il pezzo del canestro segue il dito (10d3)
@@ -29754,6 +29694,7 @@ function dragRelease() {
 function shotCancel() { dragRelease(); drag.arrow = ""; }
 function onUp(e) {
   if (isGhostMouse(e)) return;
+  if (NinjaMarker.up(e)) { e.preventDefault(); return; }      // segnalino del NINJA (13b1)
   FloorMove.noteUp(e);                  // primo tocco del doppio clic: era secco?
   TapTargets.up(pointerPos(e));         // clic su un bersaglio grande (porta oscura del negozio, 05p)
   if (game.invOpen) { e.preventDefault(); return; }   // primo piano schermo: input congelato
@@ -30353,7 +30294,7 @@ function mobileTapStart(e) {
   const t = _mobileTapPoint(e);
   if (!t) return;
   const onHud = e.target instanceof Element && e.target.closest("button, a, input, select, [id$='-badge']");
-  if ((e.touches && e.touches.length > 1) || onHud || _mobileTapBlocked()) {
+  if ((e.touches && e.touches.length > 1) || onHud || NinjaMarker.held() || _mobileTapBlocked()) {
     mobileTap.id = null;
     mobileTap.lastT = 0;
     return;
@@ -37335,26 +37276,26 @@ yield;
    V = in piedi, O = sdraiata (telefono girato). Misure in unità della scheda (w × h);
    parti = rettangoli nel foglio assets/ui/scheda-<v|o>-parti.webp (pixel):
    t<riga>_<livello> tacche, l<riga>_<livello> numero del livello, si/no/giu<prezzo> tasto, c<n> cifre. */
-const SCHEDA_FOTO = {"V":{"w":760,"h":1140,"foglio":[1024,2296],
-"righe":[{"riga":[62,302.0,636,119],
-"tacche":[179.9,380.8,295.0,36.3],
-"livello":[474.8,315.8,77.5,91.4],
-"tasto":[559.1,306.9,133.0,109.2]},{"riga":[62,430.5,636,119],
-"tacche":[179.9,509.3,295.0,36.3],
-"livello":[474.8,444.3,77.5,91.4],
-"tasto":[559.1,435.4,133.0,109.2]},{"riga":[62,559.0,636,119],
-"tacche":[179.9,637.8,295.0,36.3],
-"livello":[474.8,572.8,77.5,91.4],
-"tasto":[559.1,563.9,133.0,109.2]},{"riga":[62,687.5,636,119],
-"tacche":[179.9,766.3,295.0,36.3],
-"livello":[474.8,701.3,77.5,91.4],
-"tasto":[559.1,692.4,133.0,109.2]},{"riga":[62,816.0,636,119],
-"tacche":[179.9,894.8,295.0,36.3],
-"livello":[474.8,829.8,77.5,91.4],
-"tasto":[559.1,820.9,133.0,109.2]},{"riga":[62,944.5,636,119],
-"tacche":[179.9,1023.3,295.0,36.3],
-"livello":[474.8,958.3,77.5,91.4],
-"tasto":[559.1,949.4,133.0,109.2]}],
+const SCHEDA_FOTO = {"V":{"w":760,"h":1314,"foglio":[1024,2176],
+"righe":[{"riga":[62,302.0,636,148],
+"tacche":[180.0,413.1,294.9,31.6],
+"livello":[474.7,330.3,77.5,91.4],
+"tasto":[559.1,321.4,133.0,109.2]},{"riga":[62,459.5,636,148],
+"tacche":[180.0,570.6,294.9,31.6],
+"livello":[474.7,487.8,77.5,91.4],
+"tasto":[559.1,478.9,133.0,109.2]},{"riga":[62,617.0,636,148],
+"tacche":[180.0,728.1,294.9,31.6],
+"livello":[474.7,645.3,77.5,91.4],
+"tasto":[559.1,636.4,133.0,109.2]},{"riga":[62,774.5,636,148],
+"tacche":[180.0,885.6,294.9,31.6],
+"livello":[474.7,802.8,77.5,91.4],
+"tasto":[559.1,793.9,133.0,109.2]},{"riga":[62,932.0,636,148],
+"tacche":[180.0,1043.1,294.9,31.6],
+"livello":[474.7,960.3,77.5,91.4],
+"tasto":[559.1,951.4,133.0,109.2]},{"riga":[62,1089.5,636,148],
+"tacche":[180.0,1200.6,294.9,31.6],
+"livello":[474.7,1117.8,77.5,91.4],
+"tasto":[559.1,1108.9,133.0,109.2]}],
 "punti":{"destra":691,"base":246,"cap":42,"larghezza":98},"chiudi":[664,120,34],
 "parti":{"giu10":[0,0,213,174],
 "giu20":[215,0,213,174],
@@ -37412,142 +37353,142 @@ const SCHEDA_FOTO = {"V":{"w":760,"h":1140,"foglio":[1024,2296],
 "c7":[59,1296,57,98],
 "c8":[118,1296,60,98],
 "c9":[180,1296,57,98],
-"t0_1":[239,1296,472,58],
-"t0_2":[0,1396,472,58],
-"t0_3":[474,1396,472,58],
-"t0_4":[0,1456,472,58],
-"t0_5":[474,1456,472,58],
-"t1_1":[0,1516,472,58],
-"t1_2":[474,1516,472,58],
-"t1_3":[0,1576,472,58],
-"t1_4":[474,1576,472,58],
-"t1_5":[0,1636,472,58],
-"t2_1":[474,1636,472,58],
-"t2_2":[0,1696,472,58],
-"t2_3":[474,1696,472,58],
-"t2_4":[0,1756,472,58],
-"t2_5":[474,1756,472,58],
-"t3_1":[0,1816,472,58],
-"t3_2":[474,1816,472,58],
-"t3_3":[0,1876,472,58],
-"t3_4":[474,1876,472,58],
-"t3_5":[0,1936,472,58],
-"t4_1":[474,1936,472,58],
-"t4_2":[0,1996,472,58],
-"t4_3":[474,1996,472,58],
-"t4_4":[0,2056,472,58],
-"t4_5":[474,2056,472,58],
-"t5_1":[0,2116,472,58],
-"t5_2":[474,2116,472,58],
-"t5_3":[0,2176,472,58],
-"t5_4":[474,2176,472,58],
-"t5_5":[0,2236,472,58]},"cifra":[60,[35.6,23.1,34.3,34.0,37.0,35.0,33.1,32.7,35.2,33.1]]},"O":{"w":1560,"h":740,"foglio":[1536,1582],
-"righe":[{"riga":[62,217.0,712,143],
-"tacche":[205.2,313.3,299.4,40.4],
-"livello":[507.2,235.0,90.3,107.0],
-"tasto":[608.3,224.1,157.4,128.8]},{"riga":[62,370.5,712,143],
-"tacche":[205.2,466.8,299.4,40.4],
-"livello":[507.2,388.5,90.3,107.0],
-"tasto":[608.3,377.6,157.4,128.8]},{"riga":[62,524.0,712,143],
-"tacche":[205.2,620.3,299.4,40.4],
-"livello":[507.2,542.0,90.3,107.0],
-"tasto":[608.3,531.1,157.4,128.8]},{"riga":[786,217.0,712,143],
-"tacche":[929.1,313.3,299.4,40.4],
-"livello":[1231.2,235.0,90.3,107.0],
-"tasto":[1332.3,224.1,157.4,128.8]},{"riga":[786,370.5,712,143],
-"tacche":[929.1,466.8,299.4,40.4],
-"livello":[1231.2,388.5,90.3,107.0],
-"tasto":[1332.3,377.6,157.4,128.8]},{"riga":[786,524.0,712,143],
-"tacche":[929.1,620.3,299.4,40.4],
-"livello":[1231.2,542.0,90.3,107.0],
-"tasto":[1332.3,531.1,157.4,128.8]}],
-"punti":{"destra":1378,"base":154,"cap":50,"larghezza":330},"chiudi":[1454,132,38],
-"parti":{"giu10":[0,0,220,180],
-"giu20":[222,0,220,180],
-"giu30":[444,0,220,180],
-"giu40":[666,0,220,180],
-"giu50":[888,0,220,180],
-"max":[1110,0,220,180],
-"no10":[0,182,220,180],
-"no20":[222,182,220,180],
-"no30":[444,182,220,180],
-"no40":[666,182,220,180],
-"no50":[888,182,220,180],
-"si10":[1110,182,220,180],
-"si20":[0,364,220,180],
-"si30":[222,364,220,180],
-"si40":[444,364,220,180],
-"si50":[666,364,220,180],
-"l0_1":[888,364,126,150],
-"l0_2":[1016,364,126,150],
-"l0_3":[1144,364,126,150],
-"l0_4":[1272,364,126,150],
-"l0_5":[1400,364,126,150],
-"l1_1":[0,546,126,150],
-"l1_2":[128,546,126,150],
-"l1_3":[256,546,126,150],
-"l1_4":[384,546,126,150],
-"l1_5":[512,546,126,150],
-"l2_1":[640,546,126,150],
-"l2_2":[768,546,126,150],
-"l2_3":[896,546,126,150],
-"l2_4":[1024,546,126,150],
-"l2_5":[1152,546,126,150],
-"l3_1":[1280,546,126,150],
-"l3_2":[1408,546,126,150],
-"l3_3":[0,698,126,150],
-"l3_4":[128,698,126,150],
-"l3_5":[256,698,126,150],
-"l4_1":[384,698,126,150],
-"l4_2":[512,698,126,150],
-"l4_3":[640,698,126,150],
-"l4_4":[768,698,126,150],
-"l4_5":[896,698,126,150],
-"l5_1":[1024,698,126,150],
-"l5_2":[1152,698,126,150],
-"l5_3":[1280,698,126,150],
-"l5_4":[1408,698,126,150],
-"l5_5":[0,850,126,150],
-"c0":[128,850,63,102],
-"c1":[193,850,45,102],
-"c2":[240,850,62,102],
-"c3":[304,850,61,102],
-"c4":[367,850,66,102],
-"c5":[435,850,63,102],
-"c6":[500,850,60,102],
-"c7":[562,850,59,102],
-"c8":[623,850,63,102],
-"c9":[688,850,60,102],
-"t0_1":[750,850,419,56],
-"t0_2":[0,1002,419,56],
-"t0_3":[421,1002,419,56],
-"t0_4":[842,1002,419,56],
-"t0_5":[0,1060,419,56],
-"t1_1":[421,1060,419,56],
-"t1_2":[842,1060,419,56],
-"t1_3":[0,1118,419,56],
-"t1_4":[421,1118,419,56],
-"t1_5":[842,1118,419,56],
-"t2_1":[0,1176,419,56],
-"t2_2":[421,1176,419,56],
-"t2_3":[842,1176,419,56],
-"t2_4":[0,1234,419,56],
-"t2_5":[421,1234,419,56],
-"t3_1":[842,1234,419,56],
-"t3_2":[0,1292,419,56],
-"t3_3":[421,1292,419,56],
-"t3_4":[842,1292,419,56],
-"t3_5":[0,1350,419,56],
-"t4_1":[421,1350,419,56],
-"t4_2":[842,1350,419,56],
-"t4_3":[0,1408,419,56],
-"t4_4":[421,1408,419,56],
-"t4_5":[842,1408,419,56],
-"t5_1":[0,1466,419,56],
-"t5_2":[421,1466,419,56],
-"t5_3":[842,1466,419,56],
-"t5_4":[0,1524,419,56],
-"t5_5":[421,1524,419,56]},"cifra":[60,[35.6,23.1,34.3,34.0,37.0,35.0,33.1,32.7,35.2,33.1]]}};
+"t0_1":[239,1296,472,50],
+"t0_2":[0,1396,472,50],
+"t0_3":[474,1396,472,50],
+"t0_4":[0,1448,472,50],
+"t0_5":[474,1448,472,50],
+"t1_1":[0,1500,472,50],
+"t1_2":[474,1500,472,50],
+"t1_3":[0,1552,472,50],
+"t1_4":[474,1552,472,50],
+"t1_5":[0,1604,472,50],
+"t2_1":[474,1604,472,50],
+"t2_2":[0,1656,472,50],
+"t2_3":[474,1656,472,50],
+"t2_4":[0,1708,472,50],
+"t2_5":[474,1708,472,50],
+"t3_1":[0,1760,472,50],
+"t3_2":[474,1760,472,50],
+"t3_3":[0,1812,472,50],
+"t3_4":[474,1812,472,50],
+"t3_5":[0,1864,472,50],
+"t4_1":[474,1864,472,50],
+"t4_2":[0,1916,472,50],
+"t4_3":[474,1916,472,50],
+"t4_4":[0,1968,472,50],
+"t4_5":[474,1968,472,50],
+"t5_1":[0,2020,472,50],
+"t5_2":[474,2020,472,50],
+"t5_3":[0,2072,472,50],
+"t5_4":[474,2072,472,50],
+"t5_5":[0,2124,472,50]},"cifra":[60,[35.6,23.1,34.3,34.0,37.0,35.0,33.1,32.7,35.2,33.1]]},"O":{"w":1560,"h":740,"foglio":[1536,1268],
+"righe":[{"riga":[62,202,712,151],
+"tacche":[188.6,322.1,346.5,30.0],
+"livello":[535.9,229.2,81.8,96.7],
+"tasto":[626.0,219.6,141.3,115.9]},{"riga":[62,359,712,151],
+"tacche":[188.6,479.2,346.5,30.0],
+"livello":[535.9,386.2,81.8,96.7],
+"tasto":[626.0,376.6,141.3,115.9]},{"riga":[62,516,712,151],
+"tacche":[188.6,636.2,346.5,30.0],
+"livello":[535.9,543.2,81.8,96.7],
+"tasto":[626.0,533.6,141.3,115.9]},{"riga":[786,202,712,151],
+"tacche":[912.6,322.1,346.5,30.0],
+"livello":[1259.9,229.2,81.8,96.7],
+"tasto":[1350.0,219.6,141.3,115.9]},{"riga":[786,359,712,151],
+"tacche":[912.6,479.2,346.5,30.0],
+"livello":[1259.9,386.2,81.8,96.7],
+"tasto":[1350.0,376.6,141.3,115.9]},{"riga":[786,516,712,151],
+"tacche":[912.6,636.2,346.5,30.0],
+"livello":[1259.9,543.2,81.8,96.7],
+"tasto":[1350.0,533.6,141.3,115.9]}],
+"punti":{"destra":1378,"base":150,"cap":50,"larghezza":330},"chiudi":[1454,132,38],
+"parti":{"giu10":[0,0,198,162],
+"giu20":[200,0,198,162],
+"giu30":[400,0,198,162],
+"giu40":[600,0,198,162],
+"giu50":[800,0,198,162],
+"max":[1000,0,198,162],
+"no10":[1200,0,198,162],
+"no20":[0,164,198,162],
+"no30":[200,164,198,162],
+"no40":[400,164,198,162],
+"no50":[600,164,198,162],
+"si10":[800,164,198,162],
+"si20":[1000,164,198,162],
+"si30":[1200,164,198,162],
+"si40":[0,328,198,162],
+"si50":[200,328,198,162],
+"l0_1":[400,328,114,136],
+"l0_2":[516,328,114,136],
+"l0_3":[632,328,114,136],
+"l0_4":[748,328,114,136],
+"l0_5":[864,328,114,136],
+"l1_1":[980,328,114,136],
+"l1_2":[1096,328,114,136],
+"l1_3":[1212,328,114,136],
+"l1_4":[1328,328,114,136],
+"l1_5":[0,492,114,136],
+"l2_1":[116,492,114,136],
+"l2_2":[232,492,114,136],
+"l2_3":[348,492,114,136],
+"l2_4":[464,492,114,136],
+"l2_5":[580,492,114,136],
+"l3_1":[696,492,114,136],
+"l3_2":[812,492,114,136],
+"l3_3":[928,492,114,136],
+"l3_4":[1044,492,114,136],
+"l3_5":[1160,492,114,136],
+"l4_1":[1276,492,114,136],
+"l4_2":[1392,492,114,136],
+"l4_3":[0,630,114,136],
+"l4_4":[116,630,114,136],
+"l4_5":[232,630,114,136],
+"l5_1":[348,630,114,136],
+"l5_2":[464,630,114,136],
+"l5_3":[580,630,114,136],
+"l5_4":[696,630,114,136],
+"l5_5":[812,630,114,136],
+"c0":[928,630,63,102],
+"c1":[993,630,45,102],
+"c2":[1040,630,62,102],
+"c3":[1104,630,61,102],
+"c4":[1167,630,66,102],
+"c5":[1235,630,63,102],
+"c6":[1300,630,60,102],
+"c7":[1362,630,59,102],
+"c8":[1423,630,63,102],
+"c9":[0,768,60,102],
+"t0_1":[62,768,485,42],
+"t0_2":[549,768,485,42],
+"t0_3":[1036,768,485,42],
+"t0_4":[0,872,485,42],
+"t0_5":[487,872,485,42],
+"t1_1":[974,872,485,42],
+"t1_2":[0,916,485,42],
+"t1_3":[487,916,485,42],
+"t1_4":[974,916,485,42],
+"t1_5":[0,960,485,42],
+"t2_1":[487,960,485,42],
+"t2_2":[974,960,485,42],
+"t2_3":[0,1004,485,42],
+"t2_4":[487,1004,485,42],
+"t2_5":[974,1004,485,42],
+"t3_1":[0,1048,485,42],
+"t3_2":[487,1048,485,42],
+"t3_3":[974,1048,485,42],
+"t3_4":[0,1092,485,42],
+"t3_5":[487,1092,485,42],
+"t4_1":[974,1092,485,42],
+"t4_2":[0,1136,485,42],
+"t4_3":[487,1136,485,42],
+"t4_4":[974,1136,485,42],
+"t4_5":[0,1180,485,42],
+"t5_1":[487,1180,485,42],
+"t5_2":[974,1180,485,42],
+"t5_3":[0,1224,485,42],
+"t5_4":[487,1224,485,42],
+"t5_5":[974,1224,485,42]},"cifra":[60,[35.6,23.1,34.3,34.0,37.0,35.0,33.1,32.7,35.2,33.1]]}};
 
 yield;
 /* ============================================================
@@ -40452,7 +40393,7 @@ const MenuArt = (function () {
   function hiddenForBackdrop() {
     return [ballMesh, ballHandsGroup, ballFireGroup, blobShadow, heightLine, reticle, aimDots,
             minigunFxGroup, puGroup, puFireGroup, puFireEmbers.points, puMagGroup, puWideGroup, puTriGroup,
-            Companion.group, BallUltimate.aura, Substitution.aura, NinjaSmoke.mesh];
+            Companion.group, BallUltimate.aura, Substitution.aura, NinjaSmoke.mesh, NinjaMarker.sprite];
   }
 
   /* Chiamata dal loop (MainMenu.blocking) al posto di un frame normale. */
@@ -41188,7 +41129,7 @@ function loop(now) {
   updateBallHands();
   Jetpack.update(dt);        // guanti a reazione sulle mani, fiamme e scintille (08l): dopo le mani
   Companion.update(dt, t);   // compagno di viaggio accanto al giocatore (08k)
-  MasterGear.update(dt, t);  // fascia e baffi da maestro sulla palla a sostituzione carica (08k4)
+  MasterGear.update(dt, t);  // capelli, sopracciglia e barba da maestro sulla palla a sostituzione carica (08k4)
   Stakanov.update(dt, t);    // Stakanov (08k5): tasto dev
   Crono.update(dt, t);       // Crono (08k6): frecce accese, tasto dev
   Ghennon.update(dt, t);     // Ghennon (08k7): tasto dev
@@ -41722,13 +41663,14 @@ yield;
       L'AURA DIMENSIONALE blu qui sotto NON si accende più con la
       sostituzione (richiesta dell'utente, 2026-12-15): resta solo per il
       finale del prologo (forceAura);
-   2. appena la palla parte una nuvola di fumo (fatta in Unreal) scoppia
-      IN FACCIA al giocatore (NinjaSmoke, 13b2) e, quando copre la vista
-      (JUMP_AT), il giocatore va al punto di arrivo (sezione PUNTO DI
-      ARRIVO: punto laterale a caso a 4 m dal canestro; il cerchio verde
-      che lo mostrava è stato tolto per sempre, 2026-12-18), nuova
-      postazione (setPlayerSpot, 01-config.js): la visuale si rigira
-      verso il canestro e il fumo si dirada;
+   2. acceso, a terra lampeggia un SEGNALINO con la freccia in giù (NinjaMarker,
+      13b1): si trascina dove si vuole e col doppio clic sopra ci si
+      teletrasporta lì (utente 2026-12-26; prima si saltava al lancio della
+      palla, in un punto a caso). Al doppio clic una nuvola di fumo (fatta in
+      Unreal) scoppia IN FACCIA al giocatore (NinjaSmoke, 13b2) e, quando copre
+      la vista (JUMP_AT), il giocatore va sul segnalino, nuova postazione
+      (setPlayerSpot, 01-config.js): la visuale si rigira verso il canestro e
+      il fumo si dirada;
    3. nel punto esatto in cui stava il giocatore nasce una nuvola di fumo
       e dal fumo spunta un TRONCO;
    4. colpendo il tronco con la palla si torna lì (fumo solo dove sparisci,
@@ -41747,14 +41689,13 @@ yield;
    negozio, garage, cortile del medioevo, discoteca solo quando tutti
    i ballerini sono usciti dalla porta) = [xMin, xMax, zMin, zMax] in coordinate
    fisiche, la zona di pavimento piatto in cui il giocatore può stare.
-   Fuori da lì il badge risponde "NOT HERE!".
+   Fuori da lì, o senza canestro in scena (negozio), il badge risponde "NOT HERE!".
    ============================================================ */
 
 const Substitution = (function () {
   const LOG_H = 0.4;                          // tronco (−60% rispetto alla "controfigura" da 1 m)
   const LOG_R = LOG_H / (2 * 0.91);           // raggio (stesse proporzioni del modello)
 
-  let primed = false;                // la palla era in mano col mini-portale acceso
   let log = null;                    // tronco in scena (costruito al primo uso)
   let away = false;                  // giocatore spostato dal salto (l'hub non lo rimette sul binario)
   const JUMP_AT = 0.18;              // s dallo scoppio del fumo in faccia al salto (vista già coperta)
@@ -41770,7 +41711,8 @@ const Substitution = (function () {
     const m = level.current;
     return (m && m.substBounds) || null;
   }
-  function allowed() { return !!bounds(); }
+  // il canestro c'è davvero (non parcheggiato sotto la scena: negozio)
+  function allowed() { return hoop.y > 0 && !!bounds(); }
 
   /* =========================================================
      AURA DIMENSIONALE ATTORNO ALLA PALLA
@@ -42105,11 +42047,11 @@ const Substitution = (function () {
   /* Nuvola raccolta sul punto ESATTO (x, z) in cui stava il giocatore:
      nasce stretta nella colonna del corpo (un terzo degli sbuffi giù a
      terra, dove spunta il tronco) e si allarga appena. */
-  function puff(x, z) {
+  function puff(x, z, y) {
     const p = puffs.find((q) => !q.g.visible) || puffs[0];
     p.t = 0;
     p.g.visible = true;
-    p.g.position.set(x, 0, -z);
+    p.g.position.set(x, y || 0, -z);
     p.parts.forEach((q, i) => {
       const a = Math.random() * Math.PI * 2, r = Math.random() * 0.12;
       const y = i % 3 === 0 ? 0.08 + Math.random() * 0.3 : 0.3 + Math.random() * 1.3;
@@ -42143,39 +42085,13 @@ const Substitution = (function () {
     }
   }
 
-  /* =========================================================
-     PUNTO DI ARRIVO — il CERCHIO VERDE che lo mostrava a terra è stato
-     TOLTO PER SEMPRE (utente 2026-12-18): resta solo il punto, invisibile.
-     Sta su una linea parallela al tabellone a ZONE_DIST dal canestro e,
-     ogni volta che il potere si accende, sceglie a caso un punto fra
-     −ZONE_SPAN e +ZONE_SPAN (la corsa del vecchio binario, ±7,5 m), sempre
-     dentro la zona calpestabile (substBounds). Al lancio il giocatore va lì.
-     ========================================================= */
-  const ZONE_R = 1.25;                        // margine dai bordi della zona calpestabile (m)
-  const ZONE_DIST = 4;                        // distanza della linea dal canestro (m)
-  const ZONE_SPAN = 7.5;                      // corsa laterale (m), come il binario
-  const zoneAt = { x: 0, z: 0 };              // punto scelto all'accensione
+  /* ---- SEGNALINO (13b1): nasce a ogni accensione davanti a dove si guarda ---- */
   let wasOn = false;
-
-  // il canestro c'è davvero (non parcheggiato sotto la scena: negozio)
-  function hasZone() { return hoop.y > 0 && !!bounds(); }
-  function rollZone() {
-    const b = bounds();
-    let x = hoop.x + (Math.random() * 2 - 1) * ZONE_SPAN;
-    let z = hoop.z - ZONE_DIST;
-    if (b) {
-      x = Math.max(b[0] + ZONE_R, Math.min(b[1] - ZONE_R, x));
-      z = Math.max(b[2] + ZONE_R, Math.min(b[3] - ZONE_R, z));
-    }
-    zoneAt.x = x; zoneAt.z = z;
-  }
-  function zoneCX() { return zoneAt.x; }
-  function zoneCZ() { return zoneAt.z; }
-
-  function updateZone() {
-    const on = game.trunkOn && hasZone();
-    if (on && !wasOn) rollZone();             // nuovo punto a ogni accensione
+  function updateMarker(t) {
+    const on = game.trunkOn && allowed();
+    if (on && !wasOn) NinjaMarker.place(bounds());
     wasOn = on;
+    NinjaMarker.update(t, on && jumpT < 0 && !game.menuOpen && !DialogCam.busy());
   }
 
   /* =========================================================
@@ -42220,30 +42136,31 @@ const Substitution = (function () {
   }
 
   // sposta il giocatore: postazione + visuale riallineata (niente scie di lerp)
-  function moveTo(x, z, yaw) {
-    setPlayerSpot(x, 0, z, yaw);
+  function moveTo(x, z, yaw, y = 0) {
+    setPlayerSpot(x, y, z, yaw);
     game.viewYaw = game.camBaseYaw = 0;
     game.viewPitch = game.camBasePitch = 0;
-    camTargetCur.set(playerSpot.on ? x : hoop.x * 0.6, VIEW_LOOK_Y, (playerSpot.on ? -z : 0) - 4.8);
+    camTargetCur.set(playerSpot.on ? x : hoop.x * 0.6, VIEW_LOOK_Y + y, (playerSpot.on ? -z : 0) - 4.8);
     game.fovKick = 1;
     game.shake = Math.max(game.shake, 0.6);
   }
 
-  /* Teletrasporto AL LANCIO (utente 2026-12-17): appena la palla parte col
-     potere acceso il giocatore va subito al punto di arrivo (scelto a caso
-     all'accensione, rollZone; niente più cerchio verde a terra). Non serve più che la palla
-     tocchi terra. Senza punto di arrivo (canestro parcheggiato o fuori zona) non
-     succede nulla e l'oggetto resta acceso. */
+  /* Doppio clic sul segnalino (13b1): fumo in faccia, e a vista coperta il salto. */
+  function teleport() {
+    if (jumpT >= 0 || !game.trunkOn || !allowed()) return;
+    NinjaSmoke.burst();
+    jumpT = JUMP_AT;
+  }
+
+  /* Il salto vero: il giocatore va dov'è il segnalino. */
   function jump() {
-    const b = bounds();
-    if (!b || !hasZone()) return;
-    const x = Math.max(b[0], Math.min(b[1], zoneCX()));
-    const z = Math.max(b[2], Math.min(b[3], zoneCZ()));
+    if (!allowed()) return;
+    const { x, y, z } = NinjaMarker.at;
     // nel punto esatto in cui sparisce il giocatore: fumo, e dal fumo il tronco
     // (già spostato da un salto precedente → il tronco resta al punto di partenza)
-    puff(playerSpot.x, playerSpot.z);
+    puff(playerSpot.x, playerSpot.z, playerSpot.y);
     if (!away) placeLog(playerSpot.x, playerSpot.z, playerSpot.yaw);
-    moveTo(x, z, yawToHoop(x, z));
+    moveTo(x, z, yawToHoop(x, z), y);
     away = true;
     awayT = DURATA;                           // parte la durata del potenziamento
     backT = -1;
@@ -42281,7 +42198,7 @@ const Substitution = (function () {
      nasce solo dove sparisce il giocatore, il tronco sparisce. */
   function goBack() {
     awayT = backT = -1;
-    puff(playerSpot.x, playerSpot.z);
+    puff(playerSpot.x, playerSpot.z, playerSpot.y);
     hideLog();
     away = false;
     moveTo(logAt.x, logAt.z, logAt.yaw);
@@ -42290,7 +42207,7 @@ const Substitution = (function () {
 
   /* Ritorno istantaneo a casa, senza effetti (cambio dimensione, slot, menù). */
   function snapHome() {
-    primed = false; away = false;
+    away = false;
     jumpT = awayT = backT = -1;
     NinjaSmoke.clear();
     hideLog();
@@ -42304,16 +42221,6 @@ const Substitution = (function () {
   function update(dt, t) {
     // menù aperto → a casa; non durante la dissolvenza, quando l'hub rimette il giocatore sul binario
     if (game.menuOpen && !MainMenu.isClosing() && (playerSpot.on || logT >= 0 || (log && log.visible))) snapHome();
-    // tiro partito col potere acceso → fumo in faccia, e a vista coperta il salto
-    if (ball.state === "ready") {
-      primed = game.trunkOn && allowed();
-    } else if (primed && ball.state === "flying" && level.shotId > 0) {
-      primed = false;
-      if (game.trunkOn && bounds() && hasZone()) {
-        NinjaSmoke.burst();
-        jumpT = JUMP_AT;
-      }
-    }
     if (jumpT >= 0 && (jumpT -= dt) < 0) jump();
     // durata finita → stesso fumo in faccia del salto, e a vista coperta il ritorno
     if (awayT >= 0 && !game.menuOpen && (awayT -= dt) < 0) {
@@ -42323,20 +42230,200 @@ const Substitution = (function () {
     if (backT >= 0 && (backT -= dt) < 0) { if (away) goBack(); else backT = -1; }
     NinjaSmoke.update(dt);
     updateAura(dt, t);
-    updateZone();
+    updateMarker(t);
     updatePuffs(dt);
     updateLog(dt);
   }
 
   // aura: anche fuori, lo sfondo del menù la nasconde (11e-menu, hiddenForBackdrop)
-  return { allowed, collide, snapHome, update, yawToHoop, forceAura, aura, away: () => away };
+  return { allowed, teleport, collide, snapHome, update, yawToHoop, forceAura, aura, away: () => away };
+})();
+
+yield;
+/* ============================================================
+   SEGNALINO DEL NINJA — dove ci si teletrasporta (2026-12-26)
+   ------------------------------------------------------------
+   Richiesta dell'utente: acceso il NINJA compare a terra un segnalino
+   LAMPEGGIANTE con una freccia che punta verso il basso. Si TRASCINA sul
+   pavimento col dito (o col mouse), resta dove lo si lascia e col DOPPIO
+   CLIC sopra il giocatore si teletrasporta lì (Substitution.teleport, 13b:
+   è lì che parte la nebbia). Prima si saltava da soli al lancio della palla.
+
+   La punta tocca il punto esatto di arrivo. Da lontano il segnalino si
+   ingrandisce, così resta visibile e facile da prendere. Non esce mai dalla
+   zona calpestabile del livello (substBounds) e segue la quota del terreno
+   (prato del medioevo). Mentre lo si tiene smette di lampeggiare.
+
+   NinjaMarker.place(b)       lo mette davanti a dove si guarda, dentro la zona b
+   NinjaMarker.update(t, on)  lampeggio; on = si vede
+   NinjaMarker.down/move/up(e) dito (09-input_2): true = il tocco è suo
+   NinjaMarker.held()         è in mano · NinjaMarker.at = { x, y, z } fisiche
+   ============================================================ */
+const NinjaMarker = (function () {
+  const H = 0.85;                    // m: altezza fino a NEAR metri di distanza
+  const NEAR = 5;                    // m: oltre, cresce con la distanza (e lì davanti nasce)
+  const BLINK = 1.5;                 // lampeggi al secondo
+  const HIT_PX = 44;                 // raggio minimo della presa (px)
+  const TAP_PX = 12;                 // oltre è un trascinamento, non un clic
+  const TAP_MS = 350;                // clic più lungo = non è un clic
+  const DBL_MS = 400;                // tempo massimo fra i due clic
+
+  /* goccia scura col bordo ambra (colore del NINJA) e la freccia in giù */
+  const CW = 256, CH = 320;
+  const tex = (() => {
+    const c = makeCanvas(CW, CH), g = c.getContext("2d");
+    const cx = CW / 2, cy = 118, r = 100, a = 0.62;       // a = apertura della punta (rad dalla verticale)
+    g.beginPath();
+    g.arc(cx, cy, r, Math.PI / 2 + a, Math.PI / 2 - a);
+    g.lineTo(cx, CH - 14);
+    g.closePath();
+    g.lineJoin = "round";
+    g.fillStyle = "#17130f"; g.fill();
+    g.lineWidth = 16; g.strokeStyle = "#ffb65c"; g.stroke();
+    g.beginPath();
+    g.moveTo(cx - 20, 52); g.lineTo(cx + 20, 52); g.lineTo(cx + 20, 116); g.lineTo(cx + 58, 116);
+    g.lineTo(cx, 188);
+    g.lineTo(cx - 58, 116); g.lineTo(cx - 20, 116);
+    g.closePath();
+    g.fillStyle = "#fff1d8"; g.fill();
+    return canvasTexture(c, true);
+  })();
+  const sprite = new T.Sprite(new T.SpriteMaterial({
+    map: tex, transparent: true, depthWrite: false, toneMapped: false, fog: false
+  }));
+  sprite.center.set(0.5, 14 / CH);   // la punta sta sul punto di arrivo
+  sprite.renderOrder = 9;
+  sprite.visible = false;
+  scene.add(sprite);
+  ShaderWarm.warm([sprite]);
+
+  const at = { x: 0, y: 0, z: 0 };   // coordinate fisiche (z = −z di three)
+  let B = null;                      // zona calpestabile [xMin, xMax, zMin, zMax]
+  let held = false, moved = false, fingerId = null;
+  let downT = 0, x0 = 0, y0 = 0;     // presa
+  let offX = 0, offY = 0;            // punta − dito (px): prendendolo non salta
+  let lastTap = -1e9;                // fine dell'ultimo clic secco
+  const _p = new T.Vector3(), _d = new T.Vector3();
+
+  // quota del terreno: alcuni livelli guardano anche l'altezza della palla (palco del garage)
+  function groundY(x, z) {
+    const by = ball.y;
+    ball.y = -1e3;
+    const g = groundInfo(x, z);
+    ball.y = by;
+    return g && !g.water ? g.y : 0;
+  }
+  function setAt(x, z) {
+    at.x = Math.max(B[0], Math.min(B[1], x));
+    at.z = Math.max(B[2], Math.min(B[3], z));
+    at.y = groundY(at.x, at.z);
+    sprite.position.set(at.x, at.y + 0.02, -at.z);
+  }
+  function place(b) {
+    B = b;
+    held = false; lastTap = -1e9;
+    camera.getWorldDirection(_d);
+    const l = Math.hypot(_d.x, _d.z) || 1;
+    setAt(camera.position.x + _d.x / l * NEAR, -camera.position.z - _d.z / l * NEAR);
+  }
+
+  const size = () => H * Math.max(1, camera.position.distanceTo(sprite.position) / NEAR);
+
+  function update(t, on) {
+    sprite.visible = on;
+    if (!on) { held = false; return; }
+    const h = size();
+    sprite.scale.set(h * CW / CH, h, 1);
+    // lampeggio morbido; in mano resta acceso
+    sprite.material.opacity = held ? 1 : 0.6 + 0.4 * Math.cos(t * Math.PI * 2 * BLINK);
+  }
+
+  /* ---- dito ---- */
+  function toScreen(y) {             // punto sopra la punta, a quota y → pixel (null = dietro la camera)
+    _p.set(sprite.position.x, sprite.position.y + y, sprite.position.z).project(camera);
+    if (_p.z > 1) return null;
+    return { x: (_p.x * 0.5 + 0.5) * window.innerWidth, y: (-_p.y * 0.5 + 0.5) * window.innerHeight };
+  }
+  function hits(p) {
+    camera.updateMatrixWorld();
+    const h = size(), a = toScreen(0), b = toScreen(h);
+    if (!a || !b) return null;
+    const vx = b.x - a.x, vy = b.y - a.y, l2 = vx * vx + vy * vy || 1;
+    const k = Math.max(0, Math.min(1, ((p.x - a.x) * vx + (p.y - a.y) * vy) / l2));
+    const d = Math.hypot(p.x - a.x - vx * k, p.y - a.y - vy * k);
+    return d <= Math.max(HIT_PX, Math.sqrt(l2) * 0.4) ? a : null;
+  }
+  // punto dello schermo → pavimento (sopra l'orizzonte: il più lontano possibile)
+  function dragTo(px, py) {
+    camera.updateMatrixWorld();
+    const o = camera.position;
+    _d.set(px / window.innerWidth * 2 - 1, 1 - py / window.innerHeight * 2, 0.5).unproject(camera).sub(o).normalize();
+    const dy = Math.min(_d.y, -0.03);
+    let y = at.y, x = at.x, z = at.z;
+    for (let i = 0; i < 4; i++) {    // terreno in salita: si riaggiusta la quota
+      const k = Math.max(0, o.y - y) / -dy;
+      x = Math.max(B[0], Math.min(B[1], o.x + _d.x * k));
+      z = Math.max(B[2], Math.min(B[3], -o.z - _d.z * k));
+      y = groundY(x, z);
+    }
+    setAt(x, z);
+  }
+  // il tocco che lo tiene (mouse: l'evento stesso); null = un altro dito
+  function mine(e, list) {
+    if (!list) return e;
+    for (const t of list) if (t.identifier === fingerId) return t;
+    return null;
+  }
+
+  function down(e) {
+    if (held) return true;           // un altro dito: aspetta
+    if (!sprite.visible || drag.active || !isFieldPress(e)) return false;
+    const t = e.changedTouches ? e.changedTouches[0] : e, p = { x: t.clientX, y: t.clientY };
+    if (ball.state === "ready" && !game.minigunOn) {     // la palla in mano gli sta davanti: vince lei
+      const s = ballScreen();
+      if (!s.behind && Math.hypot(p.x - s.x, p.y - s.y) <= s.r) return false;
+    }
+    const tip = hits(p);
+    if (!tip) return false;
+    held = true; moved = false;
+    fingerId = e.changedTouches ? t.identifier : null;
+    downT = performance.now();
+    x0 = p.x; y0 = p.y;
+    offX = tip.x - p.x; offY = tip.y - p.y;
+    return true;
+  }
+  function move(e) {
+    if (!held) return false;
+    const t = mine(e, e.touches);
+    if (!t) return true;
+    if (!moved) {
+      if (Math.hypot(t.clientX - x0, t.clientY - y0) < TAP_PX) return true;
+      moved = true;
+      offX -= t.clientX - x0; offY -= t.clientY - y0;     // parte da fermo, senza scatto
+    }
+    dragTo(t.clientX + offX, t.clientY + offY);
+    return true;
+  }
+  function up(e) {
+    if (!held) return false;
+    if (!mine(e, e.changedTouches)) return true;
+    held = false;
+    const now = performance.now();
+    if (moved || e.type === "touchcancel" || now - downT > TAP_MS) { lastTap = -1e9; return true; }
+    if (now - lastTap < DBL_MS) { lastTap = -1e9; Substitution.teleport(); }
+    else lastTap = now;
+    return true;
+  }
+
+  return { place, update, down, move, up, held: () => held, at, sprite };
 })();
 
 yield;
 /* ============================================================
    FUMO DEL NINJA IN FACCIA — animazione di attivazione (2026-12-17)
    ------------------------------------------------------------
-   Richiesta dell'utente: appena la palla parte col NINJA acceso, la
+   Richiesta dell'utente: appena parte il teletrasporto (dal 2026-12-26 col
+   doppio clic sul segnalino, 13b1; prima al lancio della palla), la
    nuvola di fumo scoppia DIRETTAMENTE IN FACCIA al giocatore; il
    salto al punto di arrivo avviene come prima (Substitution.jump, 13b)
    mentre il fumo copre la vista, poi il fumo si dirada sulla nuova
@@ -62278,7 +62365,10 @@ const spaceLevel = (function () {
   // fila, poi coppie affiancate basse/alte.)
   const FIN_AHEAD = 45;                          // m: a questa distanza davanti a te il prossimo si apre
   const FIN_Z0 = LAST_RED_Z - 36;                // il primo: lontano dalla soglia quanto RED_SPOTS[0] dalla partenza
-  const FIN_END = CYAN_C.z + 16;                 // l'ultimo: poco prima del portale celeste
+  // l'ultimo: PRIMA dell'aggancio al portale celeste (2026-12-26, richiesta
+  // utente): quando la visuale si centra da sola i portali rossi sono già tutti
+  // alle spalle, e da lì in poi non esce più nessun alieno (spawnAlien)
+  const FIN_END = CYAN_C.z + CYAN_LOCK + RED_R;
   const lineY = (z) => 1.7 + (CYAN_C.y - 1.7) * (z + 8) / (CYAN_C.z + 8);   // quota della rotta (partenza → celeste)
   const RED_FINAL = RED_SPOTS.slice(0, RED_N).map(([x, y, z]) => {
     const fz = FIN_Z0 + (FIN_END - FIN_Z0) * (z - RED_SPOTS[0][2]) / (LAST_RED_Z - RED_SPOTS[0][2]);
@@ -63283,7 +63373,7 @@ const spaceLevel = (function () {
       // uno alla volta, in ordine lungo la fila, man mano che ti avvicini
       if (finT >= 0) finT += dt;
       else if (pastLastRed()) finT = 0;
-      if (finT >= finNext && finT >= 0) {
+      if (finT >= finNext && finT >= 0 && !cyanLock.on) {   // agganciati al celeste: non se ne aprono più
         const r = pickFinal();
         if (r) { r.at = finT; finNext = finT + RED_GAP; }
       }
@@ -63502,6 +63592,7 @@ const spaceLevel = (function () {
   // portale rosso (force: quel portale, appena apparso — uscita fuori dal
   // tetto; true se è uscito)
   function spawnAlien(force) {
+    if (cyanLock.on) return false;                // agganciati al portale celeste: non esce più nessuno
     if (!force && alienBusy() >= (alienK() === ALIEN_K_FINAL ? capFinal() : capPath())) return false;
     const a = aliens.find((q) => q.state === "idle");
     const r = a && (force || pickRed());
@@ -63793,7 +63884,9 @@ const spaceLevel = (function () {
         // (è fuori dalla visuale, che guarda sempre avanti); idem se, ancora
         // lontano, è fuori dall'inquadratura: non può arrivarti addosso di lato
         // senza che tu l'abbia visto
-        if (!inFront(a.pos, _eye) || (!a.fin && dist > VIEW_NEAR && !partlyInView(a.pos, ALIEN_R * a.size))) {
+        // AGGANCIATI AL PORTALE CELESTE (2026-12-26, richiesta utente: "il giocatore
+        // non può evitarli"): spariscono tutti in LEAVE_T s e non colpiscono più
+        if (cyanLock.on || !inFront(a.pos, _eye) || (!a.fin && dist > VIEW_NEAR && !partlyInView(a.pos, ALIEN_R * a.size))) {
           a.homing = false; a.struck = true; a.state = "leave"; a.t = 0;
         }
       }
@@ -70437,7 +70530,7 @@ const medievalLevel = (function () {
     else runTransition(exitLevel, "SCONFITTA…");
   }
 
-  /* PREMIO DEL LIVELLO: il NINJA (fascia nera e baffi, 08k4). Stessa schermata
+  /* PREMIO DEL LIVELLO: il NINJA (capelli, sopracciglia e barba da maestro, 08k4). Stessa schermata
      della mazzafionda del mare; finita, il livello è vinto e si va alla catena di montaggio (20d). */
   function startPrize() {
     bossArena.prizeT = 0;

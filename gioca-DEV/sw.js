@@ -1,9 +1,9 @@
 /* generato da tools/build.mjs */
-const CACHE = "basketverse-dev-vmy4steqf";
+const CACHE = "basketverse-dev-vmy4tyem4";
 const ASSETS = [
   "./index.html",
   "./vendor/three.min.js",
-  "./gioco/gioco.js?h=8016def568",
+  "./gioco/gioco.js?h=4f9087af8c",
   "./manifest.webmanifest",
   "./icon/icon-64.png",
   "./icon/icon-192.png",
@@ -31,10 +31,10 @@ const ASSETS = [
   "./models/stakanov_pelle.glb?h=e501fda775",
   "./models/stregone_pelle.glb?h=45cd884ecc",
   "./models/tifosi_pelle.glb?h=4b2dd63fcd",
-  "./ui/scheda-v.webp?h=14500c7549",
-  "./ui/scheda-v-parti.webp?h=abf0366128",
-  "./ui/scheda-o.webp?h=b9c4029f9f",
-  "./ui/scheda-o-parti.webp?h=cac48d2faf",
+  "./ui/scheda-v.webp?h=7fe645b9a1",
+  "./ui/scheda-v-parti.webp?h=97f0b0560a",
+  "./ui/scheda-o.webp?h=a50ffd37a5",
+  "./ui/scheda-o-parti.webp?h=a02a4b20d1",
   "./ui/minigun-tv.png?h=42a7642d30",
   "./ui/gemma.png?h=2daf26dfa4",
   "./ui/menu-verticale.jpg?h=de24f7ee50",
