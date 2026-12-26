@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#04060a">
 <title>BasketVerse — Prima Persona</title>
 <link rel="preload" as="script" href="vendor/three.min.js">
-<link rel="preload" as="script" href="gioco/gioco.js?h=024c37ded5">
+<link rel="preload" as="script" href="gioco/gioco.js?h=8016def568">
 <link rel="icon" href="icon/icon-64.png">
 <link rel="apple-touch-icon" href="icon/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -849,125 +849,52 @@ window.__BV_ASSETS_ALL.then(function(){window.__BV_ASSETS_DONE=true;},function()
   }
   #statscreen.on { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .28s ease; }
 
-  /* ---- SCHEDA = ARTWORK per la CORNICE + contenuto DINAMICO sopra ----
-     L'immagine (data URI, build.mjs sostituisce ui/statscard.jpg?h=347e4b3afb) fornisce la
-     cornice in cuoio, il canestro, l'emblema e il titolo dorato: tutto ciò che
-     NON cambia. Le statistiche invece sono VERE: un pannello opaco (.ss-list)
-     copre le righe disegnate e ci mette sopra le righe live, che partono da 0 e
-     salgono comprando (buyStat). Anche i PUNTI sono live (.ss-points-live). */
+  /* ---- SCHEDA modellata in 3D in Unreal (BasketVerse_Lab/Script/scheda) ----
+     .ss-card è la foto della scheda intera; sopra, 11b-statscreen.js mette le
+     parti che cambiano (tacche, livello, tasto col prezzo, cifre dei punti)
+     prese dal foglio delle parti. Due versioni: in piedi e, sul telefono girato,
+     sdraiata. Le foto si caricano con .ss-carica (poco dopo l'avvio). */
   .ss-card {
     position: relative; z-index: 2;
-    width: min(430px, 92vw);
-    aspect-ratio: 784 / 1168; max-height: 94vh;
-    background: url("ui/statscard.jpg?h=347e4b3afb") center / contain no-repeat;
-    filter: drop-shadow(0 30px 70px rgba(0,0,0,.7));
+    width: min(430px, 96vw, calc(95vh * 760 / 1140)); aspect-ratio: 760 / 1140;
+    background: center / 100% 100% no-repeat;
+    filter: drop-shadow(0 24px 40px rgba(0,0,0,.7));
     opacity: 0;
     transform: perspective(1200px) rotateX(6deg) translateY(16px) scale(.96);
     transition: transform .34s cubic-bezier(.2,.85,.3,1.05), opacity .3s ease;
   }
   #statscreen.on .ss-card { opacity: 1; transform: perspective(1200px) rotateX(0deg) translateY(0) scale(1); }
+  .ss-carica .ss-card, .ss-carica .ss-row.ss-deny { background-image: url("ui/scheda-v.webp?h=14500c7549"); }
+  .ss-carica .ss-foto { background-image: url("ui/scheda-v-parti.webp?h=abf0366128"); }
+  @media (orientation: landscape) and (max-height: 560px) {
+    .ss-card { width: min(96vw, calc(95vh * 1560 / 740)); aspect-ratio: 1560 / 740; }
+    .ss-carica .ss-card, .ss-carica .ss-row.ss-deny { background-image: url("ui/scheda-o.webp?h=b9c4029f9f"); }
+    .ss-carica .ss-foto { background-image: url("ui/scheda-o-parti.webp?h=cac48d2faf"); }
+  }
+  .ss-foto { position: absolute; display: block; background-repeat: no-repeat; }
+  .ss-foto[hidden] { display: none; }
 
-  /* Zona di chiusura: trasparente, sopra la X disegnata in alto a destra. */
+  /* Zona di chiusura: trasparente, sopra la X in alto a destra. */
   .ss-close {
-    position: absolute; top: 7%; right: 7%; width: 11%; height: 6.8%;
-    background: transparent; border: none; border-radius: 50%;
-    cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform .1s;
+    position: absolute; z-index: 4; padding: 0; background: transparent; border: none; border-radius: 50%;
+    cursor: pointer; -webkit-tap-highlight-color: transparent;
   }
-  .ss-close:active { transform: scale(.9); }
+  .ss-points-live, .ss-points-live b, .ss-list { position: absolute; inset: 0; }
+  .ss-points-live { pointer-events: none; }
+  .ss-row { position: absolute; border-radius: 9px; background-repeat: no-repeat; }
 
-  /* PUNTI live: copre SOLO il numero disegnato "1240" (non la "D" di CARD, che
-     sta appena a sinistra) e mostra game.score reale. Il backing resta stretto e
-     parte opaco solo dopo la D, così la scritta del titolo non viene toccata. */
-  .ss-points-live {
-    position: absolute; top: 14.4%; right: 5.5%; width: 18%; height: 7.2%; z-index: 3;
-    display: flex; align-items: center; justify-content: flex-end; padding: 0 6px;
-    background: linear-gradient(90deg, rgba(9,11,17,0), #090b11 8%);
-  }
-  .ss-points-live b {
-    font: 900 clamp(22px, 6.4vw, 33px)/1 "Segoe UI Black", "Arial Black", system-ui, sans-serif;
-    font-variant-numeric: tabular-nums;
-    background: linear-gradient(180deg, #fff4cf, #f2ae32 60%, #b06f16);
-    -webkit-background-clip: text; background-clip: text; color: transparent;
-    filter: drop-shadow(0 1px 2px rgba(0,0,0,.7));
-  }
-
-  /* Pannello opaco che copre le righe disegnate e contiene le righe VERE.
-     Il bordo inferiore resta sopra la cornice in cuoio così l'ultima riga (SWAY)
-     non sfora dai bordi della card. */
-  .ss-list {
-    position: absolute; left: 7.5%; right: 7.5%; top: 25.6%; bottom: 8.4%; z-index: 3;
-    display: flex; flex-direction: column; gap: 1.3%;
-    border-radius: 14px;
-    background: linear-gradient(180deg, #0c0f16, #070a10);
-  }
-  .ss-row {
-    position: relative; flex: 1 1 0; min-height: 0;
-    display: flex; align-items: center; gap: 3%;
-    padding: 0 3.5%; border-radius: 12px;
-    background:
-      linear-gradient(90deg, color-mix(in srgb, var(--c) 20%, transparent) 0%, rgba(255,255,255,.015) 46%),
-      linear-gradient(180deg, #20242f, #0d1017);
-    border: 1px solid color-mix(in srgb, var(--c) 26%, rgba(255,255,255,.05));
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.07), inset 0 0 18px color-mix(in srgb, var(--c) 12%, transparent);
-  }
-  .ss-ico {
-    flex: 0 0 auto; width: 12%; aspect-ratio: 1; border-radius: 50%;
-    display: flex; align-items: center; justify-content: center; color: var(--c);
-    background: radial-gradient(circle at 50% 34%, color-mix(in srgb, var(--c) 32%, #10131b), #090c13 74%);
-    border: 2px solid color-mix(in srgb, var(--c) 55%, transparent);
-    box-shadow: 0 0 16px color-mix(in srgb, var(--c) 42%, transparent), inset 0 2px 4px rgba(255,255,255,.18), inset 0 -3px 6px rgba(0,0,0,.6);
-  }
-  .ss-ico svg { width: 62%; height: 62%; filter: drop-shadow(0 0 5px color-mix(in srgb, var(--c) 70%, transparent)); }
-  .ss-info { flex: 1 1 auto; min-width: 0; }
-  .ss-name span {
-    font-size: clamp(14px, 4.1vw, 20px); font-weight: 900; letter-spacing: .5px; color: var(--c);
-    text-shadow: 0 0 10px color-mix(in srgb, var(--c) 45%, transparent), 0 2px 2px rgba(0,0,0,.75);
-  }
-  .ss-desc { margin: 1px 0 4px; font-size: clamp(8.5px, 2.4vw, 11px); color: rgba(210,220,238,.7); line-height: 1.18; }
-  .ss-notches { display: flex; gap: 4px; }
-  .ss-notch {
-    flex: 1; height: 9px; border-radius: 2px; transform: skewX(-18deg);
-    background: rgba(0,0,0,.5);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 24%, rgba(255,255,255,.05)), inset 0 1px 2px rgba(0,0,0,.6);
-    transition: background .2s, box-shadow .2s;
-  }
-  .ss-notch.on {
-    background: linear-gradient(180deg, color-mix(in srgb, var(--c) 82%, #fff), var(--c));
-    box-shadow: 0 0 9px color-mix(in srgb, var(--c) 70%, transparent), inset 0 1px 1px rgba(255,255,255,.45);
-  }
-  .ss-lvl {
-    font-style: normal; flex: 0 0 auto; text-align: center; line-height: 1;
-    display: flex; flex-direction: column; align-items: center; gap: 2px;
-    min-width: 12%; padding: 4px 6px; border-radius: 9px;
-    background: linear-gradient(180deg, rgba(22,26,35,.95), rgba(8,11,17,.98));
-    border: 1.5px solid color-mix(in srgb, var(--c) 60%, transparent);
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.1), 0 0 10px color-mix(in srgb, var(--c) 22%, transparent);
-  }
-  .ss-lvl span { font-size: clamp(8px, 2.2vw, 9.5px); letter-spacing: .5px; color: color-mix(in srgb, var(--c) 70%, #cfd8e6); }
-  .ss-lvl b { font-size: clamp(12px, 3.4vw, 15px); font-weight: 900; color: #fff; font-variant-numeric: tabular-nums; }
-  .ss-lvl.full b { color: #bff5c4; text-shadow: 0 0 8px rgba(120,255,150,.5); }
-  /* COMPRA: costo INCORPORATO nella riga (nessun box ritagliato sopra). È solo
-     la scritta del prezzo, cliccabile per acquistare (buyStat). */
+  /* COMPRA: tasto col prezzo; premuto si abbassa davvero (foto col tasto giù). */
   .ss-next {
-    flex: 0 0 auto; min-width: 14%; text-align: center;
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; line-height: 1.02;
-    padding: 2px 4px; border: none; background: none; font: inherit; color: inherit;
-    cursor: pointer; transition: transform .12s, opacity .2s, filter .2s; -webkit-tap-highlight-color: transparent;
+    padding: 0; border: none; background-color: transparent; cursor: pointer;
+    -webkit-tap-highlight-color: transparent; transition: filter .2s;
   }
-  .ss-next span { font-size: clamp(8px, 2.4vw, 11px); letter-spacing: .3px; color: rgba(206,218,238,.6); }
-  .ss-next b {
-    font-size: clamp(16px, 4.6vw, 22px); font-weight: 900; font-variant-numeric: tabular-nums;
-    background: linear-gradient(180deg, #fff4cf, #f2ae32 62%, #b06f16); -webkit-background-clip: text; background-clip: text; color: transparent;
-    filter: drop-shadow(0 1px 1px rgba(0,0,0,.6));
-  }
-  .ss-next.afford:hover { transform: translateY(-1px); filter: drop-shadow(0 0 8px color-mix(in srgb, var(--c) 45%, transparent)); }
-  .ss-next.afford:active { transform: scale(.92); }
-  .ss-next.poor { opacity: .5; cursor: not-allowed; }
+  .ss-next.afford:hover { filter: brightness(1.15); }
+  .ss-next.afford:active { background-position: var(--giu) !important; }
+  .ss-next.poor { cursor: not-allowed; }
   .ss-next.max { cursor: default; }
-  .ss-next.max b { color: #9dffae; -webkit-text-fill-color: #9dffae; background: none; filter: none; text-shadow: 0 0 12px rgba(120,255,150,.6); }
 
-  @keyframes ssBought { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, #7bd88f 70%, transparent); } 100% { box-shadow: 0 0 0 14px transparent; } }
-  .ss-row.ss-bought { animation: ssBought .55s ease-out; border-color: #7bd88f; }
+  @keyframes ssBought { 0% { box-shadow: 0 0 0 0 rgba(123,216,143,.7); } 100% { box-shadow: 0 0 0 14px transparent; } }
+  .ss-row.ss-bought { animation: ssBought .55s ease-out; }
   @keyframes ssDeny { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-5px); } 40% { transform: translateX(5px); } 60% { transform: translateX(-3px); } 80% { transform: translateX(3px); } }
   .ss-row.ss-deny { animation: ssDeny .42s ease; }
 
@@ -2379,9 +2306,9 @@ html.ball-wheel #slingtoggle, html.ball-wheel #ultsprite { visibility: hidden !i
     </svg>
   </button>
 </div>
-<!-- SCHERMATA NUOVO OGGETTO — MAZZAFIONDA (mare) e MINIGUN (porta oscura del negozio):
+<!-- SCHERMATA NUOVO OGGETTO — MAZZAFIONDA (mare), NINJA (medioevo) e MINIGUN (porta oscura del negozio):
      il titolo lo scrive openItemReward (09-input.js).
-     Il canvas 3D della fionda lo crea e lo distrugge 15e-boat-kraken.js dentro .ir-stage -->
+     Il canvas 3D dell'oggetto lo crea e lo distrugge ItemShowcase (08m) dentro .ir-stage -->
 <div id="itemreward" aria-hidden="true">
   <div class="ir-stage"><div class="ir-rays"></div><div class="ir-halo"></div></div>
   <div class="ir-text">
@@ -2409,15 +2336,13 @@ html.ball-wheel #slingtoggle, html.ball-wheel #ultsprite { visibility: hidden !i
 
 <!-- ============================================================
      SCHEDA DEL GIOCATORE — overlay statistiche (apre/chiude da #statsbtn).
-     Il canestro gigante sullo sfondo e le righe delle stat li costruisce
-     11b-statscreen.js (una volta), poi vengono aggiornati a schermo aperto.
+     Scheda modellata in 3D in Unreal (foto via CSS, game_2.css); righe, tasti e
+     cifre li costruisce 11b-statscreen.js e li aggiorna a schermo aperto.
      ============================================================ -->
-<!-- L'immagine (via CSS) dà cornice/canestro/emblema/titolo; punti e righe delle
-     statistiche sono elementi VERI, dinamici, costruiti da 11b-statscreen.js. -->
 <div id="statscreen" aria-hidden="true">
   <div class="ss-card">
     <button class="ss-close" aria-label="Close"></button>
-    <div class="ss-points-live"><b id="ss-pointsnum">0</b></div>
+    <div class="ss-points-live"><b id="ss-pointsnum" role="img"></b></div>
     <div class="ss-list"></div>
   </div>
 </div>
@@ -2649,6 +2574,6 @@ html.ball-wheel #slingtoggle, html.ball-wheel #ultsprite { visibility: hidden !i
   </div>
 </div>
 <script src="vendor/three.min.js"></script>
-<script src="gioco/gioco.js?h=024c37ded5"></script>
+<script src="gioco/gioco.js?h=8016def568"></script>
 <script>if("serviceWorker" in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));</script>
 </body></html>

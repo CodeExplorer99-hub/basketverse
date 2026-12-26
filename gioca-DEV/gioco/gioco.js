@@ -390,7 +390,7 @@ function giftShots(n = 1) {
    pool non scende (spendShot esce subito) e il contatore in alto mostra il
    simbolo ∞ al posto del numero; usciti dal frangente riappare il totale che
    il giocatore aveva. Oggi: il negozio, la SFIDA 1 vs 1 (a tempo fisso), la boss fight del
-   MEDIOEVO e i livelli di INTERMEZZO (hub/palestra, techno: hook
+   MEDIOEVO e i livelli di INTERMEZZO (hub/palestra, techno, catena di montaggio: hook
    infiniteShots del livello). Per aggiungere un nuovo
    frangente in futuro, basta estendere questa condizione: è l'UNICO punto che
    definisce "adesso i tiri sono infiniti", così regola e simbolo restano
@@ -25185,7 +25185,32 @@ const MasterGear = (function () {
     pop.scale.setScalar(Math.max(0.001, e));
   }
 
-  return { group: root, update };
+  /* Copia di fascia e baffi (senza palla) per la schermata premio del medioevo
+     (ItemShowcase, 08m), alta/larga 2 unità. Geometrie, materiali e trama sono
+     SUOI: la vetrina li distrugge alla chiusura senza toccare quelli della palla. */
+  function buildDisplay() {
+    const tex = weave.clone(); tex.needsUpdate = true;
+    const cloth = clothMat.clone(), hair = hairMat.clone();
+    cloth.normalMap = tex;
+    cloth.addEventListener("dispose", () => tex.dispose());
+    const inner = new T.Group();
+    for (const m of pop.children) {
+      const c = new T.Mesh(m.geometry.clone(), m.material === hairMat ? hair : cloth);
+      c.position.copy(m.position); c.quaternion.copy(m.quaternion);
+      inner.add(c);
+    }
+    // gira attorno all'asse della palla: x e z restano 0, si centra solo l'altezza
+    inner.updateMatrixWorld(true);
+    const box = new T.Box3().setFromObject(inner), sz = box.getSize(new T.Vector3());
+    inner.position.y = -(box.min.y + box.max.y) / 2;
+    const g = new T.Group(), scaled = new T.Group();
+    scaled.add(inner);
+    scaled.scale.setScalar(2 / Math.max(sz.x, sz.y, sz.z));
+    g.add(scaled);
+    return g;
+  }
+
+  return { group: root, update, buildDisplay };
 })();
 
 yield;
@@ -28599,6 +28624,126 @@ const Jetpack = (function () {
 
 yield;
 /* ============================================================
+   VETRINA DEI PREMI — l'oggetto 3D della schermata "NEW ITEM UNLOCKED,"
+   ------------------------------------------------------------
+   Il modello gira ingrandito sotto una luce da vetrina, con le scritte in
+   sovrimpressione (#itemreward in hud.html, openItemReward in 09-input).
+   La usano: mare → mazzafionda (15e-boat-kraken_2), medioevo → NINJA
+   (20b-medieval-boss_4).
+
+   ItemShowcase.open(titolo, modello)  modello = Object3D largo/alto ~2 unità,
+                                       centrato sull'origine. Passa alla vetrina:
+                                       geometrie e materiali devono essere suoi,
+                                       alla chiusura vengono distrutti
+   ItemShowcase.update(dt)             ogni frame finché è aperta
+   ItemShowcase.close(subito)          subito = senza la dissolvenza
+   ItemShowcase.SECS                   durata standard della schermata
+
+   Il renderer è un contesto WebGL a parte (canvas trasparente sopra lo sfondo
+   CSS): nasce all'apertura e viene DISTRUTTO alla chiusura insieme a canvas e
+   modello, così non resta un secondo contesto aperto per il resto della partita.
+   ============================================================ */
+const ItemShowcase = (function () {
+  const SECS = 5.5;
+  let cur = null;              // { scene, camera, renderer, canvas, tilt, model, t }
+  let disposeTimer = 0;
+
+  function freeModel(root) {
+    root.traverse((o) => {
+      if (o.geometry) o.geometry.dispose();
+      if (o.material) o.material.dispose();
+    });
+  }
+
+  function init(stage, model) {
+    const cvs = document.createElement("canvas");
+    stage.appendChild(cvs);
+    // risoluzione = dimensione CSS × DPR (max 2), tetto 1024: nitida anche su schermi densi
+    const css = Math.max(160, stage.clientWidth || 360);
+    const px = Math.min(1024, Math.round(css * Math.min(window.devicePixelRatio || 1, 2)));
+    let rdr;
+    try {
+      rdr = new T.WebGLRenderer({ canvas: cvs, alpha: true, antialias: true, premultipliedAlpha: true });
+    } catch (e) { cvs.remove(); return false; }
+    rdr.setPixelRatio(1);
+    rdr.setSize(px, px, false);
+    rdr.setClearColor(0x000000, 0);
+    rdr.toneMapping = T.ACESFilmicToneMapping;
+    rdr.toneMappingExposure = 1.2;
+
+    const sc = new T.Scene();
+    const cam = new T.PerspectiveCamera(30, 1, 0.1, 20);
+    cam.position.set(0, 0, 4.6);            // un oggetto alto 2 riempie ~80% del riquadro
+    cam.lookAt(0, 0, 0);
+    // luce da vetrina: chiave calda dall'alto a sinistra, riempimento freddo dal
+    // basso, due controluce (oro e azzurro) che staccano l'oggetto dal fondo
+    sc.add(new T.HemisphereLight(0xfff0dc, 0x1c1610, 0.75));
+    const key = new T.DirectionalLight(0xfff0d6, 2.8);
+    key.position.set(-2.2, 2.6, 3.0); sc.add(key);
+    const fill = new T.DirectionalLight(0xa9bce0, 0.6);
+    fill.position.set(2.5, -1.2, 2.0); sc.add(fill);
+    const rimGold = new T.DirectionalLight(0xffc870, 1.8);
+    rimGold.position.set(2.4, 1.6, -2.6); sc.add(rimGold);
+    const rimSky = new T.DirectionalLight(0x9fd4ff, 1.0);
+    rimSky.position.set(-2.6, -0.4, -2.4); sc.add(rimSky);
+
+    model.rotation.set(0, 0, 0);
+    // asse appena inclinato verso la camera: si legge meglio la forma
+    const tilt = new T.Group();
+    tilt.rotation.set(0.14, 0, 0.06);
+    tilt.add(model);
+    sc.add(tilt);
+    cur = { scene: sc, camera: cam, renderer: rdr, canvas: cvs, tilt, model, t: 0 };
+    return true;
+  }
+
+  function dispose() {
+    clearTimeout(disposeTimer);
+    const c = cur;
+    if (!c) return;
+    cur = null;
+    freeModel(c.scene);
+    c.renderer.dispose();
+    if (c.renderer.forceContextLoss) c.renderer.forceContextLoss();
+    c.canvas.remove();
+  }
+
+  function open(title, model) {
+    dispose();
+    const el = openItemReward(title);
+    const stage = el && el.querySelector(".ir-stage");
+    if (stage && init(stage, model)) update(0);
+    else freeModel(model);                 // niente vetrina: restano le scritte
+  }
+
+  function close(immediate) {
+    closeItemReward();
+    clearTimeout(disposeTimer);
+    // l'oggetto resta visibile durante la dissolvenza dell'overlay (0.6 s)
+    if (immediate) dispose();
+    else disposeTimer = setTimeout(dispose, 700);
+  }
+
+  function update(dt) {
+    const c = cur;
+    if (!c) return;
+    c.t += dt;
+    // ingresso: l'oggetto arriva piccolo e girando forte, si gonfia con un
+    // leggero rimbalzo (easeOutBack) e rallenta fino al giro da vetrina
+    const k = Math.min(1, c.t / 0.9);
+    const c1 = 1.70158, c3 = c1 + 1;
+    const pop = 1 + c3 * Math.pow(k - 1, 3) + c1 * Math.pow(k - 1, 2);
+    c.tilt.scale.setScalar(0.35 + 0.65 * pop);
+    c.tilt.position.y = Math.sin(c.t * 1.5) * 0.04;
+    c.model.rotation.y += dt * (0.8 + 2.6 * (1 - k));
+    c.renderer.render(c.scene, c.camera);
+  }
+
+  return { open, update, close, SECS };
+})();
+
+yield;
+/* ============================================================
    INPUT — fionda sulla palla (schermo -> velocità 3D)
    ============================================================ */
 const streakEl = document.getElementById("streak");
@@ -28736,6 +28881,13 @@ if (devDragonEl) devDragonEl.addEventListener("click", (e) => {
     if (level.current === medieval) window.devMedievalBoss(true);
   }, 100);
 });
+/* DEV 🏭: salta direttamente nella CATENA DI MONTAGGIO (20d-level-factory.js). */
+const devFactoryEl = document.getElementById("devjump-factory");
+if (devFactoryEl) devFactoryEl.addEventListener("click", (e) => {
+  e.stopPropagation();
+  if (level.transitioning || level.current === factoryLevel) return;
+  runTransition(() => switchLevel(factoryLevel), "CATENA DI MONTAGGIO");
+});
 const devPointsEl = document.getElementById("devjump-points");
 if (devPointsEl) devPointsEl.addEventListener("click", (e) => {
   e.stopPropagation();
@@ -28823,7 +28975,8 @@ function showItemGuide(id) {
 /* SCHERMATA "NEW ITEM UNLOCKED, <titolo>" (#itemreward, hud.html + game_2.css).
    scene = true: niente vetrina propria, sotto si vede l'oggetto che fluttua nel
    mondo (minigun dietro la porta oscura, 16-shop-door-keys); senza, chi la apre
-   mette il suo modello in .ir-stage (mazzafionda del mare, 15e-boat-kraken_2). */
+   mette il suo modello in .ir-stage con ItemShowcase (08m): mazzafionda del mare
+   (15e-boat-kraken_2), NINJA del medioevo (20b-medieval-boss_4). */
 function openItemReward(title, scene) {
   const el = document.getElementById("itemreward");
   if (!el) return null;
@@ -29105,7 +29258,7 @@ if (devMinigunEl) devMinigunEl.addEventListener("click", (e) => {
 
 /* ============================================================
    SOSTITUZIONE — quarto oggetto (modello: il tronco di 05n-trunk.js).
-   Si COMPRA al canestro rotante del negozio (16-shop-hoops.js) →
+   È il premio del MEDIOEVO (drago battuto, 20b-medieval-boss_4) →
    grantTrunk. HUD a sinistra: stesso schema degli altri (badge
    #trunk-badge sotto la minigun + anello #trunk-ring che si carica a
    tempo/canestri; a pieno il badge è premibile e accende l'oggetto per
@@ -29158,15 +29311,17 @@ if (trunkBadgeEl) trunkBadgeEl.addEventListener("click", (e) => {
   game.trunkActiveTimer = SLING_ACTIVE_SECS;
   setTrunk(true);
 });
-/* Sblocco (acquisto al canestro rotante del negozio). Solo di sessione (non in
-   OWNED_FLAGS): compare il badge a sinistra e l'anello parte da zero. */
-window.grantTrunk = function grantTrunk() {
+/* Sblocco (premio del MEDIOEVO). opts.silent: niente scritta 3D (c'è già la
+   schermata "NEW ITEM UNLOCKED"). Vale per la run (salvato nello slot), non in
+   OWNED_FLAGS: compare il badge a sinistra e l'anello parte da zero. */
+window.grantTrunk = function grantTrunk(opts) {
   game.hasTrunk = true;
   if (typeof saveOwnedPrizes === "function") saveOwnedPrizes();
   game.trunkWarmupTimer = 0;
   game.trunkActiveTimer = 0;
   game.trunkRecharging = false;
   refreshTrunkHud();
+  if (opts && opts.silent) return;
   showMessage("NINJA\nUNLOCKED!", "#e0a865");
   game.subMessage = "Icon on the left: charge it\nwith baskets, then tap it";
   game.subTimer = 2.8;
@@ -36817,19 +36972,154 @@ function ndcToWorld(nx, ny, depth, out) {
 
 yield;
 /* ============================================================
-   SCHEDA DEL GIOCATORE — overlay delle statistiche
+   TIRI GUADAGNATI IN COMBATTIMENTO — le palle che volano al contatore
+   ------------------------------------------------------------
+   Regola dell'utente (2026-12-26), per i nemici normali (oggi i soldati
+   del MEDIOEVO):
+     - nemico COLPITO dalla palla   → HIT_SHOTS  tiri (1)
+     - nemico ABBATTUTO             → KILL_SHOTS tiri (2 in tutto: il colpo
+       che abbatte non somma anche quello del colpo)
+   Esclusi:
+     - i nemici abbattuti SENZA un tiro (abilità: buco nero di Dominique);
+     - i BOSS (Kraken, drago), neanche quando muoiono: non chiamano questo modulo;
+     - i livelli a TIRI INFINITI (intermezzi come il techno, negozio: fly non fa niente).
+   Ogni tiro è una PALLA VERA che sbuca dal nemico, resta un attimo libera e
+   vola come una calamita fino alla palla di "SHOTS AVAILABLE" (stessa corsa
+   della palla rubata che torna, 20-level-medieval_2): il numero sale quando la
+   palla ARRIVA.
+     ShotGain.hit(x, y, z)    colpito   (punto di partenza, coord. three)
+     ShotGain.kill(x, y, z)   abbattuto
+     ShotGain.pending()       tiri ancora in volo (game over e salvataggio li contano)
+     ShotGain.clear()         via le palle in volo SENZA accreditarle (run caricata)
+     ShotGain.update(dt)      dal loop (12), a camera già in posa
+   ============================================================ */
+const ShotGain = (function () {
+  const HIT_SHOTS = 1, KILL_SHOTS = 2;
+  const STAGGER = 0.16;                // s fra una palla e la successiva
+  const FREE_T = 0.3;                  // s in cui sbuca dal nemico, prima della calamita
+  const END_DEPTH = 1.2;               // m dalla camera del punto d'arrivo
+  const flying = [], spare = [];
+  const _v = new T.Vector3(), _anc = { x: 0, y: 0, r: 0 };
+  let geo = null, lvl = null, queueT = 0;   // queueT: attesa dell'ultima palla ancora da far uscire
+
+  const hit = (x, y, z) => fly(x, y, z, HIT_SHOTS);
+  const kill = (x, y, z) => fly(x, y, z, KILL_SHOTS);
+  const pending = () => flying.length;
+
+  function fly(x, y, z, n) {
+    if (shotsAreInfinite()) return;
+    if (level.current !== lvl) { settle(); lvl = level.current; }
+    for (let i = 0; i < n; i++) {
+      const b = spare.pop() || make();
+      const side = i % 2 ? -1 : 1;     // due palle: una per parte
+      b.wait = queueT;
+      queueT += STAGGER;
+      b.t = 0;
+      b.free = true;
+      b.arc = 0.07 * side;
+      b.p.set(x, y, z);
+      b.v.set(side * (0.8 + Math.random() * 0.7), 2.4, 0.8);
+      b.mesh.visible = false;
+      scene.add(b.mesh);
+      flying.push(b);
+    }
+  }
+
+  function make() {
+    if (!geo) geo = new T.SphereGeometry(1, 32, 24);
+    const mesh = new T.Mesh(geo, _ballNormalMat);
+    mesh.name = "shot-gain-ball";
+    mesh.castShadow = true;
+    return { mesh, p: new T.Vector3(), v: new T.Vector3(), wait: 0, t: 0, free: true,
+             dur: 1, arc: 0, nx: 0, ny: 0, rn: 0, depth: 0 };
+  }
+
+  function drop(b) {
+    scene.remove(b.mesh);
+    spare.push(b);
+  }
+  function clear() {
+    for (const b of flying) drop(b);
+    flying.length = 0;
+    queueT = 0;
+  }
+  // mondo che cambia con le palle in volo: i tiri arrivano subito
+  function settle() {
+    game.shotsAvailable += flying.length;
+    clear();
+  }
+
+  // parte la calamita: posizione e grandezza a video della palla in questo momento
+  // (nello spazio della camera: vale anche se il nemico è fuori dall'inquadratura)
+  function startMagnet(b, k) {
+    _v.copy(b.p).applyMatrix4(camera.matrixWorldInverse);
+    b.depth = Math.max(END_DEPTH, -_v.z);
+    b.nx = _v.x / (b.depth * k * camera.aspect);
+    b.ny = _v.y / (b.depth * k);
+    b.rn = ball.r / (b.depth * k);
+    b.dur = 0.8 + 0.035 * _v.length();
+    b.t = 0;
+    b.free = false;
+    AudioFX.playMagnet(b.dur);
+  }
+
+  function update(dt) {
+    if (queueT > 0) queueT = Math.max(0, queueT - dt);
+    if (!flying.length) return;
+    if (level.current !== lvl || level.transitioning) { settle(); return; }
+    camera.updateMatrixWorld();
+    const k = Math.tan(camera.fov * Math.PI / 360);
+    for (let i = flying.length - 1; i >= 0; i--) {
+      const b = flying[i], m = b.mesh;
+      if (b.wait > 0) { b.wait -= dt; continue; }
+      b.t += dt;
+      m.visible = true;
+      m.rotation.x += dt * 8;
+      m.rotation.y += dt * 3;
+      if (b.free) {
+        // sbuca dal nemico: cresce fino alla grandezza vera e rallenta
+        b.p.addScaledVector(b.v, dt);
+        b.v.multiplyScalar(Math.exp(-5 * dt));
+        m.position.copy(b.p);
+        m.scale.setScalar(ball.r * Math.min(1, 0.3 + b.t / 0.15));
+        if (b.t >= FREE_T) startMagnet(b, k);
+        continue;
+      }
+      // calamita: parte piano, accelera e si stringe fino alla palla del contatore
+      const u = Math.min(1, b.t / b.dur), e = Math.pow(u, 1.7), bow = Math.sin(Math.PI * e);
+      ShotCounter.ballAnchor(_anc);
+      const depth = b.depth + (END_DEPTH - b.depth) * e;
+      ndcToWorld(b.nx + (_anc.x - b.nx) * e + b.arc * bow,
+                 b.ny + (_anc.y - b.ny) * e + 0.05 * bow, depth, m.position);
+      m.scale.setScalar((b.rn + (_anc.r - b.rn) * e) * depth * k);
+      if (u >= 1) {
+        flying.splice(i, 1);
+        drop(b);
+        giftShots(1);
+        ShotCounter.pulseBall();
+        AudioFX.playCollect();
+      }
+    }
+  }
+
+  return { hit, kill, pending, clear, update };
+})();
+
+yield;
+/* ============================================================
+   SCHEDA DEL GIOCATORE (PLAYER CARD) — overlay delle statistiche
    ------------------------------------------------------------
    Aperta dal bottone-crest (#statsbtn, spada+scudo) in basso a destra.
-   La GRAFICA della cornice, del canestro, dell'emblema e del titolo dorato
-   viene dall'artwork generato (immagine incorporata come data URI dal build,
-   vedi .ss-card in game.css). Le statistiche invece sono VERE e interattive:
-   qui costruiamo le righe live dentro un pannello opaco (.ss-list) che copre le
-   righe disegnate. Partono da 0 e SALGONO comprando: ogni pulsante spende i
-   punti-sessione (buyStat, 01b-stats) e fa accendere una tacca. Anche i PUNTI
-   in alto sono live (game.score).
+   La GRAFICA è modellata in 3D in Unreal (BasketVerse_Lab/Script/scheda) e
+   fotografata in ogni stato: la scheda intera (.ss-card) più un foglio con le
+   parti che cambiano (tacche, livello, tasto col prezzo, cifre dei punti), messe
+   al loro posto coi rettangoli di SCHEDA_FOTO (11b0-statscreen-foto.js).
+   Due versioni: in piedi (V) e sdraiata (O) per il telefono girato.
+   Le statistiche sono VERE: partono da 0 e SALGONO comprando, ogni tasto spende
+   i punti-sessione (buyStat, 01b-stats). Anche i PUNTI in alto sono live (game.score).
    ============================================================ */
 
-/* Simbolo di ogni statistica (SVG 24×24, tinta col colore della stat via currentColor). */
+/* Simbolo di ogni statistica per il TV-inventario (05l) (SVG 24×24, tinta col colore della stat via currentColor). */
 const STAT_ICONS = {
   // POTENZA — fulmine
   potenza: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 L5 13 h5 l-1.6 9 L19 10 h-5.4 z" fill="currentColor"/></svg>',
@@ -36845,7 +37135,8 @@ const STAT_ICONS = {
   oscillazione: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12 Q5.5 4 9 12 T16 12 T23 12"/></svg>',
 };
 
-/* Nome + descrizione, nell'ordine ESATTO dell'artwork (POWER…SWAY). */
+/* Nome + descrizione, nell'ordine della scheda (POWER…SWAY). Nella scheda sono
+   modellati in 3D: se cambiano qui vanno cambiati anche in Script/scheda/forma.py. */
 const STAT_UI = {
   potenza:      { nome: "POWER",     desc: "Shot power · horizontal range" },
   gittata:      { nome: "RANGE",     desc: "Verticality: carries farther and drops in" },
@@ -36855,9 +37146,30 @@ const STAT_UI = {
   oscillazione: { nome: "SWAY",      desc: "Steadier hands: less sway while aiming" },
 };
 
-/* ---- Costruzione una-tantum delle righe dentro il pannello opaco ---- */
+/* ---- Foto della scheda: versione in uso e parti del foglio ---- */
+// stessa condizione delle foto in game_2.css
+const SS_GIRATO = window.matchMedia("(orientation: landscape) and (max-height: 560px)");
+const ssFoto = () => SCHEDA_FOTO[SS_GIRATO.matches ? "O" : "V"];
+// mette el sul rettangolo r = [x, y, w, h] dentro il riquadro box (unità della scheda)
+function ssPosa(el, r, box) {
+  el.style.left = (r[0] - box[0]) / box[2] * 100 + "%";
+  el.style.top = (r[1] - box[1]) / box[3] * 100 + "%";
+  el.style.width = r[2] / box[2] * 100 + "%";
+  el.style.height = r[3] / box[3] * 100 + "%";
+}
+function ssPunto(F, parte) {
+  const [x, y, w, h] = F.parti[parte], [A, B] = F.foglio;
+  return `${x / (A - w) * 100}% ${y / (B - h) * 100}%`;
+}
+function ssParte(el, F, parte) {
+  const [, , w, h] = F.parti[parte], [A, B] = F.foglio;
+  el.style.backgroundSize = `${A / w * 100}% ${B / h * 100}%`;
+  el.style.backgroundPosition = ssPunto(F, parte);
+}
+
+/* ---- Costruzione una-tantum delle righe ---- */
 let statScreenBuilt = false;
-const ssRows = {};   // stat -> { rowEl, notches:[], lvlEl, nextEl }
+const ssRows = {};   // stat -> { rowEl, tacEl, lvlEl, nextEl }
 function buildStatScreen() {
   const screen = document.getElementById("statscreen");
   if (!screen) return;
@@ -36867,80 +37179,89 @@ function buildStatScreen() {
   for (const k in STAT_UI) {
     const row = document.createElement("div");
     row.className = "ss-row";
-    row.style.setProperty("--c", STAT_INFO[k].col);
-
-    const ico = document.createElement("span");
-    ico.className = "ss-ico";
-    ico.innerHTML = STAT_ICONS[k];
-
-    const info = document.createElement("div");
-    info.className = "ss-info";
-    const nameRow = document.createElement("div");
-    nameRow.className = "ss-name";
-    nameRow.innerHTML = `<span>${STAT_UI[k].nome}</span>`;
-    const desc = document.createElement("div");
-    desc.className = "ss-desc";
-    desc.textContent = STAT_UI[k].desc;
-    const notchWrap = document.createElement("div");
-    notchWrap.className = "ss-notches";
-    const notches = [];
-    for (let i = 0; i < STAT_MAX; i++) {
-      const n = document.createElement("i");
-      n.className = "ss-notch";
-      notchWrap.appendChild(n);
-      notches.push(n);
-    }
-    info.appendChild(nameRow);
-    info.appendChild(desc);
-    info.appendChild(notchWrap);
-
-    // Badge livello "Lv X/5".
-    const lvlBadge = document.createElement("i");
-    lvlBadge.className = "ss-lvl";
-
-    // COMPRA: spende i punti-sessione (game.score) per alzare la stat di un
-    // livello (buyStat). Mostra il costo; verde se i punti bastano, spento (ma
-    // cliccabile per il feedback "manca") se non bastano, MAX a fine scala.
+    const tac = document.createElement("i");
+    tac.className = "ss-foto ss-tacche";
+    const lvl = document.createElement("i");
+    lvl.className = "ss-foto ss-lvl";
+    // COMPRA: spende i punti-sessione (game.score) per alzare la stat di un livello
+    // (buyStat). Prezzo d'oro se i punti bastano, spento (ma cliccabile per il
+    // feedback "manca") se non bastano, MAX a fine scala.
     const next = document.createElement("button");
-    next.className = "ss-next";
     next.type = "button";
     next.addEventListener("click", (e) => { e.stopPropagation(); onBuyStat(k); });
-
-    row.appendChild(ico);
-    row.appendChild(info);
-    row.appendChild(lvlBadge);
-    row.appendChild(next);
+    row.append(tac, lvl, next);
     list.appendChild(row);
-
-    ssRows[k] = { rowEl: row, notches, lvlEl: lvlBadge, nextEl: next };
+    ssRows[k] = { rowEl: row, tacEl: tac, lvlEl: lvl, nextEl: next };
   }
   statScreenBuilt = true;
+  layoutStatScreen();
+}
+
+/* Posti delle parti nella versione in uso (all'apertura e quando il telefono si gira). */
+function layoutStatScreen() {
+  const F = ssFoto(), box = [0, 0, F.w, F.h];
+  Object.keys(STAT_UI).forEach((k, i) => {
+    const r = F.righe[i], rec = ssRows[k], [x, y, w, h] = r.riga;
+    ssPosa(rec.rowEl, r.riga, box);
+    // la riga che trema è un ritaglio della stessa foto (.ss-deny in game_2.css)
+    rec.rowEl.style.backgroundSize = `${F.w / w * 100}% ${F.h / h * 100}%`;
+    rec.rowEl.style.backgroundPosition = `${x / (F.w - w) * 100}% ${y / (F.h - h) * 100}%`;
+    ssPosa(rec.tacEl, r.tacche, r.riga);
+    ssPosa(rec.lvlEl, r.livello, r.riga);
+    ssPosa(rec.nextEl, r.tasto, r.riga);
+  });
+  const close = document.querySelector("#statscreen .ss-close"), [cx, cy, cr] = F.chiudi, m = cr * 1.5;
+  if (close) ssPosa(close, [cx - m, cy - m, 2 * m, 2 * m], box);
+}
+
+/* PUNTI: le cifre d'oro del foglio, allineate a destra; un numero lungo si stringe. */
+function ssPunti(n) {
+  const el = document.getElementById("ss-pointsnum");
+  if (!el) return;
+  const F = ssFoto(), P = F.punti, [cap, W] = F.cifra, txt = String(Math.max(0, Math.round(n)));
+  const gap = cap * 0.09;
+  let tot = -gap;
+  for (const c of txt) tot += W[c] + gap;
+  const f = Math.min(P.cap / cap, P.larghezza / tot);
+  let x = P.destra - tot * f;
+  el.textContent = "";
+  el.setAttribute("aria-label", txt + " points");
+  for (const c of txt) {
+    const i = document.createElement("i");
+    i.className = "ss-foto";
+    // attorno alla cifra la foto ha un margine di 4 (lati) e 5 (sopra e sotto): ritaglia.py
+    ssPosa(i, [x - 4 * f, P.base - (cap + 5) * f, (W[c] + 8) * f, (cap + 10) * f], [0, 0, F.w, F.h]);
+    ssParte(i, F, "c" + c);
+    el.appendChild(i);
+    x += (W[c] + gap) * f;
+  }
 }
 
 /* ---- Aggiornamento dei valori (a schermo aperto) ---- */
 function refreshStatScreen() {
   if (!statScreenBuilt) buildStatScreen();
-  const pointsEl = document.getElementById("ss-pointsnum");
-  if (pointsEl) pointsEl.textContent = game.score;
-  for (const k in ssRows) {
-    const lvl = statLevel(k);
-    const rec = ssRows[k];
-    for (let i = 0; i < rec.notches.length; i++)
-      rec.notches[i].classList.toggle("on", i < lvl);
-    rec.lvlEl.innerHTML = `<span>Lv</span><b>${lvl}/${STAT_MAX}</b>`;
-    rec.lvlEl.classList.toggle("full", lvl >= STAT_MAX);
+  const F = ssFoto();
+  ssPunti(game.score);
+  Object.keys(ssRows).forEach((k, i) => {
+    const lvl = statLevel(k), rec = ssRows[k], nome = STAT_UI[k].nome;
+    // livello 0 = la foto della scheda com'è
+    rec.tacEl.hidden = rec.lvlEl.hidden = lvl === 0;
+    if (lvl) { ssParte(rec.tacEl, F, `t${i}_${lvl}`); ssParte(rec.lvlEl, F, `l${i}_${lvl}`); }
+    const btn = rec.nextEl;
     if (lvl >= STAT_MAX) {
-      rec.nextEl.className = "ss-next max";
-      rec.nextEl.disabled = true;
-      rec.nextEl.innerHTML = "<b>MAX</b>";
+      btn.className = "ss-foto ss-next max";
+      btn.disabled = true;
+      ssParte(btn, F, "max");
+      btn.setAttribute("aria-label", `${nome} ${lvl}/${STAT_MAX}, max`);
     } else {
-      const cost = statUpgradeCost(k);
-      const afford = game.score >= cost;
-      rec.nextEl.className = "ss-next " + (afford ? "afford" : "poor");
-      rec.nextEl.disabled = false;   // anche da "poor" resta cliccabile → feedback "manca"
-      rec.nextEl.innerHTML = `<span>buy</span><b>${cost}</b><span>pts</span>`;
+      const cost = statUpgradeCost(k), afford = game.score >= cost;
+      btn.className = "ss-foto ss-next " + (afford ? "afford" : "poor");
+      btn.disabled = false;   // anche da "poor" resta cliccabile → feedback "manca"
+      ssParte(btn, F, (afford ? "si" : "no") + cost);
+      btn.style.setProperty("--giu", ssPunto(F, "giu" + cost));   // foto del tasto premuto
+      btn.setAttribute("aria-label", `${nome} ${lvl}/${STAT_MAX}, buy ${cost} pts`);
     }
-  }
+  });
 }
 
 /* ---- Acquisto di un upgrade cliccando il pulsante COMPRA ----
@@ -36974,6 +37295,7 @@ function pulseRow(rec, cls) {
 function openStatScreen() {
   const screen = document.getElementById("statscreen");
   if (!screen) return;
+  screen.classList.add("ss-carica");
   refreshStatScreen();
   game.statsOpen = true;
   screen.classList.add("on");
@@ -37001,7 +37323,231 @@ function closeStatScreen() {
   // click sullo sfondo (fuori dalla card) = chiudi
   screen.addEventListener("mousedown", (e) => { if (e.target === screen) { e.stopPropagation(); closeStatScreen(); } });
   window.addEventListener("keydown", (e) => { if (e.key === "Escape" && game.statsOpen) closeStatScreen(); });
+  // telefono girato: cambia versione della scheda
+  SS_GIRATO.addEventListener("change", () => { if (statScreenBuilt) { layoutStatScreen(); refreshStatScreen(); } });
+  // le foto si caricano un po' dopo l'avvio (che resta leggero), così alla prima apertura ci sono già
+  setTimeout(() => screen.classList.add("ss-carica"), 8000);
 })();
+
+yield;
+/* GENERATO da BasketVerse_Lab/Script/scheda/ritaglia.py — non modificare a mano.
+   PLAYER CARD (11b-statscreen.js): dove stanno le parti nelle foto fatte in Unreal.
+   V = in piedi, O = sdraiata (telefono girato). Misure in unità della scheda (w × h);
+   parti = rettangoli nel foglio assets/ui/scheda-<v|o>-parti.webp (pixel):
+   t<riga>_<livello> tacche, l<riga>_<livello> numero del livello, si/no/giu<prezzo> tasto, c<n> cifre. */
+const SCHEDA_FOTO = {"V":{"w":760,"h":1140,"foglio":[1024,2296],
+"righe":[{"riga":[62,302.0,636,119],
+"tacche":[179.9,380.8,295.0,36.3],
+"livello":[474.8,315.8,77.5,91.4],
+"tasto":[559.1,306.9,133.0,109.2]},{"riga":[62,430.5,636,119],
+"tacche":[179.9,509.3,295.0,36.3],
+"livello":[474.8,444.3,77.5,91.4],
+"tasto":[559.1,435.4,133.0,109.2]},{"riga":[62,559.0,636,119],
+"tacche":[179.9,637.8,295.0,36.3],
+"livello":[474.8,572.8,77.5,91.4],
+"tasto":[559.1,563.9,133.0,109.2]},{"riga":[62,687.5,636,119],
+"tacche":[179.9,766.3,295.0,36.3],
+"livello":[474.8,701.3,77.5,91.4],
+"tasto":[559.1,692.4,133.0,109.2]},{"riga":[62,816.0,636,119],
+"tacche":[179.9,894.8,295.0,36.3],
+"livello":[474.8,829.8,77.5,91.4],
+"tasto":[559.1,820.9,133.0,109.2]},{"riga":[62,944.5,636,119],
+"tacche":[179.9,1023.3,295.0,36.3],
+"livello":[474.8,958.3,77.5,91.4],
+"tasto":[559.1,949.4,133.0,109.2]}],
+"punti":{"destra":691,"base":246,"cap":42,"larghezza":98},"chiudi":[664,120,34],
+"parti":{"giu10":[0,0,213,174],
+"giu20":[215,0,213,174],
+"giu30":[430,0,213,174],
+"giu40":[645,0,213,174],
+"giu50":[0,176,213,174],
+"max":[215,176,213,174],
+"no10":[430,176,213,174],
+"no20":[645,176,213,174],
+"no30":[0,352,213,174],
+"no40":[215,352,213,174],
+"no50":[430,352,213,174],
+"si10":[645,352,213,174],
+"si20":[0,528,213,174],
+"si30":[215,528,213,174],
+"si40":[430,528,213,174],
+"si50":[645,528,213,174],
+"l0_1":[860,528,124,146],
+"l0_2":[0,704,124,146],
+"l0_3":[126,704,124,146],
+"l0_4":[252,704,124,146],
+"l0_5":[378,704,124,146],
+"l1_1":[504,704,124,146],
+"l1_2":[630,704,124,146],
+"l1_3":[756,704,124,146],
+"l1_4":[882,704,124,146],
+"l1_5":[0,852,124,146],
+"l2_1":[126,852,124,146],
+"l2_2":[252,852,124,146],
+"l2_3":[378,852,124,146],
+"l2_4":[504,852,124,146],
+"l2_5":[630,852,124,146],
+"l3_1":[756,852,124,146],
+"l3_2":[882,852,124,146],
+"l3_3":[0,1000,124,146],
+"l3_4":[126,1000,124,146],
+"l3_5":[252,1000,124,146],
+"l4_1":[378,1000,124,146],
+"l4_2":[504,1000,124,146],
+"l4_3":[630,1000,124,146],
+"l4_4":[756,1000,124,146],
+"l4_5":[882,1000,124,146],
+"l5_1":[0,1148,124,146],
+"l5_2":[126,1148,124,146],
+"l5_3":[252,1148,124,146],
+"l5_4":[378,1148,124,146],
+"l5_5":[504,1148,124,146],
+"c0":[630,1148,61,98],
+"c1":[693,1148,43,98],
+"c2":[738,1148,59,98],
+"c3":[799,1148,59,98],
+"c4":[860,1148,63,98],
+"c5":[925,1148,60,98],
+"c6":[0,1296,57,98],
+"c7":[59,1296,57,98],
+"c8":[118,1296,60,98],
+"c9":[180,1296,57,98],
+"t0_1":[239,1296,472,58],
+"t0_2":[0,1396,472,58],
+"t0_3":[474,1396,472,58],
+"t0_4":[0,1456,472,58],
+"t0_5":[474,1456,472,58],
+"t1_1":[0,1516,472,58],
+"t1_2":[474,1516,472,58],
+"t1_3":[0,1576,472,58],
+"t1_4":[474,1576,472,58],
+"t1_5":[0,1636,472,58],
+"t2_1":[474,1636,472,58],
+"t2_2":[0,1696,472,58],
+"t2_3":[474,1696,472,58],
+"t2_4":[0,1756,472,58],
+"t2_5":[474,1756,472,58],
+"t3_1":[0,1816,472,58],
+"t3_2":[474,1816,472,58],
+"t3_3":[0,1876,472,58],
+"t3_4":[474,1876,472,58],
+"t3_5":[0,1936,472,58],
+"t4_1":[474,1936,472,58],
+"t4_2":[0,1996,472,58],
+"t4_3":[474,1996,472,58],
+"t4_4":[0,2056,472,58],
+"t4_5":[474,2056,472,58],
+"t5_1":[0,2116,472,58],
+"t5_2":[474,2116,472,58],
+"t5_3":[0,2176,472,58],
+"t5_4":[474,2176,472,58],
+"t5_5":[0,2236,472,58]},"cifra":[60,[35.6,23.1,34.3,34.0,37.0,35.0,33.1,32.7,35.2,33.1]]},"O":{"w":1560,"h":740,"foglio":[1536,1582],
+"righe":[{"riga":[62,217.0,712,143],
+"tacche":[205.2,313.3,299.4,40.4],
+"livello":[507.2,235.0,90.3,107.0],
+"tasto":[608.3,224.1,157.4,128.8]},{"riga":[62,370.5,712,143],
+"tacche":[205.2,466.8,299.4,40.4],
+"livello":[507.2,388.5,90.3,107.0],
+"tasto":[608.3,377.6,157.4,128.8]},{"riga":[62,524.0,712,143],
+"tacche":[205.2,620.3,299.4,40.4],
+"livello":[507.2,542.0,90.3,107.0],
+"tasto":[608.3,531.1,157.4,128.8]},{"riga":[786,217.0,712,143],
+"tacche":[929.1,313.3,299.4,40.4],
+"livello":[1231.2,235.0,90.3,107.0],
+"tasto":[1332.3,224.1,157.4,128.8]},{"riga":[786,370.5,712,143],
+"tacche":[929.1,466.8,299.4,40.4],
+"livello":[1231.2,388.5,90.3,107.0],
+"tasto":[1332.3,377.6,157.4,128.8]},{"riga":[786,524.0,712,143],
+"tacche":[929.1,620.3,299.4,40.4],
+"livello":[1231.2,542.0,90.3,107.0],
+"tasto":[1332.3,531.1,157.4,128.8]}],
+"punti":{"destra":1378,"base":154,"cap":50,"larghezza":330},"chiudi":[1454,132,38],
+"parti":{"giu10":[0,0,220,180],
+"giu20":[222,0,220,180],
+"giu30":[444,0,220,180],
+"giu40":[666,0,220,180],
+"giu50":[888,0,220,180],
+"max":[1110,0,220,180],
+"no10":[0,182,220,180],
+"no20":[222,182,220,180],
+"no30":[444,182,220,180],
+"no40":[666,182,220,180],
+"no50":[888,182,220,180],
+"si10":[1110,182,220,180],
+"si20":[0,364,220,180],
+"si30":[222,364,220,180],
+"si40":[444,364,220,180],
+"si50":[666,364,220,180],
+"l0_1":[888,364,126,150],
+"l0_2":[1016,364,126,150],
+"l0_3":[1144,364,126,150],
+"l0_4":[1272,364,126,150],
+"l0_5":[1400,364,126,150],
+"l1_1":[0,546,126,150],
+"l1_2":[128,546,126,150],
+"l1_3":[256,546,126,150],
+"l1_4":[384,546,126,150],
+"l1_5":[512,546,126,150],
+"l2_1":[640,546,126,150],
+"l2_2":[768,546,126,150],
+"l2_3":[896,546,126,150],
+"l2_4":[1024,546,126,150],
+"l2_5":[1152,546,126,150],
+"l3_1":[1280,546,126,150],
+"l3_2":[1408,546,126,150],
+"l3_3":[0,698,126,150],
+"l3_4":[128,698,126,150],
+"l3_5":[256,698,126,150],
+"l4_1":[384,698,126,150],
+"l4_2":[512,698,126,150],
+"l4_3":[640,698,126,150],
+"l4_4":[768,698,126,150],
+"l4_5":[896,698,126,150],
+"l5_1":[1024,698,126,150],
+"l5_2":[1152,698,126,150],
+"l5_3":[1280,698,126,150],
+"l5_4":[1408,698,126,150],
+"l5_5":[0,850,126,150],
+"c0":[128,850,63,102],
+"c1":[193,850,45,102],
+"c2":[240,850,62,102],
+"c3":[304,850,61,102],
+"c4":[367,850,66,102],
+"c5":[435,850,63,102],
+"c6":[500,850,60,102],
+"c7":[562,850,59,102],
+"c8":[623,850,63,102],
+"c9":[688,850,60,102],
+"t0_1":[750,850,419,56],
+"t0_2":[0,1002,419,56],
+"t0_3":[421,1002,419,56],
+"t0_4":[842,1002,419,56],
+"t0_5":[0,1060,419,56],
+"t1_1":[421,1060,419,56],
+"t1_2":[842,1060,419,56],
+"t1_3":[0,1118,419,56],
+"t1_4":[421,1118,419,56],
+"t1_5":[842,1118,419,56],
+"t2_1":[0,1176,419,56],
+"t2_2":[421,1176,419,56],
+"t2_3":[842,1176,419,56],
+"t2_4":[0,1234,419,56],
+"t2_5":[421,1234,419,56],
+"t3_1":[842,1234,419,56],
+"t3_2":[0,1292,419,56],
+"t3_3":[421,1292,419,56],
+"t3_4":[842,1292,419,56],
+"t3_5":[0,1350,419,56],
+"t4_1":[421,1350,419,56],
+"t4_2":[842,1350,419,56],
+"t4_3":[0,1408,419,56],
+"t4_4":[421,1408,419,56],
+"t4_5":[842,1408,419,56],
+"t5_1":[0,1466,419,56],
+"t5_2":[421,1466,419,56],
+"t5_3":[842,1466,419,56],
+"t5_4":[0,1524,419,56],
+"t5_5":[421,1524,419,56]},"cifra":[60,[35.6,23.1,34.3,34.0,37.0,35.0,33.1,32.7,35.2,33.1]]}};
 
 yield;
 /* ============================================================
@@ -37068,6 +37614,7 @@ const GameOver = (function () {
     // schermata dei risultati): in quel caso il game-over "TIRI FINITI" non deve salire.
     if (level.active && level.current && level.current.suppressGameOver) return;
     if (game.shotsAvailable > 0) return;
+    if (ShotGain.pending()) return;       // palle guadagnate in volo verso il contatore (11-shot-gain)
     // un tiro sta tornando al contatore (palla recuperata da un alieno ladro,
     // livello spazio): aspetta che arrivi, il pool sta per risalire
     if (level.active && level.current && level.current.shotsPending && level.current.shotsPending()) return;
@@ -37984,7 +38531,7 @@ yield;
      · tempo di gioco e data dell'ultimo salvataggio (per la scheda);
      · il LIVELLO in cui si trovava il giocatore (levelId).
    La run si riprende nel livello in cui era stata lasciata (giardino,
-   mare, techno, spazio, medioevo), ripartendo dall'INIZIO di quel
+   mare, techno, spazio, medioevo, catena di montaggio), ripartendo dall'INIZIO di quel
    livello: i progressi interni (canestri verso il 5°, boss a metà) si
    perdono, i tiri spesi no. Negozio, garage e livelli già vinti
    (salvataggio caduto durante il ritorno da campione) → hub.
@@ -38004,7 +38551,7 @@ const SaveSlots = (function () {
   const N = 3;
   const AUTOSAVE_MS = 10000;
   // livelli in cui si riprende la run; tutto il resto riparte dall'hub
-  const RESUME_LEVELS = new Set(["garden", "whale", "techno", "space", "medieval"]);
+  const RESUME_LEVELS = new Set(["garden", "whale", "techno", "space", "medieval", "factory"]);
 
   let active = -1;                 // slot della run in corso (-1 = nessuno)
   let playMs = 0, playMark = 0;    // tempo di gioco: accumulato + inizio del tratto corrente
@@ -38043,7 +38590,7 @@ const SaveSlots = (function () {
       v: 1,
       savedAt: Date.now(),
       playMs: Math.round(playedMs()),
-      shotsAvailable: game.shotsAvailable, score: game.score,
+      shotsAvailable: game.shotsAvailable + ShotGain.pending(), score: game.score,
       shots: game.shots, makes: game.makes, streak: game.streak,
       gemRow: Gems.row(),                 // canestri consecutivi per le basketgems (11d8)
       items: { slingshot: !!game.hasSlingshot, stone: !!game.hasStoneBall, minigun: !!game.hasMinigun, trunk: !!game.hasTrunk },
@@ -38076,9 +38623,9 @@ const SaveSlots = (function () {
 
   /* Livello in cui riprendere la run salvata (null = resta nell'hub).
      Livello già vinto (salvataggio caduto durante l'uscita da campione): si va
-     dove porta la vittoria — mare → techno → medioevo (15e-boat-kraken, 20x);
-     dall'hub techno e medioevo non si raggiungono. */
-  const WIN_NEXT = { whale: "techno", techno: "medieval" };
+     dove porta la vittoria — mare → techno → medioevo → catena di montaggio
+     (15e-boat-kraken, 20x, 20b); dall'hub questi ultimi tre non si raggiungono. */
+  const WIN_NEXT = { whale: "techno", techno: "medieval", medieval: "factory" };
   function resumeLevel(r) {
     let id = r && typeof r.levelId === "string" ? r.levelId : "";
     while (completedLevels.has(id) && WIN_NEXT[id]) id = WIN_NEXT[id];
@@ -38089,6 +38636,7 @@ const SaveSlots = (function () {
   const num = (v, def, max) => (Number.isFinite(v) ? Math.max(0, Math.min(max, v)) : def);
 
   function apply(r) {
+    ShotGain.clear();                   // palle in volo di prima: non sono di questa run
     game.shotsAvailable = num(r.shotsAvailable, SHOTS_START, 1e6) | 0;
     game.score = num(r.score, 0, 1e9) | 0;
     game.shots = num(r.shots, 0, 1e9) | 0;
@@ -40464,7 +41012,7 @@ function loop(now) {
     // Tiro chiuso: la palla resta in gioco finché non si tocca lo schermo
     // (resetTimer = Infinity). Unica eccezione: tiri finiti → torna in mano
     // da sola dopo 3 s, perché il GAME OVER aspetta la palla "ready".
-    if (game.resetTimer === Infinity && game.shotsAvailable <= 0) game.resetTimer = 3.0;
+    if (game.resetTimer === Infinity && game.shotsAvailable <= 0 && !ShotGain.pending()) game.resetTimer = 3.0;
     game.resetTimer -= dt;
     if (game.resetTimer <= 0) resetBall();
   }
@@ -40741,6 +41289,7 @@ function loop(now) {
       || (needShadow && (++_shadowTick % every === 0));
   }
   ShaderWarm.primePending();       // prova generale degli oggetti nascosti, una volta a schermo coperto (04c)
+  ShotGain.update(dt);             // tiri guadagnati: palle dal nemico al contatore, a camera già in posa (11-shot-gain)
   BlackHole.preRender();           // lente gravitazionale e cartelli rivolti alla camera del frame (10d)
   FX.render(scene, camera);
   // contatore "SHOTS AVAILABLE": overlay 3D disegnato sopra il frame composto
@@ -41187,7 +41736,9 @@ yield;
    5. il potenziamento DURA 30 s (utente 2026-12-18): passati 30 s dal
       salto si ripete lo stesso fumo in faccia e, a vista coperta, si torna
       al punto di partenza (dov'è il tronco, che sparisce).
-   Un solo tronco in scena: un secondo salto lo sposta dove eri. L'oggetto
+   Un solo tronco in scena, sempre al punto di partenza VERO: un secondo
+   salto fatto mentre si è già spostati non lo muove (altrimenti a fine
+   effetto si tornava di lato, non al centro) e fa ripartire i 30 s. L'oggetto
    si consuma al teletrasporto riuscito (l'anello riparte da zero).
    Ogni cambio di dimensione (runTransition) e il caricamento di uno slot
    riportano il giocatore a casa senza effetti (snapHome).
@@ -41689,8 +42240,9 @@ const Substitution = (function () {
     const x = Math.max(b[0], Math.min(b[1], zoneCX()));
     const z = Math.max(b[2], Math.min(b[3], zoneCZ()));
     // nel punto esatto in cui sparisce il giocatore: fumo, e dal fumo il tronco
+    // (già spostato da un salto precedente → il tronco resta al punto di partenza)
     puff(playerSpot.x, playerSpot.z);
-    placeLog(playerSpot.x, playerSpot.z, playerSpot.yaw);
+    if (!away) placeLog(playerSpot.x, playerSpot.z, playerSpot.yaw);
     moveTo(x, z, yawToHoop(x, z));
     away = true;
     awayT = DURATA;                           // parte la durata del potenziamento
@@ -42181,12 +42733,13 @@ function exitLevel() {
 }
 
 /* ---------- avvii delle cutscene ---------- */
-function completeLevel() {
+// next = livello in cui si va dopo la vittoria (di norma si torna nell'hub)
+function completeLevel(next) {
   // vittoria vera di un livello normale → non riapparirà più nel portale
   if (level.current) markLevelCompleted(level.current.id);
   showMessage("LEVEL COMPLETE!", "#35ffc0");
   AudioFX.playCheer(1);
-  runTransition(exitLevel, "RETURNING…");
+  runTransition(next ? () => switchLevel(next) : exitLevel, "RETURNING…");
 }
 
 /* ---------- NEGOZIO: andata e ritorno ----------
@@ -50569,112 +51122,20 @@ const boatLevel = (function () {
      scritte in sovrimpressione "NEW ITEM UNLOCKED, / SLINGSHOT!" (markup in
      hud.html #itemreward, stile in game.css).
      Il modello si prepara appena i pezzi del Kraken sono caduti in mare
-     (prepSlingReward), così l'apertura non scatta. Il renderer è un contesto
-     WebGL a parte (canvas trasparente sopra lo sfondo CSS): nasce
-     all'apertura e viene DISTRUTTO alla chiusura insieme al suo canvas e al
-     modello, così non resta un secondo contesto aperto per il resto della partita.
+     (prepSlingReward), così l'apertura non scatta. La vetrina che lo fa
+     girare è quella comune dei premi: ItemShowcase (08m).
      ========================================================= */
-  const REWARD_DUR = 5.5;
-  let rewardState = null;      // { scene, camera, renderer, canvas, tilt, model, t }
   let rewardModel = null;      // fionda già costruita (prepSlingReward), in attesa della schermata
-  let rewardDisposeTimer = 0;
-  const _rwEl = () => document.getElementById("itemreward");
 
   /* Costruisce in anticipo la fionda da vetrina (superfici implicite a passo
      fitto: il lavoro pesante su CPU), una volta sola. Alta 2 unità. */
   function prepSlingReward() {
     if (!rewardModel) rewardModel = buildSlingshotDisplay(2.0);
   }
-
-  function initRewardRenderer() {
-    const el = _rwEl();
-    const stage = el && el.querySelector(".ir-stage");
-    if (!stage) return null;
-    const cvs = document.createElement("canvas");
-    stage.appendChild(cvs);
-    // risoluzione = dimensione CSS × DPR (max 2), tetto 1024: nitida anche su schermi densi
-    const css = Math.max(160, stage.clientWidth || 360);
-    const px = Math.min(1024, Math.round(css * Math.min(window.devicePixelRatio || 1, 2)));
-    let rdr;
-    try {
-      rdr = new T.WebGLRenderer({ canvas: cvs, alpha: true, antialias: true, premultipliedAlpha: true });
-    } catch (e) { cvs.remove(); return null; }
-    rdr.setPixelRatio(1);
-    rdr.setSize(px, px, false);
-    rdr.setClearColor(0x000000, 0);
-    rdr.toneMapping = T.ACESFilmicToneMapping;
-    rdr.toneMappingExposure = 1.2;
-
-    const sc = new T.Scene();
-    const cam = new T.PerspectiveCamera(30, 1, 0.1, 20);
-    cam.position.set(0, 0, 4.6);            // la fionda (alta 2) riempie ~80% del riquadro
-    cam.lookAt(0, 0, 0);
-    // luce da vetrina: chiave calda dall'alto a sinistra, riempimento freddo dal
-    // basso, due controluce (oro e azzurro) che staccano legno e cuoio dal fondo
-    sc.add(new T.HemisphereLight(0xfff0dc, 0x1c1610, 0.75));
-    const key = new T.DirectionalLight(0xfff0d6, 2.8);
-    key.position.set(-2.2, 2.6, 3.0); sc.add(key);
-    const fill = new T.DirectionalLight(0xa9bce0, 0.6);
-    fill.position.set(2.5, -1.2, 2.0); sc.add(fill);
-    const rimGold = new T.DirectionalLight(0xffc870, 1.8);
-    rimGold.position.set(2.4, 1.6, -2.6); sc.add(rimGold);
-    const rimSky = new T.DirectionalLight(0x9fd4ff, 1.0);
-    rimSky.position.set(-2.6, -0.4, -2.4); sc.add(rimSky);
-
-    prepSlingReward();
-    const model = rewardModel;
-    model.rotation.set(0, 0, 0);
-    // asse appena inclinato verso la camera: si leggono forcella, sacca e bande
-    const tilt = new T.Group();
-    tilt.rotation.set(0.14, 0, 0.06);
-    tilt.add(model);
-    sc.add(tilt);
-    rewardState = { scene: sc, camera: cam, renderer: rdr, canvas: cvs, tilt, model, t: 0 };
-    return rewardState;
-  }
-
-  /* Distrugge renderer, canvas e modello (geometrie e materiali sono propri
-     della vetrina): il contesto WebGL della schermata non le sopravvive. */
-  function disposeRewardRenderer() {
-    clearTimeout(rewardDisposeTimer);
-    const rs = rewardState;
-    if (!rs) return;
-    rewardState = null;
-    rewardModel = null;
-    rs.scene.traverse((o) => {
-      if (o.geometry) o.geometry.dispose();
-      if (o.material) o.material.dispose();
-    });
-    rs.renderer.dispose();
-    if (rs.renderer.forceContextLoss) rs.renderer.forceContextLoss();
-    rs.canvas.remove();
-  }
-
   function showSlingReward() {
-    disposeRewardRenderer();
-    if (!openItemReward("SLINGSHOT!")) return;       // schermata comune agli oggetti (09-input)
-    if (initRewardRenderer()) updateRewardRender(0);
-  }
-  function hideSlingReward(immediate) {
-    closeItemReward();
-    clearTimeout(rewardDisposeTimer);
-    // la fionda resta visibile durante la dissolvenza dell'overlay (0.6 s)
-    if (immediate) disposeRewardRenderer();
-    else rewardDisposeTimer = setTimeout(disposeRewardRenderer, 700);
-  }
-  function updateRewardRender(dt) {
-    const rs = rewardState;
-    if (!rs) return;
-    rs.t += dt;
-    // ingresso: la fionda arriva piccola e girando forte, si gonfia con un
-    // leggero rimbalzo (easeOutBack) e rallenta fino al giro da vetrina
-    const k = Math.min(1, rs.t / 0.9);
-    const c1 = 1.70158, c3 = c1 + 1;
-    const pop = 1 + c3 * Math.pow(k - 1, 3) + c1 * Math.pow(k - 1, 2);
-    rs.tilt.scale.setScalar(0.35 + 0.65 * pop);
-    rs.tilt.position.y = Math.sin(rs.t * 1.5) * 0.04;
-    rs.model.rotation.y += dt * (0.8 + 2.6 * (1 - k));
-    rs.renderer.render(rs.scene, rs.camera);
+    prepSlingReward();
+    ItemShowcase.open("SLINGSHOT!", rewardModel);   // da qui il modello è della vetrina, che lo distrugge
+    rewardModel = null;
   }
 
   /* Aggiornamento per-frame della morte del Kraken */
@@ -50767,9 +51228,9 @@ const boatLevel = (function () {
 
     // ---- REWARD: mazzafionda in vetrina, poi transizione ----
     else if (kd.phase === "reward") {
-      updateRewardRender(dt);
-      if (kd.t > REWARD_DUR) {
-        hideSlingReward();
+      ItemShowcase.update(dt);
+      if (kd.t > ItemShowcase.SECS) {
+        ItemShowcase.close();
         krakenDeath = null;
         // vittoria vera del mare (Kraken battuto) → il livello non riapparirà
         // più nel portale (vedi markLevelCompleted in 14-levels.js)
@@ -50788,7 +51249,7 @@ const boatLevel = (function () {
   /* Reset morte + reward */
   function clearKrakenDeath() {
     krakenDeath = null;
-    hideSlingReward(true);
+    ItemShowcase.close(true);
     if (deathChunks) for (const c of deathChunks) { c.life = 0; c.mesh.visible = false; }
   }
 
@@ -61805,53 +62266,26 @@ const spaceLevel = (function () {
   // portale rosso del primo tratto; tolti i vecchi trigger, cioè z PATH_OLD_Z
   // e i 10 s di anticipo FIN_EARLY)
   const LAST_RED_Z = Math.min(...RED_SPOTS.slice(0, RED_N).map((r) => r[2]));
-  // (STORIA: dal 2026-12-07 erano 13 in anello attorno al celeste e si aprivano
-  // a intervalli di tempo fissi, FIN_GAP s, in giro sull'anello)
-  // 2026-12-10 (richiesta utente): niente più anello. I portali finali stanno
-  // IN FILA sulla LINEA CENTRALE della rotta (x = 0, quota della retta
-  // partenza → portale celeste), alcuni un po' più su o più giù (FIN_DY), e
-  // appaiono UNO DOPO L'ALTRO man mano che avanzi: il prossimo della fila si
-  // apre quando ci arrivi a FIN_AHEAD m. Il passo fra uno e l'altro è
-  // irregolare ma fisso (ricavato da FIN_GAP: a velocità di crociera il ritmo
-  // resta quello degli intervalli di prima): stessa scena a ogni tentativo.
-  // 2026-12-10, 2ª richiesta utente ("i portali continuano a essere attaccati
-  // nella parte finale: rifalli in posizioni alternate e più distanziati, a
-  // coppie di 2 insieme fino alla fine del percorso"). In fila sulla stessa
-  // linea, visti dal giocatore, gli specchi si sovrapponevano comunque (uno
-  // copre quello dietro). Ora: COPPIE di portali, uno a sinistra e uno a destra
-  // della linea centrale (staccati: FIN_PAIR_X dal centro), alla stessa
-  // quota (la diagonale alternata è stata tolta il 2026-12-11). I due di una coppia si
-  // aprono INSIEME (pickFinal in 18-level-space_2.js). Fra una coppia e la
-  // successiva 13.8 – 18.2 m (irregolare ma fisso), dal primo tratto fino a
-  // FIN_END, poco prima del portale celeste.
-  const FIN_GAP = [0.9, 1.8, 0.5, 2.4, 1.2, 0.7, 2.0, 1.5, 0.4, 2.6, 1.0, 1.7];
-  const FIN_AHEAD = 26;                          // m: a questa distanza davanti a te la prossima coppia si apre
-  const FIN_STEP = (i) => 13.0 + 2.0 * FIN_GAP[i % FIN_GAP.length];  // m fra la coppia i e la successiva (13.8 – 18.2)
-  // 2026-12-11 (richiesta utente: coppie alla STESSA ALTEZZA, un po' distanziate
-  // senza esagerare): niente più diagonale (FIN_PAIR_Y tolto); 5 m dal centro
-  // → 4 m fra i bordi dei due specchi (raggio 3), per le coppie basse e alte
-  const FIN_PAIR_X = 5.0;                        // m: centro di ogni portale dalla linea centrale
-  const FIN_Z0 = LAST_RED_Z - FIN_AHEAD - 2;     // la prima coppia: appena oltre la soglia, non già aperta quando si parte
-  const FIN_END = CYAN_C.z + 16;                 // ultima coppia al più qui: fino alla fine del percorso
+  // DISPOSIZIONE (2026-12-26, richiesta utente: "rifalli con lo stesso schema e
+  // disposizione dei portali iniziali"): il tratto finale RIPETE RED_SPOTS, uno
+  // per uno e nello stesso ordine: stesso scarto di lato e di quota dalla rotta
+  // (lineY), stesse proporzioni fra una distanza e l'altra lungo la strada,
+  // solo accorciate per stare fra la soglia e il portale celeste. Anche lo
+  // specchio è girato come i primi (18-level-space_4.js). Si aprono uno alla
+  // volta (RED_GAP), in ordine, quando ci arrivi a FIN_AHEAD m: abbastanza da
+  // lontano perché anche quelli alti si aprano dentro lo schermo (la camera del
+  // volo guarda 29° in giù). (STORIA: prima anello attorno al celeste, poi
+  // fila, poi coppie affiancate basse/alte.)
+  const FIN_AHEAD = 45;                          // m: a questa distanza davanti a te il prossimo si apre
+  const FIN_Z0 = LAST_RED_Z - 36;                // il primo: lontano dalla soglia quanto RED_SPOTS[0] dalla partenza
+  const FIN_END = CYAN_C.z + 16;                 // l'ultimo: poco prima del portale celeste
   const lineY = (z) => 1.7 + (CYAN_C.y - 1.7) * (z + 8) / (CYAN_C.z + 8);   // quota della rotta (partenza → celeste)
-  // 2026-12-10, 3ª/4ª richiesta utente ("i portali finali spawnano solo nella
-  // parte bassa: mettine la METÀ nella parte alta, sul serio"): una coppia sì
-  // e una no (finHigh) è "ALTA". Una quota fissa nel mondo non basta: in volo
-  // la camera guarda 29° in giù (CAM_TILT, 09e) e il bordo alto dello schermo
-  // sta appena sopra l'orizzonte, quindi un portale alzato di qualche metro si
-  // apriva SOPRA lo schermo e non si vedeva mai (1° tentativo: +9 m). Ora la
-  // coppia alta qui ha la stessa casa delle basse (serve solo a sceglierla in
-  // ordine, pickFinal) e AL MOMENTO DI APRIRSI si sposta nella parte alta
-  // dell'inquadratura vera (placeHigh in 18-level-space_2.js: FIN_HI_*).
-  const finHigh = (pair) => pair % 2 === 1;     // coppie: bassa, ALTA, bassa, ALTA...
-  const RED_FINAL = [];
-  for (let i = 0, z = FIN_Z0; z >= FIN_END; z -= FIN_STEP(i), i++) {
-    RED_FINAL.push([CYAN_C.x - FIN_PAIR_X, lineY(z), z]);   // stessa quota, uno per lato
-    RED_FINAL.push([CYAN_C.x + FIN_PAIR_X, lineY(z), z]);
-  }
+  const RED_FINAL = RED_SPOTS.slice(0, RED_N).map(([x, y, z]) => {
+    const fz = FIN_Z0 + (FIN_END - FIN_Z0) * (z - RED_SPOTS[0][2]) / (LAST_RED_Z - RED_SPOTS[0][2]);
+    return [CYAN_C.x + x, lineY(fz) + (y - lineY(z)), fz];
+  });
   const RED_FINAL_N = RED_FINAL.length;
   // appena uno appare ne escono subito FIN_BURST alieni, uno dietro l'altro (FIN_BURST_GAP s)
-  // (2026-12-10: 2 → 1, una coppia si apre insieme: 2 alieni a coppia come prima a portale)
   const FIN_BURST = 1, FIN_BURST_GAP = 0.35;
   const FIN_BURST_AT = 0.45;                     // apertura del portale (0..1) a cui escono
   // FIX 2026-12-08 (alieni dei portali finali che non uscivano da tutti o
@@ -61872,6 +62306,7 @@ const spaceLevel = (function () {
   // anche fuori dallo schermo e non spariscono se ne restano fuori; spariscono
   // solo per distanza (alle spalle, LEAVE_AFTER, ALIEN_LIFE).
   let finT = -1;                                 // s da quando sono partiti i portali finali (−1 = non ancora)
+  let finNext = 0;                               // finT da cui può aprirsi il prossimo (RED_GAP fra uno e l'altro)
   let cyanLight = null, cyanFill = null;
 
   // --- ALIENI della boss (modello condiviso 05j-alien.js, lo stesso del garage) ---
@@ -62465,10 +62900,9 @@ const spaceLevel = (function () {
     // portali: rossi e celeste chiusi, far della camera com'era
     for (const r of reds) {
       r.k = 0; r.snd = false; r.burst = 0; r.at = -1; r.p.setReveal(0, 0);
-      if (r.hi) aimRed(r, r.c0, r.n0);           // la coppia alta torna a casa (placeHigh la rimette in alto)
     }
     redT = 0;
-    finT = -1;
+    finT = -1; finNext = 0;
     cyanOpen = false;
     if (cyan) cyan.setReveal(0, 0);
     if (cyanHalo) { cyanHalo.visible = false; cyanHalo.material.opacity = 0; }
@@ -62825,8 +63259,8 @@ const spaceLevel = (function () {
     _fV.subVectors(_eye, r.c);
     return _fV.dot(r.n) > 0.3 * _fV.length();
   }
-  // il prossimo portale finale da aprire (2026-12-10, richiesta utente: in fila
-  // sulla rotta, uno dopo l'altro): il primo ancora chiuso della fila
+  // il prossimo portale finale da aprire (uno dopo l'altro lungo la rotta):
+  // il primo ancora chiuso
   // (RED_FINAL, dal più vicino al più lontano), davanti e rivolto a te, e solo
   // quando ci sei arrivato a FIN_AHEAD m; quelli già superati o di taglio si
   // saltano. null = nessuno: si aspetta di avvicinarsi.
@@ -62840,54 +63274,8 @@ const spaceLevel = (function () {
     return null;
   }
 
-  // COPPIE ALTE dei portali finali (2026-12-10, richiesta utente: metà dei
-  // portali finali nella parte ALTA dello schermo). Al momento di aprirsi la
-  // coppia si sposta, alla sua stessa z, dove la vedi davvero in alto:
-  // si lancia un raggio dalla camera DISEGNATA (JetFly.drawnView: visuale
-  // sulle mani e sguardo del dito compresi) per il punto dello schermo
-  // (0, FIN_HI_Y) e lo si ferma al piano z del portale (poi ±FIN_PAIR_X m di lato).
-  // Coordinate di schermo −1..+1: y +1 = bordo alto. Con la camera del volo
-  // (china di 29°, campo +70%) l'altezza degli OCCHI cade già a ~0.5: per
-  // stare davvero SOPRA di te la coppia va a 0.71 – 0.85 (3 – 6 m sopra gli
-  // occhi, a 26 m); il raggio del portale (3 m a 26 m) vale ~0.11, quindi il
-  // più alto resta tutto dentro lo schermo (bordo a ~0.96). Se guardi molto in
-  // su non sale oltre FIN_HI_MAX m sopra gli occhi. Lo specchio si gira verso di te.
-  // 2026-12-11 (richiesta utente: "alcune coppie spawnano sovrapposte, devono
-  // essere alla stessa altezza ma un po' distanziate senza esagerare"): prima i
-  // due della coppia alta erano a ±FIN_HI_X dello SCHERMO e sfalsati in quota
-  // (±FIN_HI_DY): su schermo stretto o da vicino gli specchi si coprivano. Ora
-  // il raggio va al CENTRO della coppia (x 0 dello schermo, FIN_HI_Y) e i due
-  // si mettono ai lati in METRI (±FIN_PAIR_X lungo la destra orizzontale della
-  // visuale), stessa quota: stesso distacco delle coppie basse.
-  const FIN_HI_Y = 0.78, FIN_HI_MAX = 10;
-  const _hiM = new T.Matrix4(), _hiA = new T.Vector3(), _hiB = new T.Vector3(), _hiN = new T.Vector3();
-  function aimRed(r, c, n) {
-    r.c.copy(c); r.n.copy(n);
-    r.g.position.copy(c);
-    r.g.quaternion.setFromUnitVectors(VX_N, n);
-    r.u.set(1, 0, 0).applyQuaternion(r.g.quaternion);
-    r.v.set(0, 1, 0).applyQuaternion(r.g.quaternion);
-  }
-  function placeHigh(r) {
-    if (!JetFly.drawnView) return;
-    _hiM.copy(JetFly.drawnView()).invert();
-    _hiA.set(0, FIN_HI_Y, -1).applyMatrix4(_hiM);            // sul piano vicino (centro della coppia)
-    _hiB.set(0, FIN_HI_Y, 0.5).applyMatrix4(_hiM).sub(_hiA); // direzione del raggio
-    if (_hiB.z > -1e-4) return;                              // non va avanti: resta a casa
-    const k = (r.c.z - _hiA.z) / _hiB.z;
-    if (!(k > 0)) return;
-    _hiA.addScaledVector(_hiB, k);
-    _hiA.y = Math.min(_hiA.y, eyePos(_eye).y + FIN_HI_MAX);
-    // di lato in metri: destra orizzontale della visuale (raggio × su)
-    _hiN.set(-_hiB.z, 0, _hiB.x);
-    if (_hiN.lengthSq() < 1e-8) _hiN.set(1, 0, 0);
-    _hiA.addScaledVector(_hiN.normalize(), r.side * FIN_PAIR_X);
-    _hiN.subVectors(_eye, _hiA).normalize();
-    aimRed(r, _hiA, _hiN);
-  }
-
   // i portali rossi si aprono uno dopo l'altro appena si comincia a volare;
-  // quelli finali (fin, in fila sulla rotta) arrivano superato l'ultimo portale del primo tratto
+  // quelli finali (fin, stessa disposizione più avanti) arrivano superato l'ultimo portale del primo tratto
   function updateReds(dt, t) {
     if (boss.state === "fight") {
       redT += dt;
@@ -62895,17 +63283,9 @@ const spaceLevel = (function () {
       // uno alla volta, in ordine lungo la fila, man mano che ti avvicini
       if (finT >= 0) finT += dt;
       else if (pastLastRed()) finT = 0;
-      if (finT >= 0) {
+      if (finT >= finNext && finT >= 0) {
         const r = pickFinal();
-        // a coppie (2026-12-10): si apre insieme anche l'altro della stessa coppia (stessa z)
-        // coppia ALTA: prima di aprirsi sale nella parte alta dell'inquadratura (placeHigh)
-        if (r) {
-          const z = r.c.z;
-          for (const q of reds) if (q.fin && q.at < 0 && Math.abs(q.c.z - z) < 0.01) {
-            if (q.hi) placeHigh(q);
-            q.at = finT;
-          }
-        }
+        if (r) { r.at = finT; finNext = finT + RED_GAP; }
       }
       let i = 0;
       for (const r of reds) {
@@ -63937,12 +64317,12 @@ const spaceLevel = (function () {
 
     // PORTALI ROSSI sparsi lungo la strada verso il portale celeste: guardano la
     // strada (un po' indietro, verso chi arriva). Una sola veduta per tutti.
-    // (+ quelli del tratto finale, in fila sulla rotta: guardano chi arriva lungo la rotta, di fronte)
+    // (+ quelli del tratto finale: stessa disposizione e stesso orientamento)
     const redAt = RED_SPOTS.slice(0, RED_N).concat(RED_FINAL.slice(0, RED_FINAL_N));
     for (let i = 0; i < redAt.length; i++) {
       const fin = i >= RED_N;
       const c = new T.Vector3().fromArray(redAt[i]);
-      const nrm = (fin ? new T.Vector3(0, lineY(c.z + 40), c.z + 40) : new T.Vector3(0, 5, c.z + 22)).sub(c).normalize();
+      const nrm = new T.Vector3(0, fin ? lineY(c.z + 22) : 5, c.z + 22).sub(c).normalize();
       const p = makeRiftPortal({
         dim: { H: 40, HX: 0, HZ: 0, CH: 0, RIFT: { x: 0, z: 0, y: 0, R: RED_R } }, id: "space-red-" + i,
         colors: PORTAL_COLORS, view: redViewTex
@@ -63956,15 +64336,9 @@ const spaceLevel = (function () {
       p.enter();
       p.setTear(0, 0, 0, 0, 0);
       p.setReveal(0, 0);
-      // finali: coppia "alta" (hi: si sposta in alto all'apertura, placeHigh),
-      // lato nella coppia (side −1 sinistro / +1 destro) e casa
-      // di partenza (c0, n0: ci torna a ogni nuovo tentativo)
-      const fi = i - RED_N, pair = fi >> 1;
       reds.push({ p, g, c, n: nrm, u: new T.Vector3(1, 0, 0).applyQuaternion(g.quaternion),
                   v: new T.Vector3(0, 1, 0).applyQuaternion(g.quaternion), k: 0, snd: false, fin,
-                  hi: fin && finHigh(pair), side: fi % 2 ? 1 : -1,
-                  c0: c.clone(), n0: nrm.clone(),
-                  at: -1, burst: 0, burstT: 0, ang: Math.atan2(c.y - CYAN_C.y, c.x - CYAN_C.x) });
+                  at: -1, burst: 0, burstT: 0 });
     }
 
     // PORTALE CELESTE, la meta: lontanissimo davanti al giocatore, guarda verso
@@ -66317,6 +66691,17 @@ const medievalLevel = (function () {
     if (bossArena.on) bossCollide();   // boss fight: palla contro il drago (20b)
   }
 
+  // TIRI GUADAGNATI (utente, 2026-12-26; prima: 4 tiri solo all'uccisione): 1 al
+  // soldato colpito, 2 a quello abbattuto, palle che volano dal petto al contatore
+  // (ShotGain, 11-shot-gain). Solo coi TIRI: niente dalle abilità (buco nero di
+  // Dominique, né la palla che urta mentre fa la sua scena). Il tiro rubato, se ne
+  // aveva uno, torna in più per conto suo (releaseLoot).
+  function gainFrom(s, dead) {
+    if (BallDrop.busy()) return;
+    const p = s.pos;
+    if (dead) ShotGain.kill(p.x, p.y + 1.2, p.z); else ShotGain.hit(p.x, p.y + 1.2, p.z);
+  }
+
   function hitSoldier(s) {
     if (s === theft.thief) thiefHit(s);   // colpito durante il furto: molla la palla
     else if (s.loot) carrierHit(s);       // colpito mentre scappa col trofeo
@@ -66324,6 +66709,7 @@ const medievalLevel = (function () {
     if (s.shield) knockShield(s);
     if (dead) killSoldier(s);
     else {
+      gainFrom(s, false);
       AudioFX.playBoard(1);
       AudioFX.playRim(0.5);
       game.shake = Math.max(game.shake, 0.25);
@@ -66373,8 +66759,8 @@ const medievalLevel = (function () {
   }
 
   // BUCO NERO della palla nera (10d): tutti i soldati nemici in campo (nella boss
-  // fight i soldati sono alleati: nessuno). Escono dalla logica come uccisi; le
-  // loro risorse si liberano quando il buco nero li ha smontati del tutto.
+  // fight i soldati sono alleati: nessuno). Escono dalla logica come uccisi, ma NON
+  // danno tiri: non li ha abbattuti un tiro (utente, 2026-12-26). Le loro risorse si liberano quando il buco nero li ha smontati del tutto.
   function blackHoleVictims() {
     if (bossArena.on) return [];
     const out = [];
@@ -66384,7 +66770,6 @@ const medievalLevel = (function () {
       if (s === theft.thief) thiefHit(s);
       else if (s.loot) carrierHit(s);
       soldiers.splice(soldiers.indexOf(s), 1);
-      giftShots(KILL_SHOTS);             // uccisi anche loro: stessi tiri di killSoldier
       BallDamage.clear(s, s.g);
       const g = s.g;
       out.push({ obj: g, done: () => dropObj(g) });
@@ -66394,11 +66779,8 @@ const medievalLevel = (function () {
   }
 
   // 2° colpo: cade all'indietro, resta un attimo a terra e sprofonda
-  // Ogni soldato ucciso ridà SEMPRE KILL_SHOTS tiri (utente, 2026-12-23); il tiro
-  // rubato, se il soldato ne aveva uno, torna in più per conto suo (releaseLoot).
-  const KILL_SHOTS = 4;
   function killSoldier(s) {
-    giftShots(KILL_SHOTS);
+    gainFrom(s, true);
     soldiers.splice(soldiers.indexOf(s), 1);
     s.g.rotation.order = "YXZ";        // la caduta segue la direzione in cui guarda
     corpses.push({ g: s.g, pos: s.pos, t: 0 });
@@ -67672,7 +68054,7 @@ const medievalLevel = (function () {
          tiro (lampo rosso + scossone dello standard BallDamage);
          colpito mentre CARICA il fuoco resta stordito e il soffio salta;
        - a 0 HP precipita (o crolla, se è a terra), i cittadini esultano:
-         vittoria (completeLevel). Il premio unico del livello è da decidere.
+         vittoria: schermata premio del NINJA (startPrize, 20b_4), poi completeLevel.
      Coordinate three (z negativo = verso il castello); la fisica
      della palla usa z = −z three.
      ========================================================= */
@@ -67729,6 +68111,7 @@ const medievalLevel = (function () {
     on: false,                         // cortile montato (dalla cima della scala)
     fight: false,                      // combattimento in corso (input al giocatore)
     over: false,                       // sconfitta: si aspetta il ritorno in palestra
+    prizeT: -1,                        // schermata premio: secondi da quando è aperta (-1 = chiusa)
     group: null, crowd: null, troops: [], flame: null, ui: null, glow: null, light: null, armyLabel: null,
     phase: "off", pt: 0, phaseDur: 0, hp: BOSS_HP, nAttack: 0, landings: 0, endT: 0, cheered: false,
     alive: 0, killN: 3, killedNow: 0, strafeMiss: 0, labelN: -1, labelT: -9, doomed: [], hits: null, lat: 0,
@@ -70050,14 +70433,42 @@ const medievalLevel = (function () {
     if (!B.fight) return;
     B.fight = false;
     level.transitioning = false;       // runTransition parte solo a input sbloccato
-    if (win) completeLevel();
+    if (win) startPrize();
     else runTransition(exitLevel, "SCONFITTA…");
+  }
+
+  /* PREMIO DEL LIVELLO: il NINJA (fascia nera e baffi, 08k4). Stessa schermata
+     della mazzafionda del mare; finita, il livello è vinto e si va alla catena di montaggio (20d). */
+  function startPrize() {
+    bossArena.prizeT = 0;
+    level.transitioning = true;        // niente tiri, portali o game over sotto la schermata
+    if (!game.hasTrunk) window.grantTrunk({ silent: true });   // l'unica scritta è quella della schermata
+    AudioFX.playCheer(1);
+    ItemShowcase.open("NINJA!", MasterGear.buildDisplay());
+  }
+  function updatePrize(dt) {
+    const B = bossArena;
+    if (B.prizeT < 0) return;
+    ItemShowcase.update(dt);
+    if ((B.prizeT += dt) <= ItemShowcase.SECS) return;
+    B.prizeT = -1;
+    ItemShowcase.close();
+    level.transitioning = false;       // runTransition parte solo a input sbloccato
+    completeLevel(factoryLevel);       // intermezzo: la catena di montaggio (20d)
+  }
+  // uscita dal livello a schermata aperta (menù, tasti dev)
+  function clearPrize() {
+    if (bossArena.prizeT < 0) return;
+    bossArena.prizeT = -1;
+    level.transitioning = false;
+    ItemShowcase.close(true);
   }
 
   function updateBossArena(dt, t) {
     const B = bossArena;
+    updatePrize(dt);
     // la postazione sulle mura: il menù la riporta sul prato, qui si rimette
-    if ((B.fight || gift.on) && !B.over && !game.menuOpen && (!playerSpot.on || playerSpot.z !== BOSS_SPOT.z)) placeBossPlayer();
+    if ((B.fight || gift.on || B.prizeT >= 0) && !B.over && !game.menuOpen && (!playerSpot.on || playerSpot.z !== BOSS_SPOT.z)) placeBossPlayer();
     if (B.over && (B.endT += dt) >= LOSE_T) finishBoss(false);
     updateDragonBoss(dt, t);
     updateTroops(dt, t);
@@ -70086,6 +70497,7 @@ const medievalLevel = (function () {
   function resetBoss() {
     const B = bossArena;
     if (!B.group) return;
+    clearPrize();
     resetGift();
     B.on = B.fight = B.over = false;
     B.phase = "off";
@@ -70883,6 +71295,345 @@ const medievalLevel = (function () {
                 powerupsBlocked: () => intro.active || finale.active || bossArena.on,
                 // la SOSTITUZIONE vale solo sul prato: sulle mura la postazione è della boss fight
                 get substBounds() { return bossArena.on ? null : SUBST_BOUNDS; } };
+  registerLevel(mod);
+  return mod;
+})();
+
+yield;
+/* ============================================================
+   LIVELLO: CATENA DI MONTAGGIO — intermezzo dopo il medioevo
+   ------------------------------------------------------------
+   PRIMA BOZZA (2026-12-26): grafica temporanea, solo forme semplici e colori
+   piatti. Misure, posizioni e gioco sono quelli veri da provare.
+
+   Ci si arriva battuto il drago (20b-medieval-boss_4 → completeLevel(factoryLevel)).
+   Tiri infiniti; al 5° canestro si torna in palestra (completeLevel, 14-levels).
+
+   Scena (coordinate FISICHE: z positivo = lontano dal giocatore; le mesh a -z):
+     - NASTRO CENTRALE, il più grande: ci viaggia sopra il CANESTRO, sempre in
+       moto. Esce dal tunnel di sinistra, attraversa, rientra in quello di destra
+       e nell'istante in cui è tutto dentro ricomincia a uscire da sinistra;
+     - dietro, tre NASTRI più piccoli con gli operai: gli oggetti arrivano
+       storti e qualcuno è da scartare (rosso). Un operaio su due li raddrizza,
+       l'altro prende i rossi e li butta nel bidone.
+   La palla rimbalza su pavimento, pareti, nastro centrale e tunnel. Operai e
+   oggetti sono solo scena: la palla ci passa attraverso (scelta dell'utente).
+
+   Manopole: HOOP_SPEED (velocità e verso del canestro), HOOP_Z, MOUTH, LINES.
+   Prova headless: FABBRICA=1 node tools/smoke-headless.cjs 0 src
+   ============================================================ */
+const factoryLevel = (function () {
+  let world = null;
+
+  /* ---------- misure (coordinate fisiche) ---------- */
+  const ROOM = { x: 12, zNear: -5, zFar: 18, h: 8 };
+  const HOOP_Z = 7.4;                            // distanza del canestro
+  const HOOP_SPEED = 1.0;                        // m/s: > 0 verso destra, < 0 verso sinistra
+  const MAIN = { z0: 6.2, z1: 8.9, y: 0.30 };    // nastro centrale
+  const MOUTH = 6.5;                             // x delle due bocche dei tunnel (±)
+  const TUNNEL = { z0: 6.0, z1: 9.1, h: 5.0 };
+  const HIDDEN = MOUTH + 1.0;                    // qui il canestro (mezzo tabellone 0,93 m) è tutto nel tunnel
+
+  // nastri degli operai: centro z, verso e velocità
+  const LINES = [{ z: 10.6, v: -0.7 }, { z: 13.1, v: 0.7 }, { z: 15.6, v: -0.7 }];
+  const LINE_Y = 0.95, LINE_W = 0.8;             // piano e larghezza
+  const LINE_END = ROOM.x + 0.8;                 // gli oggetti nascono e finiscono dentro le pareti
+  const ITEM_GAP = 1.6, ITEMS = Math.round(2 * LINE_END / ITEM_GAP);
+  const WORKER_X = [-6, -2, 2, 6];
+  const STAND = 0.64;                            // operaio dietro al nastro, rivolto al giocatore
+  const SHOULDER = { x: 0.24, y: 1.38 }, ARM = 0.66;
+  const BIN = { dx: 0.85, h: 0.7 };
+  const FIX_T = 0.8, TOSS_T = 0.9;               // s: raddrizzare, scartare
+  const RED = new T.Color(0xc23a2c), CARDBOARD = new T.Color(0xc79a5e);
+
+  const items = [], workers = [];
+  let itemMesh, bodyMesh, armMesh, slatMesh;
+  const slats = [];
+  let hoopX = -HIDDEN;
+
+  /* ---------- costruzione ---------- */
+  // scatola x0..x1, y0..y1, z0..z1 (fisiche) in coda alla lista
+  function box(list, color, x0, x1, y0, y1, z0, z1) {
+    HumanKit.putPart(list, new T.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), color,
+      (x0 + x1) / 2, (y0 + y1) / 2, -(z0 + z1) / 2);
+  }
+  function instanced(geo, mat, n) {
+    const m = new T.InstancedMesh(geo, mat, n);
+    m.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    m.frustumCulled = false;                     // le istanze si spostano: niente scatola ferma
+    m.castShadow = m.receiveShadow = true;
+    world.add(m);
+    return m;
+  }
+
+  function build() {
+    if (world) return;
+    world = new T.Group();
+    world.name = "factoryWorld";
+    const flat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
+    const R = ROOM, W = 1.5;                     // pareti spesse: nascondono la fine dei nastri
+
+    // involucro: riceve le ombre ma non le fa (la luce viene da sopra il soffitto)
+    const shell = [];
+    box(shell, 0x7d8288, -R.x - W, R.x + W, -0.3, 0, R.zNear, R.zFar);
+    box(shell, 0x596069, -R.x - W, R.x + W, R.h, R.h + 0.3, R.zNear, R.zFar);
+    box(shell, 0x98a1aa, -R.x - W, -R.x, 0, R.h, R.zNear, R.zFar);
+    box(shell, 0x98a1aa, R.x, R.x + W, 0, R.h, R.zNear, R.zFar);
+    box(shell, 0xa6aeb6, -R.x - W, R.x + W, 0, R.h, R.zFar, R.zFar + 0.3);
+    box(shell, 0xa6aeb6, -R.x - W, R.x + W, 0, R.h, R.zNear - 0.3, R.zNear);
+    const room = new T.Mesh(HumanKit.mergeParts(shell), flat);
+    room.receiveShadow = true;
+    world.add(room);
+
+    const props = [];
+    // nastro centrale e tunnel (pieni: il canestro ci entra e sparisce)
+    box(props, 0x2b2e33, -MOUTH, MOUTH, 0, MAIN.y, MAIN.z0, MAIN.z1);
+    for (const z of [MAIN.z0 - 0.08, MAIN.z1]) box(props, 0xd9a520, -MOUTH, MOUTH, 0, MAIN.y + 0.05, z, z + 0.08);
+    for (const s of [-1, 1]) {
+      const span = (a, b) => (s > 0 ? [a, b] : [-b, -a]);
+      box(props, 0x4d6478, ...span(MOUTH, R.x), 0, TUNNEL.h, TUNNEL.z0, TUNNEL.z1);
+      // bocca: tende a strisce scure e cornice gialla
+      const n = 9, dz = (MAIN.z1 - MAIN.z0) / n;
+      for (let i = 0; i < n; i++)
+        box(props, i % 2 ? 0x15171a : 0x202327, ...span(MOUTH - 0.04, MOUTH), MAIN.y, TUNNEL.h - 0.25, MAIN.z0 + i * dz, MAIN.z0 + (i + 1) * dz);
+      box(props, 0xd9a520, ...span(MOUTH - 0.10, MOUTH), TUNNEL.h - 0.25, TUNNEL.h, TUNNEL.z0, TUNNEL.z1);
+      for (const z of [TUNNEL.z0, MAIN.z1]) box(props, 0xd9a520, ...span(MOUTH - 0.10, MOUTH), 0, TUNNEL.h - 0.25, z, z + 0.2);
+    }
+    // nastri degli operai, bocche nelle pareti, bidoni
+    for (const L of LINES) {
+      const a = L.z - LINE_W / 2, b = L.z + LINE_W / 2;
+      box(props, 0x2b2e33, -R.x, R.x, LINE_Y - 0.14, LINE_Y, a, b);
+      box(props, 0x5a7d9a, -R.x, R.x, LINE_Y - 0.16, LINE_Y + 0.03, a - 0.05, a);
+      for (let x = -R.x + 1; x < R.x; x += 2.2) box(props, 0x4a4f55, x - 0.05, x + 0.05, 0, LINE_Y - 0.14, a + 0.05, b - 0.05);
+      for (const s of [-1, 1]) box(props, 0x15171a, s > 0 ? R.x - 0.05 : -R.x, s > 0 ? R.x : -R.x + 0.05, LINE_Y, LINE_Y + 0.7, a, b);
+    }
+
+    WORKER_X.forEach((x, i) => LINES.forEach((L, l) => {
+      const w = { x, z: L.z + STAND, line: l, toss: i % 2 === (L.v > 0 ? 1 : 0), it: null, t: 0, turn: 0,
+                  hands: [-1, 1].map((s) => new T.Vector3(x + s * 0.2, LINE_Y + 0.08, -(L.z + 0.2))) };
+      workers.push(w);
+      if (w.toss) box(props, 0x3f7a4c, x + BIN.dx - 0.3, x + BIN.dx + 0.3, 0, BIN.h, w.z - 0.05, w.z + 0.55);
+    }));
+    const solid = new T.Mesh(HumanKit.mergeParts(props), flat);
+    solid.castShadow = solid.receiveShadow = true;
+    world.add(solid);
+
+    // operai: corpo e braccia (fronte = +z di three, verso nastro e giocatore)
+    const body = [], put = HumanKit.putPart;
+    for (const s of [-1, 1]) put(body, new T.BoxGeometry(0.15, 0.82, 0.18), 0x2f4a78, s * 0.10, 0.41, 0);
+    put(body, new T.BoxGeometry(0.42, 0.62, 0.24), 0xe07b28, 0, 1.13, 0);
+    put(body, new T.SphereGeometry(0.125, 12, 10), 0xd9a47e, 0, 1.60, 0);
+    put(body, new T.SphereGeometry(0.15, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), 0xf2c81e, 0, 1.62, 0);
+    bodyMesh = instanced(HumanKit.mergeParts(body), flat, workers.length);
+    const arm = [];                              // appesa alla spalla, verso -y
+    put(arm, new T.BoxGeometry(0.10, ARM - 0.12, 0.10), 0xe07b28, 0, -(ARM - 0.12) / 2, 0);
+    put(arm, new T.BoxGeometry(0.10, 0.12, 0.10), 0xd9a47e, 0, -ARM + 0.06, 0);
+    armMesh = instanced(HumanKit.mergeParts(arm), flat, workers.length * 2);
+
+    // oggetti: scatole di misure diverse
+    LINES.forEach((L, l) => {
+      for (let i = 0; i < ITEMS; i++) {
+        const it = { line: l, x: -LINE_END + i * ITEM_GAP, y: 0, z: 0, yaw: 0, bad: false, state: "belt",
+                     sx: 0.34 + (i * 7 % 4) * 0.05, sy: 0.18 + (i * 5 % 3) * 0.07, sz: 0.24 + (i * 3 % 3) * 0.04 };
+        items.push(it);
+      }
+    });
+    itemMesh = instanced(new T.BoxGeometry(1, 1, 1), new T.MeshStandardMaterial({ roughness: 0.8 }), items.length);
+    items.forEach(freshItem);
+
+    // stecche: fanno vedere che i nastri scorrono
+    const addSlats = (z, y, w, end, v, gap) => {
+      const n = Math.round(2 * end / gap);
+      for (let i = 0; i < n; i++) slats.push({ x: -end + i * (2 * end / n), z, y, w, end, v });
+    };
+    addSlats((MAIN.z0 + MAIN.z1) / 2, MAIN.y, MAIN.z1 - MAIN.z0, MOUTH + 0.2, HOOP_SPEED, 0.5);
+    for (const L of LINES) addSlats(L.z, LINE_Y, LINE_W, ROOM.x + 0.2, L.v, 0.5);
+    slatMesh = instanced(new T.BoxGeometry(1, 1, 1), new T.MeshStandardMaterial({ color: 0x4a4e55, roughness: 0.9 }), slats.length);
+    slatMesh.castShadow = false;
+
+    // luci: 1 emisferica + 1 sola direzionale con ombra (conto fisso di 04d-light-rig)
+    world.add(new T.HemisphereLight(0xe8eef4, 0x6a6660, 1.5));
+    const sun = new T.DirectionalLight(0xfff4e2, 1.7);
+    sun.position.set(-5, 20, 2);
+    sun.target.position.set(0, 0, -8);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(LOW ? 1024 : 2048, LOW ? 1024 : 2048);
+    const sc = sun.shadow.camera;
+    sc.left = -15; sc.right = 15; sc.top = 13; sc.bottom = -13; sc.near = 1; sc.far = 40;
+    sun.shadow.bias = -0.0008;
+    sun.shadow.normalBias = 0.03;
+    world.add(sun, sun.target);
+
+    moveLines(0);
+  }
+
+  /* ---------- oggetti, operai e nastri ---------- */
+  const lineEnds = (x, v, end) => (v > 0 && x > end) || (v < 0 && x < -end);
+  function freshItem(it, i) {                    // appena entrato sul nastro: storto, a volte da scartare
+    it.state = "belt";
+    it.yaw = (0.35 + Math.random() * 0.6) * (Math.random() < 0.5 ? -1 : 1);
+    it.bad = Math.random() < 0.3;
+    itemMesh.setColorAt(i, it.bad ? RED : CARDBOARD);
+    itemMesh.instanceColor.needsUpdate = true;
+  }
+
+  const _p = new T.Vector3(), _s = new T.Vector3(), _q = new T.Quaternion(), _m = new T.Matrix4(), _h = new T.Vector3();
+  const UP = new T.Vector3(0, 1, 0), DOWN = new T.Vector3(0, -1, 0);
+  const smooth = HumanKit.sstep;
+
+  function pickItem(w) {                         // il prossimo pezzo da lavorare, davanti all'operaio
+    const v = LINES[w.line].v;
+    return items.find((it) => it.line === w.line && it.state === "belt" && it.bad === w.toss &&
+      (w.toss || Math.abs(it.yaw) > 0.05) && Math.abs(it.x - (w.x - Math.sign(v) * 0.28)) < 0.12);
+  }
+
+  function moveWorker(w, k, dt) {
+    const L = LINES[w.line];
+    if (!w.it) {
+      w.it = pickItem(w) || null;
+      if (w.it) { w.it.state = "held"; w.t = 0; w.yaw0 = w.it.yaw; w.x0 = w.it.x; }
+    }
+    let turn = 0, hold = false;
+    const it = w.it;
+    if (it) {
+      w.t += dt;
+      const f = Math.min(1, w.t / (w.toss ? TOSS_T : FIX_T));
+      hold = f < 0.75;
+      if (w.toss) {                              // dal nastro al bidone, ad arco
+        const g = smooth(0.2, 1, f);
+        it.px = w.x0 + (w.x + BIN.dx - w.x0) * g;
+        it.py = LINE_Y + it.sy / 2 + (BIN.h - it.sy - LINE_Y) * g + 0.55 * Math.sin(Math.PI * g);
+        it.pz = L.z + (w.z + 0.25 - L.z) * g;
+        turn = 0.9 * Math.sin(Math.PI * f);
+      } else it.yaw = w.yaw0 * (1 - smooth(0.15, 0.85, f));
+      if (f >= 1) {
+        it.state = w.toss ? "gone" : "belt";     // nel bidone: sparisce finché il suo posto non ricomincia il giro
+        if (!w.toss) it.yaw = 0;
+        w.it = null;
+      }
+    }
+    // corpo
+    w.turn += (turn - w.turn) * (1 - Math.exp(-10 * dt));
+    _q.setFromAxisAngle(UP, w.turn);
+    bodyMesh.setMatrixAt(k, _m.compose(_p.set(w.x, 0, -w.z), _q, _s.set(1, 1, 1)));
+    // braccia: dalla spalla verso la mano, che insegue il pezzo o riposa sul bordo del nastro
+    const c = Math.cos(w.turn), n = Math.sin(w.turn);
+    for (let a = 0; a < 2; a++) {
+      const s = a ? 1 : -1, hand = w.hands[a];
+      if (hold && w.it) {
+        const o = w.it, onBelt = !w.toss;
+        _h.set((onBelt ? o.x : o.px) + s * o.sx / 2, onBelt ? LINE_Y + o.sy * 0.6 : o.py, -(onBelt ? L.z + 0.1 : o.pz));
+      } else _h.set(w.x + s * 0.2, LINE_Y + 0.08, -(L.z + 0.25));
+      hand.lerp(_h, 1 - Math.exp(-12 * dt));
+      _p.set(w.x + s * SHOULDER.x * c, SHOULDER.y, -w.z - s * SHOULDER.x * n);
+      _q.setFromUnitVectors(DOWN, _h.copy(hand).sub(_p).normalize());
+      armMesh.setMatrixAt(k * 2 + a, _m.compose(_p, _q, _s.set(1, 1, 1)));
+    }
+  }
+
+  function moveLines(dt) {
+    items.forEach((it, i) => {
+      const v = LINES[it.line].v;
+      it.x += v * dt;
+      if (it.state !== "held" && lineEnds(it.x, v, LINE_END)) {
+        it.x -= Math.sign(v) * ITEMS * ITEM_GAP;
+        freshItem(it, i);
+      }
+    });
+    workers.forEach((w, k) => moveWorker(w, k, dt));
+    items.forEach((it, i) => {
+      const flying = it.state === "held" && it.bad;
+      if (flying) _p.set(it.px, it.py, -it.pz); else _p.set(it.x, LINE_Y + 0.012 + it.sy / 2, -LINES[it.line].z);
+      _q.setFromAxisAngle(UP, it.yaw);
+      if (it.state === "gone") _s.setScalar(0); else _s.set(it.sx, it.sy, it.sz);
+      itemMesh.setMatrixAt(i, _m.compose(_p, _q, _s));
+    });
+    _q.identity();
+    slats.forEach((b, i) => {
+      b.x += b.v * dt;
+      if (lineEnds(b.x, b.v, b.end)) b.x -= Math.sign(b.v) * 2 * b.end;
+      slatMesh.setMatrixAt(i, _m.compose(_p.set(b.x, b.y + 0.004, -b.z), _q, _s.set(0.05, 0.012, b.w)));
+    });
+    for (const m of [itemMesh, bodyMesh, armMesh, slatMesh]) m.instanceMatrix.needsUpdate = true;
+  }
+
+  /* ---------- il canestro sul nastro ----------
+     La fisica (10-physics) legge hoop.x a ogni passo: basta spostarlo. Al salto
+     da un tunnel all'altro il canestro è tutto coperto; una palla ancora nella
+     retina non deve saltare con lui. */
+  function moveHoop(dt) {
+    hoopX += HOOP_SPEED * dt;
+    if (lineEnds(hoopX, HOOP_SPEED, HIDDEN)) {
+      hoopX -= Math.sign(HOOP_SPEED) * 2 * HIDDEN;
+      ball.inNet = false;
+    }
+    hoop.x = hoopX;
+    hoopGroup.position.x = hoopX;
+  }
+
+  /* ---------- palla ---------- */
+  const BOUNCE = 0.5;
+  // scatola piena: la palla esce dalla faccia più vicina e rimbalza
+  function hitBox(x0, x1, y0, y1, z0, z1) {
+    const r = ball.r;
+    if (ball.x < x0 - r || ball.x > x1 + r || ball.y < y0 - r || ball.y > y1 + r || ball.z < z0 - r || ball.z > z1 + r) return;
+    const d = [ball.x - x0 + r, x1 + r - ball.x, y1 + r - ball.y, ball.z - z0 + r, z1 + r - ball.z];
+    const k = d.indexOf(Math.min(...d));
+    let vn = 0;
+    if (k === 0) { ball.x = x0 - r; vn = ball.vx; if (vn > 0) ball.vx = -vn * BOUNCE; }
+    else if (k === 1) { ball.x = x1 + r; vn = -ball.vx; if (vn > 0) ball.vx = vn * BOUNCE; }
+    else if (k === 2) { ball.y = y1 + r; vn = -ball.vy; if (vn > 0) ball.vy = vn * BOUNCE; }
+    else if (k === 3) { ball.z = z0 - r; vn = ball.vz; if (vn > 0) ball.vz = -vn * BOUNCE; }
+    else { ball.z = z1 + r; vn = -ball.vz; if (vn > 0) ball.vz = vn * BOUNCE; }
+    if (vn > 0.5) AudioFX.playBounce(Math.min(0.8, vn / 8));
+  }
+  function collideBall() {
+    const r = ball.r, R = ROOM;
+    if (ball.x < -R.x + r) { ball.x = -R.x + r; if (ball.vx < 0) ball.vx *= -BOUNCE; }
+    if (ball.x > R.x - r) { ball.x = R.x - r; if (ball.vx > 0) ball.vx *= -BOUNCE; }
+    if (ball.z < R.zNear + r) { ball.z = R.zNear + r; if (ball.vz < 0) ball.vz *= -BOUNCE; }
+    if (ball.z > R.zFar - r) { ball.z = R.zFar - r; if (ball.vz > 0) ball.vz *= -BOUNCE; }
+    if (ball.y > R.h - r) { ball.y = R.h - r; if (ball.vy > 0) ball.vy *= -BOUNCE; }
+    if (ball.inNet) return;                      // nella retina la tiene il canestro, anche mentre entra nel tunnel
+    hitBox(MOUTH, R.x, 0, TUNNEL.h, TUNNEL.z0, TUNNEL.z1);
+    hitBox(-R.x, -MOUTH, 0, TUNNEL.h, TUNNEL.z0, TUNNEL.z1);
+    // fianchi del nastro centrale (il piano è groundAt)
+    if (ball.y < MAIN.y) hitBox(-MOUTH, MOUTH, -1, MAIN.y, MAIN.z0, MAIN.z1);
+  }
+  const FLOOR = { y: 0, water: false }, BELT = { y: MAIN.y, water: false };
+  function groundAt(x, z) {
+    return Math.abs(x) < MOUTH && z > MAIN.z0 && z < MAIN.z1 && ball.y >= MAIN.y ? BELT : FLOOR;
+  }
+
+  /* ---------- ingresso, uscita, ciclo ---------- */
+  const CAM_VIEW = { x: 0, y: VIEW_LIFT, z: 0, lookX: 0, lookY: VIEW_LOOK_Y };   // visuale standard, ferma: non segue il canestro
+  function enter() {
+    build();
+    scene.add(world);
+    scene.background = new T.Color(0x8d959d);
+    scene.fog = new T.FogExp2(0x8d959d, 0.010);
+    camTargetCur.set(CAM_VIEW.lookX, CAM_VIEW.lookY, -4.8);
+
+    hoopX = -Math.sign(HOOP_SPEED) * HIDDEN;     // si comincia col canestro che sta per uscire dal tunnel
+    hoop.x = hoopX; hoop.z = HOOP_Z; hoop.R = 0.23;
+    hoop.y = MAIN.y + RIM_LOCAL_H;
+    placeHoop();
+    updateHoopGeometry();                        // dopo placeHoop, che azzera la quota del piede
+    hoopGroup.position.y = MAIN.y;
+    hoopGroup.visible = true;
+    updateScoreboards();
+    level.goalMakes = 5;
+  }
+  function exit() { scene.remove(world); }       // canestro, sfondo e nebbia li rimette leaveLevel (14-levels)
+  function update(dt) {
+    moveHoop(dt);
+    moveLines(dt);
+  }
+
+  const mod = { id: "factory", enter, exit, update, groundAt, collideBall, camView: CAM_VIEW,
+                shopPortalX: [-ROOM.x + 1.6, ROOM.x - 1.6],   // portale $ (13-portal): mai dentro le pareti
+                get debug() { return { items, workers, HIDDEN, MOUTH, HOOP_Z, belt: MAIN.y }; },   // sola lettura (test headless)
+                infiniteShots: () => true };                  // INTERMEZZO: i tiri non contano
   registerLevel(mod);
   return mod;
 })();
