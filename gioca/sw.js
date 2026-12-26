@@ -1,9 +1,9 @@
 /* generato da tools/build.mjs */
-const CACHE = "basketverse-vmxzcmkw7";
+const CACHE = "basketverse-vmy4rws7r";
 const ASSETS = [
   "./index.html",
   "./vendor/three.min.js",
-  "./gioco/gioco.js?h=419088df45",
+  "./gioco/gioco.js?h=024c37ded5",
   "./manifest.webmanifest",
   "./icon/icon-64.png",
   "./icon/icon-192.png",
@@ -12,7 +12,6 @@ const ASSETS = [
   "./models/mani_metahuman.glb?h=c1b77793f2",
   "./models/palestra_cotta.glb?h=69862d9ff5",
   "./models/cotta_garage.glb?h=9ae479f422",
-  "./models/cotta_secret.glb?h=5893e8814d",
   "./models/cotta_shop.glb?h=511b735f9f",
   "./models/cotta_techno.glb?h=b2d830aa6a",
   "./models/alieno_pelle.glb?h=37ce412953",
@@ -27,7 +26,7 @@ const ASSETS = [
   "./models/ghennon_pelle.glb?h=ed6603d0eb",
   "./models/giostraio_pelle.glb?h=11e47916be",
   "./models/ivo_pelle.glb?h=b145ca036e",
-  "./models/ruota_pelle.glb?h=093578a64d",
+  "./models/ruota_pelle.glb?h=f1d699157f",
   "./models/soldato_pelle.glb?h=c1663bed45",
   "./models/stakanov_pelle.glb?h=e501fda775",
   "./models/stregone_pelle.glb?h=45cd884ecc",
