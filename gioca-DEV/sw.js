@@ -1,9 +1,9 @@
 /* generato da tools/build.mjs */
-const CACHE = "basketverse-dev-vmy4tyem4";
+const CACHE = "basketverse-dev-vmy6c1efm";
 const ASSETS = [
   "./index.html",
   "./vendor/three.min.js",
-  "./gioco/gioco.js?h=4f9087af8c",
+  "./gioco/gioco.js?h=d588f30173",
   "./manifest.webmanifest",
   "./icon/icon-64.png",
   "./icon/icon-192.png",
@@ -26,14 +26,15 @@ const ASSETS = [
   "./models/ghennon_pelle.glb?h=ed6603d0eb",
   "./models/giostraio_pelle.glb?h=11e47916be",
   "./models/ivo_pelle.glb?h=b145ca036e",
+  "./models/operai_pelle.glb?h=60d32bc103",
   "./models/ruota_pelle.glb?h=f1d699157f",
   "./models/soldato_pelle.glb?h=c1663bed45",
   "./models/stakanov_pelle.glb?h=e501fda775",
   "./models/stregone_pelle.glb?h=45cd884ecc",
   "./models/tifosi_pelle.glb?h=4b2dd63fcd",
-  "./ui/scheda-v.webp?h=7fe645b9a1",
+  "./ui/scheda-v.webp?h=5b649e21e4",
   "./ui/scheda-v-parti.webp?h=97f0b0560a",
-  "./ui/scheda-o.webp?h=a50ffd37a5",
+  "./ui/scheda-o.webp?h=f872df553d",
   "./ui/scheda-o-parti.webp?h=a02a4b20d1",
   "./ui/minigun-tv.png?h=42a7642d30",
   "./ui/gemma.png?h=2daf26dfa4",
@@ -44,7 +45,12 @@ const ASSETS = [
   "./portali/galassia.jpg?h=cd7615ade7",
   "./portali/palestra.jpg?h=3a1009c789",
   "./portali/potenziamenti.jpg?h=e961f74af7",
-  "./portali/shop.jpg?h=fb84f052e4"
+  "./portali/shop.jpg?h=fb84f052e4",
+  "./medioevo/cielo.jpg?h=e832a48d81",
+  "./medioevo/monti.webp?h=74894fddb9",
+  "./medioevo/alberi.webp?h=8bcbc36b29",
+  "./medioevo/pietra.webp?h=ffb868015e",
+  "./medioevo/pietra_n.webp?h=6483a168cf"
 ];
 
 self.addEventListener("install", (e) => {

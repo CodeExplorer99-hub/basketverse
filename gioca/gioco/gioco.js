@@ -2146,6 +2146,30 @@ const AudioFX = {
     });
   },
 
+  // guscio che va in mille pezzi: schianto, poi cocci che ricadono
+  playShellBreak() {
+    if (!this.ctx || !this.gate("shellBreak", 300)) return;
+    const t = this.ctx.currentTime;
+    this._burst(t, "lowpass", 420, 0.8, 0.6, 0.002, 0.28, false);
+    this._burst(t, "bandpass", 2300, 0.9, 0.5, 0.001, 0.12, true);
+    for (let i = 0; i < 26; i++) {
+      const d = Math.pow(Math.random(), 1.6) * 1.1;
+      this._burst(t + 0.02 + d, "bandpass", 1500 + Math.random() * 3800, 3.5, 0.22 * (1 - d * 0.7), 0.001, 0.02 + Math.random() * 0.04, true);
+    }
+  },
+
+  // spicchio della ruota che brucia: soffio basso di fiamma e scoppiettii di carta
+  playPaperBurn(dur) {
+    if (!this.ctx || !this.gate("paperBurn", 500)) return;
+    const t = this.ctx.currentTime;
+    this._burst(t, "lowpass", 520, 0.6, 0.13, 0.5, dur, false);
+    this._burst(t, "bandpass", 1900, 0.5, 0.035, 0.4, dur, true);
+    for (let i = 0, n = Math.round(dur * 13); i < n; i++) {
+      this._burst(t + 0.15 + Math.random() * dur * 0.95, "bandpass", 1800 + Math.random() * 4200, 1.6,
+        0.03 + Math.random() * 0.09, 0.001, 0.012 + Math.random() * 0.03, true);
+    }
+  },
+
   // ruota della fortuna: la lancetta scatta via da un piolo (clic di plastica)
   playWheelTick(v) {
     if (!this.ctx || !this.gate("wheelTick", 30)) return;
@@ -5933,7 +5957,7 @@ const HumanKit = (function () {
   return {
     clamp01, sstep, lerp, gauss, makeRng, makeNoise, normalMapFrom, tiled, paramSurface,
     smoothSphereNormals, mat, makeProfile, taperTube, colorize, filterTris, mergeParts, makeFrontField,
-    putPart, emitGroups, limbTube, h3, fbm3
+    putPart, emitGroups, limbTube, h3, vnoise3, fbm3
   };
 })();
 
@@ -11839,12 +11863,13 @@ const PelleCotta = (function () {
     soldato: "bvasset:soldato_pelle.glb",      // i soldati del medioevo (05o2): corpo su 7 ossa, lancia, scudo
     tifosi: "bvasset:tifosi_pelle.glb",        // i tifosi della palestra (05y): 14 pelli, si caricano una per volta con set()
     stregone: "bvasset:stregone_pelle.glb",    // lo stregone del medioevo (05t2): ossa ed espressioni come il giostraio
-    ballerini: "bvasset:ballerini_pelle.glb"   // i ballerini del techno e il DJ (05v3): 13 pelli come i tifosi, set() una per volta
+    ballerini: "bvasset:ballerini_pelle.glb",  // i ballerini del techno e il DJ (05v3): 13 pelli come i tifosi, set() una per volta
+    operai: "bvasset:operai_pelle.glb"         // gli operai della catena di montaggio (20d5): 7 pelli, stesso scheletro dei ballerini
   };
   const cache = new Map();
   const NEUTRO = { colore: "#8a8c78", normali: "#8080ff", orm: "#ff9900", fuoco: "#000000", fumo: "#000000" };
   const REPEAT = { braccio: true };        // tessere che si ripetono sulla mesh (non un atlante)
-  const MEZZE = { tifosi: 512, ballerini: 512 };   // su LOW si dimezza da questa misura in su (le altre da 1024): tante pelli insieme
+  const MEZZE = { tifosi: 512, ballerini: 512, operai: 512 };   // su LOW si dimezza da questa misura in su (le altre da 1024): tante pelli insieme
   const REPEAT_SET = { corda: true };      // idem, ma solo questo set del file
   /* TARDI: palle costruite durante l'avvio ma col file fra quelli che la versione web
      scarica DOPO (fuori da BOOT_MODELS, tools/build.mjs: l'avvio non li aspetta).
@@ -12051,7 +12076,7 @@ const PelleCotta = (function () {
     return tex;
   }
 
-  /* ---------------- PERSONE (tifosi 05y, ballerini 05v3): stesso scheletro, stesso shader ---------------- */
+  /* ---------------- PERSONE (tifosi 05y, ballerini 05v3, operai 20d5): stesso scheletro, stesso shader ---------------- */
   const V1 = new T.Vector3(1, 1, 1);
   // { G: mesh, ossa: nomi, ix: nome → indice, tipi: { I, pos, q0, inv } } (ossa di ogni tipo a riposo)
   function persone(id) {
@@ -12377,7 +12402,7 @@ const InventoryTV = (function () {
       src: "ui/minigun-tv.png?h=42a7642d30",   // sagoma scontornata di MINIGUN.jpg (assets/ui/minigun-tv.png)
       desc: "Hold to spin up and fire",
       owned: () => !!game.hasMinigun,   timer: () => game.minigunWarmupTimer, on: () => !!game.minigunOn },
-    { name: "NINJA",        badge: "trunk-badge", accent: "#e0a865",   // simbolo: capelli, sopracciglia e barba (badge HUD)
+    { name: "NINJA",        badge: "trunk-badge", accent: "#e0a865",   // simbolo: passamontagna (badge HUD)
       desc: "Teleport where the ball lands",
       owned: () => !!game.hasTrunk,     timer: () => game.trunkWarmupTimer,   on: () => !!game.trunkOn },
   ];
@@ -17937,7 +17962,7 @@ yield;
   }
 
   /* ---------------- materiale con le tinte (lo stesso shader dei tifosi) ---------------- */
-  const materiale = (tipo, main, alt, skin) => PelleCotta.tinto("ballerini", tipo, main, alt, skin);
+  const materiale = (o) => PelleCotta.tinto(o.file || "ballerini", o.tipo, o.shirt, o.pants, o.skin);   // o.file: altre persone sullo stesso scheletro (operai, 20d5)
   const glows = new Map();
   const glowMat = (c) => { let m = glows.get(c); if (!m) { m = new T.MeshBasicMaterial({ color: c, toneMapped: false }); glows.set(c, m); } return m; };
 
@@ -18047,7 +18072,7 @@ yield;
     });
 
     const lo = o.lod === "lo" && K.G[o.tipo + "_lo"];
-    const skin = new T.SkinnedMesh(lo || K.G[o.tipo], materiale(o.tipo, o.shirt, o.pants, o.skin));
+    const skin = new T.SkinnedMesh(lo || K.G[o.tipo], materiale(o));
     skin.bind(new T.Skeleton(B, D.inv), new T.Matrix4());
     skin.name = "ballerino_" + o.tipo;
     skin.boundingSphere = new T.Sphere(new T.Vector3(0, 0.95, 0.1), 1.3);   // fissa: braccia al cielo comprese
@@ -18110,6 +18135,7 @@ yield;
   RM.buildDJ = buildDJ;
   RM.aim = aim;
   RM.bakeStatic = bakeStatic;
+  RM.corpo = corpo;                                        // corpo(persone(file), { file, tipo, shirt, pants, skin, lod })
   // owns resta quello di 05v: materiali e mesh di qui sono condivisi, chi smonta un ballerino non li butta
 })();
 
@@ -24113,7 +24139,7 @@ const Companion = (function () {
   }
 
   return { group: g, update, setAwake, setSquint, setFaceLock, portrait, isAwake: () => awake,
-    buildBodyGeo, bodyBump: bump, addLook, setLook, look: () => lookName, addAccessory,
+    buildBodyGeo, bodyBump: bump, lookBody: (name) => looks[name].body, addLook, setLook, look: () => lookName, addAccessory,
     lookNames, borrowLook, returnLooks, showcaseTick, copyLook,
     // il compagno è in scena al posto del pallone (niente palla di pietra, non nel sonno del prologo)
     isShown: () => g.visible };
@@ -24778,32 +24804,35 @@ const BlackBallSplit = (function () {
 
 yield;
 /* ============================================================
-   CAPELLI, SOPRACCIGLIA E BARBA DA MAESTRO — il SIMBOLO del NINJA
+   PASSAMONTAGNA — il SIMBOLO del NINJA
    ------------------------------------------------------------
-   Copia della foto dell'utente (vecchio maestro di arti marziali,
-   2026-12-26; prima qui c'erano la fascia nera e i baffi neri): sul
-   pallone-compagno CAPELLI bianchi tirati indietro dalla fronte alta e
-   raccolti in una crocchia in cima, fermata da uno SPILLONE chiaro a punta
-   che sporge di lato; due ciocche sottili e lunghissime che scendono dalle
-   tempie; SOPRACCIGLIA bianche foltissime che escono dal viso ai lati con
-   la punta sfilacciata; BAFFI bianchi che girano attorno alla bocca e si
-   uniscono alla BARBA, lunga e a punta.
+   Copia della foto dell'utente (passamontagna tecnico nero, 2026-12-26;
+   sostituisce PER SEMPRE capelli, sopracciglia e barba da maestro): stoffa
+   nera elastica e opaca che calza tutta la palla; una sola APERTURA larga
+   per gli occhi, col bordo rivestito e la doppia cucitura attorno, che
+   risale appena sul naso; due cuciture piatte che dalla fronte passano
+   sopra la testa fino alla nuca, due che dall'apertura scendono sulle
+   guance; davanti alla bocca i FORELLINI per respirare, a rombo.
 
-   L'effetto dell'oggetto non cambia (13b). Tutto sta sulla palla quando il
-   NINJA è CARICO (o acceso); consumato, sparisce.
+   L'effetto dell'oggetto non cambia (13b). Sta sulla palla quando il NINJA
+   è CARICO (o acceso); consumato, sparisce.
 
-   Com'è fatto: ogni pezzo folto è un CORPO pieno coperto di CIOCCHE (tubi
-   schiacciati e affusolati) che seguono la stessa linea guida; il pelo fine
-   lo dà una texture di striature. Tre mesh: peli, sopracciglia, spillone.
+   Com'è fatto: tutto poggia su un'unica superficie r(direzione). Sulla palla
+   è la buccia dell'aspetto in uso (sedere, labbra, sopracciglia: la stoffa
+   ci si tende sopra), con l'apertura all'altezza dei SUOI occhi (EYES): una
+   maschera per aspetto, costruita la prima volta che serve. Nella schermata
+   premio (buildDisplay) la palla non c'è e la maschera ha anche il COLLO
+   della foto; in gioco no, perché lì sotto c'è la mano che tiene la palla.
+   Due mesh: stoffa (con bordo e forellini) e cuciture.
 
    Frame locale = quello del compagno (08k): +z faccia, +y su, −z dietro;
    unità R = ball.r. Grafica pura: la hitbox resta la sfera.
-   MasterGear.update(dt, t) dal loop (12-loop), dopo Companion.update.
+   NinjaMask.update(dt) dal loop (12-loop), dopo Companion.update.
    ============================================================ */
-const MasterGear = (function () {
+const NinjaMask = (function () {
   const R = ball.r, DEG = Math.PI / 180;
   const root = new T.Group();          // figlio del compagno: segue posizione e rotazione
-  root.name = "master-gear";
+  root.name = "ninja-mask";
   const pop = new T.Group();           // scala della comparsa
   root.add(pop);
   root.visible = false;
@@ -24811,33 +24840,29 @@ const MasterGear = (function () {
 
   const ss = (e0, e1, x) => { const k = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return k * k * (3 - 2 * k); };
   const lerp = (a, b, k) => a + (b - a) * k;
-  // seme fisso: i peli sono sempre uguali
-  let seed = 7;
-  const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
-  const rs = () => rnd() * 2 - 1;
+
+  /* APERTURA per aspetto (gradi): c = altezza del centro, h = mezza altezza.
+     Crono (08k6): dentro anche le due FRECCE da toccare, sopra gli occhi. */
+  const EYES = {
+    celeste:  { c: 0,  h: 23 },
+    nera:     { c: 8,  h: 21 },
+    stakanov: { c: 11, h: 21 },
+    crono:    { c: 23, h: 24 },
+    ghennon:  { c: 4,  h: 20 },
+    vuota:    { c: 0,  h: 19 }         // schermata premio: le proporzioni della foto
+  };
+  const HALF_W = 55;                   // mezza larghezza dell'apertura (gradi)
+  const NOSE = 5;                      // quanto il bordo basso risale sul naso (gradi)
 
   /* ---------------- materiali ----------------
-     Striature del pelo: x = lungo il pelo, y = di traverso. Colore (peli
-     chiari, solchi grigi) e normali dallo stesso rilievo, che si ripete. */
-  const streaks = (() => {
-    const W = 64, H = 256;
-    const row = [];
-    for (let i = 0; i < 128; i++) row.push(rnd());
-    const line = (y, n) => {                       // rumore di riga, periodico su H
-      const f = y / H * n, i = Math.floor(f), k = f - i, u = k * k * (3 - 2 * k);
-      return lerp(row[((i % n) + n) % n], row[(((i + 1) % n) + n) % n], u);
-    };
-    const hgt = (x, y) => {
-      const w = Math.sin(x / W * Math.PI * 2);
-      return 0.45 * line(y + 1.5 * w, 32) + 0.55 * line(y - 1.2 * w + 40, 96);
-    };
+     Colore e normali dallo stesso rilievo h(x, y), che si ripete. */
+  function relief(W, H, hgt, tint, bumpK) {
     const mk = () => { const c = makeCanvas(W, H), g = c.getContext("2d"); return { c, g, img: g.createImageData(W, H) }; };
     const col = mk(), nor = mk();
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const o = (y * W + x) * 4, h = hgt(x, y);
-      const v = 255 * lerp(0.70, 1, ss(0.2, 0.65, h));
-      col.img.data[o] = v; col.img.data[o + 1] = v; col.img.data[o + 2] = v; col.img.data[o + 3] = 255;
-      const dx = (hgt(x + 1, y) - hgt(x - 1, y)) * 1.6, dy = (hgt(x, y + 1) - hgt(x, y - 1)) * 1.6;
+      const o = (y * W + x) * 4, v = 255 * tint(x, y, hgt(x, y));
+      col.img.data[o] = col.img.data[o + 1] = col.img.data[o + 2] = v; col.img.data[o + 3] = 255;
+      const dx = (hgt(x + 1, y) - hgt(x - 1, y)) * bumpK, dy = (hgt(x, y + 1) - hgt(x, y - 1)) * bumpK;
       const l = Math.hypot(dx, dy, 1);
       nor.img.data[o] = (-dx / l * 0.5 + 0.5) * 255;
       nor.img.data[o + 1] = (dy / l * 0.5 + 0.5) * 255;      // l'immagine è capovolta rispetto alle UV
@@ -24851,254 +24876,317 @@ const MasterGear = (function () {
       return t;
     };
     return { map: done(col, true), normal: done(nor, false) };
-  })();
-  // DoubleSide: ogni faccia prende la luce dal lato che si vede
-  const hairMat = new T.MeshStandardMaterial({
-    color: 0xece9e2, roughness: 0.55, metalness: 0, envMapIntensity: 0.6, vertexColors: true,
-    map: streaks.map, normalMap: streaks.normal, normalScale: new T.Vector2(0.6, 0.6), side: T.DoubleSide
+  }
+  // maglia elastica: costine finissime + grana irregolare (seme fisso)
+  const N = 128, grain = new Float32Array(N * N);
+  { let s = 7; for (let i = 0; i < grain.length; i++) { s = (s * 16807) % 2147483647; grain[i] = s / 2147483647; } }
+  const gr = (x, y) => grain[((y % N) + N) % N * N + ((x % N) + N) % N];
+  const knitH = (x, y) => 0.5 * gr(x, y) + 0.25 * (gr(x + 1, y) + gr(x, y + 1)) + 0.35 * Math.sin(x / N * Math.PI * 64) * Math.sin(y / N * Math.PI * 64);
+  const knit = relief(N, N, knitH, (x, y, h) => 0.86 + 0.14 * h, 0.55);
+  /* cucitura piatta: x = lungo il filo (4 punti per giro), y = di traverso.
+     Due file di punti e in mezzo il filo che va a zig-zag da una all'altra. */
+  const seamPart = (x, y) => {
+    const v = y / 63 * 2 - 1, u = ((x / 64 * 4) % 1 + 1) % 1;
+    const row = Math.exp(-Math.pow((Math.abs(v) - 0.56) / 0.17, 2)) * Math.pow(Math.sin(Math.PI * u), 0.5);
+    const zig = Math.exp(-Math.pow((v - 0.5 * (Math.abs(u * 2 - 1) * 2 - 1)) / 0.15, 2)) * (Math.abs(v) < 0.5 ? 1 : 0);
+    return Math.max(row, 0.45 * zig);
+  };
+  const stitch = relief(64, 64, seamPart, (x, y, h) => 0.62 + 0.38 * h, 1.5);
+  const mat = (tex, color, roughness, k) => new T.MeshStandardMaterial({
+    color, roughness, metalness: 0, envMapIntensity: 0.8, vertexColors: true,
+    map: tex.map, normalMap: tex.normal, normalScale: new T.Vector2(k, k), side: T.DoubleSide
   });
-  const pinMat = new T.MeshStandardMaterial({ color: 0xd8cfbd, roughness: 0.32, metalness: 0.15, envMapIntensity: 0.9 });
+  const clothMat = mat(knit, 0x19191b, 0.72, 0.45);
+  const seamMat = mat(stitch, 0x121214, 0.6, 0.8);
 
-  /* ---------------- costruzione ---------------- */
-  const hair = { pos: [], uv: [], col: [], idx: [] };
-  const brows = { pos: [], uv: [], col: [], idx: [] };     // a parte: su Crono stanno più basse (update)
-  const sph = (lon, lat, r) => new T.Vector3(
-    Math.cos(lat * DEG) * Math.sin(lon * DEG), Math.sin(lat * DEG), Math.cos(lat * DEG) * Math.cos(lon * DEG)).multiplyScalar(r * R);
-  const vec = (x, y, z) => new T.Vector3(x, y, z).multiplyScalar(R);
-
-  /* Pelle fra anelli di vertici (tutti lunghi K), chiusa alle due punte.
-     shade(i) = tinta dell'anello; le righe del pelo vanno e tornano attorno
-     all'anello (niente cucitura). */
-  function loft(out, rings, len, vRep, shade) {
-    const K = rings[0].length, N = rings.length, base = out.pos.length / 3;
-    const v0 = rnd();
-    rings.forEach((ring, i) => ring.forEach((p, k) => {
-      const c = shade(i / (N - 1));
-      out.pos.push(p.x, p.y, p.z);
-      out.uv.push(i / (N - 1) * len, v0 + Math.abs(k / K * 2 - 1) * vRep);
-      out.col.push(c, c, c * 0.985);
-    }));
-    for (let i = 0; i < N - 1; i++) for (let k = 0; k < K; k++) {
-      const a = base + i * K + k, b = base + i * K + (k + 1) % K;
-      out.idx.push(a, b, a + K, b, b + K, a + K);
+  /* ---------------- superficie ---------------- */
+  /* Rilievo della buccia sotto la stoffa (in R), su una griglia di 5°: il massimo
+     dei vertici attorno, poi smussato → la stoffa si tende sopra e non la buca mai. */
+  function bodyRelief(geo) {
+    const W = 72, H = 36, p = geo.attributes.position;
+    let M = new Float32Array(W * H);
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i), r = Math.hypot(x, y, z);
+      const a = Math.min(W - 1, Math.floor((Math.atan2(x, z) / Math.PI + 1) * W / 2));
+      const b = Math.min(H - 1, Math.floor((0.5 - Math.asin(y / r) / Math.PI) * H));
+      M[b * W + a] = Math.max(M[b * W + a], r / R - 1);
     }
-    for (let k = 1; k < K - 1; k++) {
-      const e = base + (N - 1) * K;
-      out.idx.push(base, base + k + 1, base + k, e, e + k, e + k + 1);
+    const near = (f) => {
+      const out = new Float32Array(W * H);
+      for (let b = 0; b < H; b++) for (let a = 0; a < W; a++) {
+        let m = 0, s = 0;
+        for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+          const v = M[Math.min(H - 1, Math.max(0, b + j)) * W + (a + i + W) % W];
+          m = Math.max(m, v); s += v / 9;
+        }
+        out[b * W + a] = f ? m : s;
+      }
+      M = out;
+    };
+    near(true); near(true); near(false); near(false);
+    return (lon, lat) => {
+      const fa = (lon / 360 + 0.5) * W - 0.5, fb = (0.5 - lat / 180) * H - 0.5;
+      const a = Math.floor(fa), b = Math.floor(fb), ka = fa - a, kb = fb - b;
+      const at = (i, j) => M[Math.min(H - 1, Math.max(0, j)) * W + ((i % W) + W) % W];
+      return lerp(lerp(at(a, b), at(a + 1, b), ka), lerp(at(a, b + 1), at(a + 1, b + 1), ka), kb);
+    };
+  }
+  // COLLO della foto (solo schermata premio): raggio per altezza, davanti (mento), di lato, dietro (nuca)
+  const NECK = [
+    [[-12, 1.03], [-28, 1.07], [-42, 1.19], [-54, 1.36], [-65, 1.54]],
+    [[-12, 1.02], [-30, 1.01], [-45, 1.07], [-57, 1.22], [-64, 1.35]],
+    [[-12, 1.03], [-30, 0.99], [-42, 0.99], [-52, 1.12], [-58, 1.24]]];
+  const NECK_HEM = [-65, -61, -54];
+  const HEM = [-60, -62, -64];                     // orlo sulla palla: davanti, di lato, dietro
+  const around = (lon, v) => {                     // mescola davanti / lato / dietro
+    const c = Math.cos(lon * DEG), k = ss(0, 1, Math.abs(c));
+    return lerp(v(1), v(c > 0 ? 0 : 2), k);
+  };
+  function table(t, x) {
+    if (x >= t[0][0]) return t[0][1];
+    for (let i = 1; i < t.length; i++) if (x >= t[i][0]) {
+      const a = t[Math.max(0, i - 2)], b = t[i - 1], c = t[i], d = t[Math.min(t.length - 1, i + 1)];
+      const k = (x - b[0]) / (c[0] - b[0]), h = c[0] - b[0];
+      const mb = i > 1 ? (c[1] - a[1]) / (c[0] - a[0]) * h : 0, mc = d === c ? c[1] - b[1] : (d[1] - b[1]) / (d[0] - b[0]) * h;
+      const k2 = k * k, k3 = k2 * k;
+      return (2 * k3 - 3 * k2 + 1) * b[1] + (k3 - 2 * k2 + k) * mb + (3 * k2 - 2 * k3) * c[1] + (k3 - k2) * mc;
+    }
+    return t[t.length - 1][1];
+  }
+
+  /* ---------------- costruzione ----------------
+     look = nome dell'aspetto della palla; senza = maschera vuota col collo. */
+  function build(look) {
+    const E = EYES[look] || EYES.vuota, neck = !look;
+    const under = neck ? null : bodyRelief(Companion.lookBody(look).geometry);
+    const rad = neck ? (lon, lat) => around(lon, (i) => table(NECK[i], lat)) : (lon, lat) => 1.028 + under(lon, lat);
+    const hemAt = (lon) => around(lon, (i) => (neck ? NECK_HEM : HEM)[i]);
+    const at = (lon, lat, up) => {
+      const r = (rad(lon, lat) + (up || 0)) * R, c = Math.cos(lat * DEG);
+      return new T.Vector3(c * Math.sin(lon * DEG) * r, Math.sin(lat * DEG) * r, c * Math.cos(lon * DEG) * r);
+    };
+    // apertura: < 0 dentro. Sotto, il bordo risale sul naso
+    const low = (lon) => E.h - NOSE * Math.exp(-(lon / 13) * (lon / 13));
+    const hole = (lon, lat) => Math.pow(Math.abs(lon / HALF_W), 2.6) + Math.pow(Math.abs((lat - E.c) / (lat > E.c ? E.h : low(lon))), 2.2) - 1;
+
+    const cloth = { pos: [], nor: [], uv: [], col: [], idx: [] }, seams = { pos: [], nor: [], uv: [], col: [], idx: [] };
+    const vert = (o, p, u, v, c) => { o.pos.push(p.x, p.y, p.z); o.nor.push(0, 0, 0); o.uv.push(u, v); o.col.push(c, c, c); return o.pos.length / 3 - 1; };
+
+    /* ---- STOFFA: griglia dalla cima all'orlo, ritagliata sull'apertura ---- */
+    {
+      const NA = LOW ? 72 : 112, NB = LOW ? 42 : 64, f = [], ll = [];
+      for (let j = 0; j <= NB; j++) for (let i = 0; i <= NA; i++) {
+        const lon = -180 + i / NA * 360, lat = lerp(90, hemAt(lon), j / NB);
+        const h = hole(lon, lat);
+        // ombra della piega attorno all'apertura e all'orlo
+        vert(cloth, at(lon, lat), i / NA * 20, lat / 9, lerp(0.72, 1, ss(0, 0.35, h)) * lerp(0.75, 1, ss(1, 0.94, j / NB)));
+        f.push(h); ll.push([lon, lat]);
+      }
+      const cutAt = new Map();                     // vertice nuovo dove il lato a→b incontra il bordo
+      const cut = (a, b) => {
+        const key = a < b ? a * 100003 + b : b * 100003 + a;
+        if (cutAt.has(key)) return cutAt.get(key);
+        let k0 = 0, k1 = 1;                        // a fuori (stoffa), b dentro
+        for (let n = 0; n < 12; n++) { const k = (k0 + k1) / 2; if (hole(lerp(ll[a][0], ll[b][0], k), lerp(ll[a][1], ll[b][1], k)) > 0) k0 = k; else k1 = k; }
+        const lon = lerp(ll[a][0], ll[b][0], k0), lat = lerp(ll[a][1], ll[b][1], k0);
+        const v = vert(cloth, at(lon, lat), (lon + 180) / 18, lat / 9, 0.72);
+        cutAt.set(key, v);
+        return v;
+      };
+      const tri = (...t) => {
+        const out = [];
+        for (let i = 0; i < 3; i++) {
+          const a = t[i], b = t[(i + 1) % 3], ia = f[a] > 0, ib = f[b] > 0;
+          if (ia) out.push(a);
+          if (ia !== ib) out.push(ia ? cut(a, b) : cut(b, a));
+        }
+        for (let i = 2; i < out.length; i++) cloth.idx.push(out[0], out[i - 1], out[i]);
+      };
+      for (let j = 0; j < NB; j++) for (let i = 0; i < NA; i++) {
+        const a = j * (NA + 1) + i, b = a + NA + 1;
+        tri(a, b, a + 1); tri(b, b + 1, a + 1);
+      }
+      normals(cloth);
+      // giuntura sulla nuca e cima: stessa normale da tutte e due le parti
+      const n = cloth.nor;
+      for (let j = 0; j <= NB; j++) {
+        const a = j * (NA + 1) * 3, b = a + NA * 3;
+        for (let k = 0; k < 3; k++) n[a + k] = n[b + k] = n[a + k] + n[b + k];
+      }
+      for (let i = 0; i <= NA; i++) { n[i * 3] = n[i * 3 + 2] = 0; n[i * 3 + 1] = 1; }
+    }
+
+    /* ---- linee sulla superficie: { p, n (fuori), s (di traverso) } a passo uguale ---- */
+    const path = (pts, step, closed) => {          // pts = [lon, lat] fitti
+      const P = pts.map(([a, b]) => at(a, b)), L = [0];
+      for (let i = 1; i < P.length; i++) L.push(L[i - 1] + P[i].distanceTo(P[i - 1]));
+      const len = L[L.length - 1], cnt = Math.max(2, Math.round(len / (step * R))), out = [];
+      for (let k = 0, i = 0; k <= cnt; k++) {
+        const d = len * k / cnt;
+        while (i < L.length - 2 && L[i + 1] < d) i++;
+        out.push({ p: P[i].clone().lerp(P[i + 1], (d - L[i]) / (L[i + 1] - L[i] || 1)) });
+      }
+      out.forEach((o, k) => {
+        const a = out[k ? k - 1 : closed ? cnt - 1 : 0].p, b = out[k < cnt ? k + 1 : closed ? 1 : cnt].p;
+        const tg = b.clone().sub(a).normalize();
+        const lat = Math.asin(o.p.y / o.p.length()) / DEG, lon = Math.atan2(o.p.x, o.p.z) / DEG, e = 1.5;
+        const n = at(lon + e / Math.max(0.2, Math.cos(lat * DEG)), lat).sub(at(lon - e / Math.max(0.2, Math.cos(lat * DEG)), lat))
+          .cross(at(lon, lat + e).sub(at(lon, lat - e))).normalize();
+        o.n = n; o.s = new T.Vector3().crossVectors(tg, n).normalize();
+      });
+      out.len = len / R;
+      return out;
+    };
+    // cordone: anelli di K punti; sezione schiacciata, spostata di off di traverso
+    const piping = (line, w, h, off, c) => {
+      const K = 8, base = cloth.pos.length / 3, q = new T.Vector3();
+      line.forEach((o, i) => {
+        for (let k = 0; k <= K; k++) {
+          const a = k / K * Math.PI * 2;
+          q.copy(o.p).addScaledVector(o.s, (off + Math.cos(a) * w) * R).addScaledVector(o.n, Math.sin(a) * h * R);
+          const v = vert(cloth, q, i / (line.length - 1) * line.len * 3, k / K * 0.4, c);
+          const N3 = o.s.clone().multiplyScalar(Math.cos(a) / w).addScaledVector(o.n, Math.sin(a) / h).normalize();
+          cloth.nor[v * 3] = N3.x; cloth.nor[v * 3 + 1] = N3.y; cloth.nor[v * 3 + 2] = N3.z;
+        }
+      });
+      for (let i = 0; i < line.length - 1; i++) for (let k = 0; k < K; k++) {
+        const a = base + i * (K + 1) + k, b = a + K + 1;
+        cloth.idx.push(a, a + 1, b, b, a + 1, b + 1);
+      }
+    };
+    // nastro cucito, appena in rilievo sulla stoffa
+    const ribbon = (line, w, off) => {
+      const X = [-1, -0.55, 0, 0.55, 1], Y = [0.002, 0.013, 0.015, 0.013, 0.002], K = X.length, base = seams.pos.length / 3, q = new T.Vector3();
+      const reps = Math.max(1, Math.round(line.len / 0.17));
+      line.forEach((o, i) => X.forEach((x, k) => {
+        q.copy(o.p).addScaledVector(o.s, (off + x * w) * R).addScaledVector(o.n, Y[k] * R);
+        vert(seams, q, i / (line.length - 1) * reps, x * 0.5 + 0.5, 1);
+      }));
+      for (let i = 0; i < line.length - 1; i++) for (let k = 0; k < K - 1; k++) {
+        const a = base + i * K + k, b = a + K;
+        seams.idx.push(a, a + 1, b, b, a + 1, b + 1);
+      }
+    };
+
+    /* ---- BORDO dell'apertura: cordone rivestito + doppia cucitura fuori ---- */
+    const STEP = LOW ? 0.07 : 0.045;
+    {
+      const pts = [];
+      for (let i = 0; i <= 240; i++) {
+        const a = i / 240 * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
+        const lon = HALF_W * Math.sign(c) * Math.pow(Math.abs(c), 2 / 2.6);
+        pts.push([lon, E.c + (s > 0 ? E.h : low(lon)) * Math.sign(s) * Math.pow(Math.abs(s), 2 / 2.2)]);
+      }
+      const line = path(pts, STEP, true);          // s guarda fuori dall'apertura
+      piping(line, 0.032, 0.024, 0.012, 0.9);
+      ribbon(line, 0.034, 0.078);
+    }
+    /* ---- ORLO in basso ---- */
+    {
+      const pts = [];
+      for (let i = 0; i <= 120; i++) { const lon = -180 + i * 3; pts.push([lon, hemAt(lon)]); }
+      piping(path(pts, STEP * 1.4, true), 0.014, 0.018, 0, 0.75);
+    }
+    /* ---- CUCITURE: fronte → sopra la testa → nuca, e guance ---- */
+    const GAP = 0.13;                              // parte sotto la doppia cucitura del bordo
+    for (const sx of [-1, 1]) {
+      let pts = [];
+      for (let a = 0; a <= 270; a += 1.5) {
+        const x = a < 90 ? lerp(0.50, 0.56, ss(20, 90, a)) : lerp(0.56, 0.36, ss(90, 220, a)), q = Math.sqrt(1 - x * x);
+        const lat = Math.asin(q * Math.sin(a * DEG)) / DEG, lon = Math.atan2(sx * x, q * Math.cos(a * DEG)) / DEG;
+        if (a < 90 && (lat < E.c || hole(lon, lat) < GAP)) { pts = []; continue; }
+        if (a > 180 && lat < hemAt(lon)) break;
+        pts.push([lon, lat]);
+      }
+      ribbon(path(pts, STEP), 0.036, 0);
+      pts = [];
+      for (let k = 0; k <= 90; k++) {
+        const lat = E.c - k, lon = sx * 39;
+        if (lat < hemAt(lon)) break;
+        if (hole(lon, lat) > GAP) pts.push([lon, lat]);
+      }
+      ribbon(path(pts, STEP), 0.036, 0);
+    }
+    normals(seams);
+
+    /* ---- FORELLINI davanti alla bocca: colonne sfalsate, a rombo ---- */
+    {
+      const COLS = [7, 7, 6, 4, 2, 1], DX = 4.1, DY = 4.4, HR = 0.027, SEG = LOW ? 8 : 12;
+      const top = E.c - E.h + NOSE, mid = lerp(top, hemAt(0), 0.5) + 0.5;
+      for (let i = -5; i <= 5; i++) {
+        const n = COLS[Math.abs(i)];
+        for (let k = 0; k < n; k++) {
+          // le colonne di fuori partono più in basso, come il rombo della foto
+          const lat = mid + 3 * DY - (k + Math.abs(i) * 0.5) * DY, lon = i * DX / Math.cos(lat * DEG);
+          const c = at(lon, lat), ex = at(lon + 1, lat).sub(at(lon - 1, lat)).normalize(), n3 = ex.clone().cross(at(lon, lat + 1).sub(at(lon, lat - 1))).normalize();
+          const ey = n3.clone().cross(ex), base = cloth.pos.length / 3, q = new T.Vector3();
+          const put = (a, r, up, tone, tilt) => {
+            const ca = Math.cos(a), sa = Math.sin(a);
+            q.copy(c).addScaledVector(ex, ca * r * R).addScaledVector(ey, sa * r * R).addScaledVector(n3, up * R);
+            const v = vert(cloth, q, 0.1 + ca * r, 0.1 + sa * r, tone);
+            // parete del foro: la normale guarda verso il centro
+            const m = n3.clone().addScaledVector(ex, -ca * tilt).addScaledVector(ey, -sa * tilt).normalize();
+            cloth.nor[v * 3] = m.x; cloth.nor[v * 3 + 1] = m.y; cloth.nor[v * 3 + 2] = m.z;
+          };
+          put(0, 0, 0.004, 0.04, 0);
+          for (let s = 0; s < SEG; s++) put(s / SEG * Math.PI * 2, HR * 0.74, 0.004, 0.05, 0);
+          for (let s = 0; s < SEG; s++) put(s / SEG * Math.PI * 2, HR * 0.80, 0.005, 1.5, 1.4);
+          for (let s = 0; s < SEG; s++) put(s / SEG * Math.PI * 2, HR, 0.003, 1, 0.3);
+          for (let s = 0; s < SEG; s++) {
+            const t = (s + 1) % SEG;
+            cloth.idx.push(base, base + 1 + s, base + 1 + t);
+            for (let g = 0; g < 2; g++) {
+              const a = base + 1 + g * SEG;
+              cloth.idx.push(a + s, a + SEG + s, a + t, a + t, a + SEG + s, a + SEG + t);
+            }
+          }
+        }
+      }
+    }
+    return { cloth: geoOf(cloth), seams: geoOf(seams) };
+  }
+  // normali dai triangoli messi finora (si sommano pesate per area)
+  function normals(o) {
+    const p = o.pos, n = o.nor;
+    for (let i = 0; i < o.idx.length; i += 3) {
+      const a = o.idx[i] * 3, b = o.idx[i + 1] * 3, c = o.idx[i + 2] * 3;
+      const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2], vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
+      const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+      for (const k of [a, b, c]) { n[k] += x; n[k + 1] += y; n[k + 2] += z; }
     }
   }
-  function geoOf(out) {
+  function geoOf(o) {
+    const n = o.nor;
+    for (let i = 0; i < n.length; i += 3) { const l = Math.hypot(n[i], n[i + 1], n[i + 2]) || 1; n[i] /= l; n[i + 1] /= l; n[i + 2] /= l; }
     const geo = new T.BufferGeometry();
-    geo.setAttribute("position", new T.Float32BufferAttribute(out.pos, 3));
-    geo.setAttribute("uv", new T.Float32BufferAttribute(out.uv, 2));
-    geo.setAttribute("color", new T.Float32BufferAttribute(out.col, 3));
-    geo.setIndex(out.idx);
-    geo.computeVertexNormals();
+    geo.setAttribute("position", new T.Float32BufferAttribute(o.pos, 3));
+    geo.setAttribute("normal", new T.Float32BufferAttribute(o.nor, 3));
+    geo.setAttribute("uv", new T.Float32BufferAttribute(o.uv, 2));
+    geo.setAttribute("color", new T.Float32BufferAttribute(o.col, 3));
+    geo.setIndex(o.idx);
     geo.computeBoundingSphere();
     return geo;
   }
 
-  /* CIUFFO lungo una linea guida: { curve, w(t), d(t), outY }.
-     w, d = mezza larghezza e mezzo spessore; outY = quanto il "fuori" segue
-     la palla in verticale (1 = normale della sfera, 0 = orizzontale, per ciò
-     che pende). frameAt mette in P/tg/sd/th punto, tangente, larghezza, fuori. */
-  const P = new T.Vector3(), tg = new T.Vector3(), sd = new T.Vector3(), th = new T.Vector3(), nn = new T.Vector3();
-  function frameAt(G, t) {
-    const c = Math.min(1, t);
-    G.curve.getPointAt(c, P);
-    G.curve.getTangentAt(c, tg);
-    if (t > 1) P.addScaledVector(tg, (t - 1) * G.len);      // oltre la punta: dritto
-    nn.set(P.x, P.y * G.outY, P.z).normalize();
-    sd.crossVectors(tg, nn).normalize();
-    th.crossVectors(sd, tg).normalize();
-    if (th.dot(nn) < 0) th.negate();
-  }
-  function tuft(points, w, d, outY) {
-    const curve = new T.CatmullRomCurve3(points, false, "centripetal");
-    return { curve, len: curve.getLength(), w, d, outY };
-  }
-  // corpo pieno: sezione a goccia, pancia verso fuori, con solchi per lungo
-  function tuftBody(G, grooves, tint, out) {
-    const SEG = LOW ? 12 : 20, K = LOW ? 10 : 16, rings = [];
-    for (let i = 0; i <= SEG; i++) {
-      const t = Math.pow(i / SEG, 1.25);
-      frameAt(G, t);
-      const cap = lerp(0.25, 1, Math.sqrt(Math.min(1, t / 0.09)));      // attacco tondo, non tagliato
-      const w = G.w(t) * cap * R, d = G.d(t) * cap * R, ring = [];
-      for (let k = 0; k < K; k++) {
-        const a = (k / K) * Math.PI * 2, s = Math.sin(a);
-        const gr = 1 - 0.14 * Math.pow(0.5 + 0.5 * Math.cos(a * grooves + t * 3), 2);
-        ring.push(P.clone().addScaledVector(sd, Math.cos(a) * w * gr).addScaledVector(th, s * d * (s > 0 ? 1 : 0.6) * gr));
-      }
-      rings.push(ring);
-    }
-    loft(out || hair, rings, G.len / R * 1.5, 1.5, (t) => tint * lerp(0.8, 1, ss(0, 0.3, t)));
-  }
-  /* ciocca: parte a t0 della guida e arriva a t1 (oltre 1 = esce dalla punta),
-     a cu (−1..1) della larghezza; fan = quanto si apre in fuori, wave = onda. */
-  function lock(G, o) {
-    const SEG = LOW ? 6 : 9, K = LOW ? 3 : 5, rings = [];
-    const ph = rnd() * 6.28, jx = rs(), jy = rs(), lift = o.lift === undefined ? 0.8 : o.lift;
-    for (let i = 0; i <= SEG; i++) {
-      const f = i / SEG, t = lerp(o.t0, o.t1, f), tc = Math.min(1, t);
-      frameAt(G, t);
-      const cu = o.cu * lerp(1, o.close === undefined ? 1 : o.close, f);
-      const w = G.w(tc) * R, dome = Math.sqrt(Math.max(0, 1 - cu * cu));
-      const c = P.clone()
-        .addScaledVector(sd, cu * w + (o.fan * o.cu * f * f + o.wave * Math.sin(ph + f * 5) * f + 0.012 * jx * f) * R)
-        .addScaledVector(th, G.d(tc) * R * dome * lift + (0.004 + 0.018 * jy * f * f) * R);
-      // spessa in mezzo, radice che nasce dal corpo, punta di pelo
-      const k = Math.pow(Math.sin(Math.PI * Math.min(1, 0.16 + 0.84 * f)), 0.75) * lerp(1, 0.75, f) + 0.03;
-      const ring = [];
-      for (let q = 0; q < K; q++) {
-        const a = (q / K) * Math.PI * 2;
-        ring.push(c.clone().addScaledVector(sd, Math.cos(a) * o.w * k * R).addScaledVector(th, Math.sin(a) * o.w * 0.62 * k * R));
-      }
-      rings.push(ring);
-    }
-    const tint = o.tint || 0.86 + 0.14 * rnd();
-    loft(o.out || hair, rings, 1.5, 0.35, (t) => tint * lerp(0.72, 1, ss(0, 0.35, t)));
-  }
-  const many = (n) => LOW ? Math.ceil(n * 0.6) : n;
-  const fat = LOW ? 1.3 : 1;                               // meno ciocche = un po' più larghe
-
-  /* =========================================================
-     CAPELLI — calotta pettinata: ogni pelo va dall'attaccatura (fronte
-     alta, basette, nuca) dritto alla crocchia. Solchi veri che si
-     stringono verso la cima.
-     ========================================================= */
-  const KNOT = sph(0, 97, 1).normalize();                  // la crocchia: in cima, un filo indietro
-  {
-    // attaccatura: latitudine per longitudine (0 = fronte, 180 = nuca)
-    const LINE = [[0, 47], [22, 48], [42, 44], [56, 34], [66, 16], [76, 3], [90, 0], [120, -4], [150, -7], [180, -8]];
-    const hairline = (lon) => {
-      const a = Math.abs(lon);
-      let i = 0; while (i < LINE.length - 2 && a > LINE[i + 1][0]) i++;
-      return lerp(LINE[i][1], LINE[i + 1][1], ss(LINE[i][0], LINE[i + 1][0], a));
-    };
-    const NA = LOW ? 108 : 200, NS = LOW ? 8 : 13;
-    const tab = []; for (let i = 0; i < 97; i++) tab.push(rnd());
-    const n1 = (u, n) => { const f = u * n, i = Math.floor(f), k = f - i; return lerp(tab[i % n], tab[(i + 1) % n], k * k * (3 - 2 * k)); };
-    const base = hair.pos.length / 3, d = new T.Vector3(), h0 = new T.Vector3();
-    for (let i = 0; i <= NA; i++) {
-      const u = i / NA, lon = -180 + u * 360;              // giuntura sulla nuca
-      const ridge = 0.6 * n1(u % 1, 37) + 0.4 * n1(u % 1, 83);
-      h0.copy(sph(lon, hairline(lon) + lerp(2.2, 9, ss(70, 110, Math.abs(lon))) * (n1(u % 1, 83) - 0.5), 1)).normalize();
-      const ang = h0.angleTo(KNOT), sn = Math.sin(ang);
-      for (let j = 0; j <= NS; j++) {
-        const s = Math.pow(j / NS, 1.35) * 0.95;           // più fitto all'attaccatura
-        d.copy(h0).multiplyScalar(Math.sin((1 - s) * ang) / sn).addScaledVector(KNOT, Math.sin(s * ang) / sn).normalize();
-        const up = ss(0, 0.16, s);
-        const h = -0.006 + 0.062 * up + 0.04 * (ridge - 0.5) * up * (1 - 0.5 * s) + 0.03 * ss(0.75, 0.95, s);
-        const r = R * (1 + Companion.bodyBump(d) + h);
-        hair.pos.push(d.x * r, d.y * r, d.z * r);
-        hair.uv.push(s * ang * 1.2, u * 9);
-        const c = lerp(0.74, 1, 0.3 * ss(0, 0.2, s) + 0.7 * ridge) * lerp(1, 0.8, ss(0.85, 0.95, s));
-        hair.col.push(c, c, c * 0.985);
-      }
-    }
-    for (let i = 0; i < NA; i++) for (let j = 0; j < NS; j++) {
-      const a = base + i * (NS + 1) + j, b = a + NS + 1;
-      hair.idx.push(a, b, a + 1, b, b + 1, a + 1);
-    }
-  }
-  /* crocchia: capelli girati su sé stessi, con i giri a spirale */
-  const bunC = KNOT.clone().multiplyScalar(1.17 * R);
-  {
-    const NU = LOW ? 20 : 36, NV = LOW ? 10 : 18, base = hair.pos.length / 3;
-    const q = new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), KNOT), v = new T.Vector3();
-    for (let j = 0; j <= NV; j++) for (let i = 0; i <= NU; i++) {
-      const a = i / NU * Math.PI * 2, b = (j / NV - 0.5) * Math.PI;
-      const g = 0.5 + 0.5 * Math.cos(a + b * 7), k = 1 - 0.13 * g * g * Math.cos(b);
-      v.set(Math.cos(b) * Math.cos(a) * 0.20 * k, Math.sin(b) * 0.155, Math.cos(b) * Math.sin(a) * 0.20 * k)
-        .multiplyScalar(R).applyQuaternion(q).add(bunC);
-      hair.pos.push(v.x, v.y, v.z);
-      hair.uv.push(i / NU * 2, j / NV * 1.5);
-      const c = lerp(1, 0.7, g * g);
-      hair.col.push(c, c, c * 0.985);
-    }
-    for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) {
-      const a = base + j * (NU + 1) + i, b = a + NU + 1;
-      hair.idx.push(a, b, a + 1, b, b + 1, a + 1);
-    }
-  }
-
-  for (const sx of [-1, 1]) {
-    /* ---- ciocche lunghe e sottili dalle tempie ---- */
-    const side = tuft([sph(66 * sx, 24, 1.03), sph(65 * sx, 6, 1.08), vec(0.97 * sx, -0.30, 0.47), vec(0.95 * sx, -0.75, 0.48), vec(0.90 * sx, -1.30, 0.46)],
-      (t) => lerp(0.05, 0.03, t), () => 0.012, 0);
-    lock(side, { t0: 0, t1: 1, cu: 0, fan: 0, wave: 0.012, w: 0.034, tint: 1 });
-    for (let i = 0; i < many(6); i++)
-      lock(side, { t0: 0.02 * i, t1: 0.7 + 0.36 * rnd(), cu: rs(), fan: 0.03, wave: 0.022, w: 0.013 * fat });
-
-    /* ---- SOPRACCIGLIA: nascono basse vicino al naso, salgono sopra
-       l'occhio, escono dal viso e finiscono in un ciuffo aperto ---- */
-    const brow = tuft([sph(6 * sx, 22, 1.03), sph(19 * sx, 28, 1.055), sph(35 * sx, 31, 1.065), sph(52 * sx, 27.5, 1.08), vec(0.99 * sx, 0.43, 0.52), vec(1.17 * sx, 0.37, 0.40)],
-      (t) => t < 0.3 ? lerp(0.055, 0.105, ss(0, 0.3, t)) : lerp(0.105, 0.012, Math.pow((t - 0.3) / 0.7, 1.5)),
-      (t) => lerp(0.062, 0.01, Math.pow(t, 1.6)), 1);
-    tuftBody(brow, 5, 0.86, brows);
-    const NB = many(24);
-    for (let i = 0; i < NB; i++) {
-      const f = i / (NB - 1), t0 = 0.62 * f;
-      lock(brow, { out: brows, t0, t1: Math.min(1.14, t0 + 0.42 + 0.22 * rnd()), cu: ((i * 0.618) % 1 * 2 - 1) * 0.92, fan: 0.05 + 0.09 * f, wave: 0.012, w: (0.034 - 0.010 * f) * fat });
-    }
-
-    /* ---- BAFFI: da sotto il naso girano attorno alla bocca e scendono
-       ai lati della barba ---- */
-    const tash = tuft([sph(-1 * sx, -20.5, 1.03), sph(12 * sx, -22, 1.06), sph(24 * sx, -29, 1.075), sph(27 * sx, -41, 1.10), vec(0.29 * sx, -1.00, 0.86), vec(0.15 * sx, -1.45, 0.84)],
-      (t) => t < 0.22 ? lerp(0.055, 0.085, ss(0, 0.22, t)) : lerp(0.085, 0.008, Math.pow((t - 0.22) / 0.78, 1.3)),
-      (t) => lerp(0.055, 0.01, t), 0.5);
-    tuftBody(tash, 5, 0.88);
-    const NT = many(18);
-    for (let i = 0; i < NT; i++) {
-      const t0 = 0.5 * i / (NT - 1);
-      lock(tash, { t0, t1: t0 + 0.45 + 0.2 * rnd(), cu: ((i * 0.618 + 0.3) % 1 * 2 - 1) * 0.9, fan: 0.02, wave: 0.014, w: 0.027 * fat });
-    }
-  }
-
-  /* ---- BARBA: folta sul mento, pende davanti e si stringe a punta ---- */
-  {
-    const beard = tuft([vec(0, -0.57, 0.785), vec(0, -0.78, 0.81), vec(0, -1.05, 0.83), vec(0, -1.38, 0.80), vec(0, -1.72, 0.72)],
-      (t) => t < 0.16 ? lerp(0.17, 0.28, ss(0, 0.16, t)) : lerp(0.28, 0.012, Math.pow((t - 0.16) / 0.84, 1.1)),
-      (t) => lerp(0.10, 0.012, t), 0);
-    tuftBody(beard, 7, 0.84);
-    const N = many(40);
-    for (let i = 0; i < N; i++) {
-      const cu = ((i * 0.618) % 1) * 2 - 1, t0 = 0.05 * cu * cu + 0.32 * rnd();
-      lock(beard, { t0, t1: Math.min(1.1, t0 + 0.5 + 0.4 * rnd()), cu: cu * 0.96, close: 0.9, fan: 0.03, wave: 0.024, w: (0.026 + 0.014 * rnd()) * fat, lift: 0.9 });
-    }
-  }
-  const hairMesh = new T.Mesh(geoOf(hair), hairMat), browMesh = new T.Mesh(geoOf(brows), hairMat);
-  hairMesh.name = "peli"; browMesh.name = "sopracciglia";
-  hairMesh.castShadow = browMesh.castShadow = true;
-  pop.add(hairMesh, browMesh);
-
-  /* ---- SPILLONE: attraversa la crocchia, la punta sporge a sinistra (per
-     chi guarda la faccia) un po' più in basso, come nella foto ---- */
-  {
-    const prof = [[0, 0.001], [0.06, 0.020], [0.16, 0.036], [0.26, 0.024], [0.6, 0.026], [0.94, 0.030], [1, 0.012]];
-    const pin = new T.Mesh(new T.LatheGeometry(prof.map(([y, r]) => new T.Vector2(r * R, y * 1.18 * R)), LOW ? 8 : 14), pinMat);
-    pin.name = "spillone";
-    const dir = new T.Vector3(1, 0.15, 0).normalize();     // dalla punta all'altro capo
-    pin.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), dir);
-    pin.position.copy(bunC).addScaledVector(dir, -0.80 * R);
-    pin.castShadow = true;
-    pop.add(pin);
-  }
+  const fits = {};                     // una maschera per aspetto, fatta quando serve
+  const fit = (look) => fits[look] || (fits[look] = build(look));
+  let worn = "celeste";
+  const clothMesh = new T.Mesh(fit(worn).cloth, clothMat), seamMesh = new T.Mesh(fit(worn).seams, seamMat);
+  clothMesh.name = "stoffa"; seamMesh.name = "cuciture";
+  clothMesh.castShadow = true;
+  clothMesh.receiveShadow = seamMesh.receiveShadow = true;
+  pop.add(clothMesh, seamMesh);
 
   /* =========================================================
      COMPARSA E ICONA
      ========================================================= */
   let k = 0;                     // 0..1 comparsa
-  // Crono (08k6) ha due FRECCE da toccare sopra gli occhi: a lui le sopracciglia stanno
-  // più basse, così le frecce si vedono intere
-  const BROW_DOWN = { crono: 6 * DEG };
   function wanted() {
     if (!game.hasTrunk || !Companion.isShown()) return false;
     if (game.trunkOn) return true;
     return !game.trunkRecharging && game.trunkActiveTimer <= 0 && trunkCharged();
   }
-  // icona: sagoma fissa di questo modello nel badge HUD (hud.html, assets/master-badge.png);
+  // icona: sagoma fissa di questo modello nel badge HUD (hud.html, assets/ninja-badge.png);
   // il tasto dev (solo build DEV) prende la stessa immagine
   {
     const badge = document.getElementById("trunk-badge");
@@ -25106,38 +25194,35 @@ const MasterGear = (function () {
     if (badge && dev) dev.src = badge.src;
   }
 
-  function update(dt, t) {
+  function update(dt) {
     const want = wanted();
     k = Math.max(0, Math.min(1, k + (want ? dt / 0.3 : -dt / 0.2)));
     root.visible = k > 0.001;
     if (!root.visible) return;
-    browMesh.rotation.x = BROW_DOWN[Companion.look()] || 0;
+    const look = Companion.look();
+    if (look !== worn) {
+      worn = look;
+      clothMesh.geometry = fit(look).cloth; seamMesh.geometry = fit(look).seams;
+    }
     // comparsa con un piccolo rimbalzo (easeOutBack), sparizione che si stringe
     const e = want ? 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2) : k * k;
     pop.scale.setScalar(Math.max(0.001, e));
   }
 
-  /* Copia del modello (senza palla) per la schermata premio del medioevo
-     (ItemShowcase, 08m), alta/larga 2 unità. Geometrie, materiali e texture sono
-     SUOI: la vetrina li distrugge alla chiusura senza toccare quelli della palla. */
+  /* Maschera vuota, col collo, per la schermata premio del medioevo (ItemShowcase,
+     08m), alta/larga 2 unità. Geometrie, materiali e texture sono SUOI: la vetrina
+     li distrugge alla chiusura senza toccare quelli della palla. */
   function buildDisplay() {
-    const own = new Map();
-    const matOf = (m) => {
-      if (own.has(m)) return own.get(m);
+    const G = build(null), inner = new T.Group();
+    // stoffa: fuori come sulla palla, dentro (si vede dall'apertura) quasi nera
+    for (const [geo, m, side, tone] of [[G.cloth, clothMat, T.FrontSide, 1], [G.cloth, clothMat, T.BackSide, 0.25], [G.seams, seamMat, T.DoubleSide, 1]]) {
       const c = m.clone(), tex = [];
-      for (const s of ["map", "normalMap"]) if (m[s]) { c[s] = m[s].clone(); c[s].needsUpdate = true; tex.push(c[s]); }
+      c.side = side; c.color.multiplyScalar(tone); c.envMapIntensity *= tone;
+      for (const s of ["map", "normalMap"]) { c[s] = m[s].clone(); c[s].needsUpdate = true; tex.push(c[s]); }
       c.addEventListener("dispose", () => tex.forEach((x) => x.dispose()));
-      own.set(m, c);
-      return c;
-    };
-    const inner = new T.Group();
-    for (const m of pop.children) {
-      const c = new T.Mesh(m.geometry.clone(), matOf(m.material));
-      c.position.copy(m.position); c.quaternion.copy(m.quaternion);
-      inner.add(c);
+      inner.add(new T.Mesh(geo, c));
     }
     // gira attorno all'asse della palla: x e z restano 0, si centra solo l'altezza
-    inner.updateMatrixWorld(true);
     const box = new T.Box3().setFromObject(inner), sz = box.getSize(new T.Vector3());
     inner.position.y = -(box.min.y + box.max.y) / 2;
     const g = new T.Group(), scaled = new T.Group();
@@ -28823,7 +28908,10 @@ const devFactoryEl = document.getElementById("devjump-factory");
 if (devFactoryEl) devFactoryEl.addEventListener("click", (e) => {
   e.stopPropagation();
   if (level.transitioning || level.current === factoryLevel) return;
-  runTransition(() => switchLevel(factoryLevel), "CATENA DI MONTAGGIO");
+  runTransition(() => {
+    if (!game.hasTrunk) window.grantTrunk({ silent: true });   // come arrivandoci dal medioevo, che lo dà in premio
+    switchLevel(factoryLevel);
+  }, "CATENA DI MONTAGGIO");
 });
 const devPointsEl = document.getElementById("devjump-points");
 if (devPointsEl) devPointsEl.addEventListener("click", (e) => {
@@ -28856,7 +28944,8 @@ if (devWheelEl) devWheelEl.addEventListener("click", (e) => {
   _devEnsureShop(() => shopLevel.devSpinWheel());
 });
 /* DEV chiave: come sopra, ma esce lo spicchio rosso e nero (una CHIAVE della porta
-   oscura). Con le 4 chiavi già nella porta la richiude, vuota, e si ricomincia. */
+   oscura) e lo spicchio brucia, ogni volta: dopo la prima dà quelle che mancano, per
+   provare la porta. Con le 4 chiavi già nella porta la richiude, vuota, e si ricomincia. */
 const devKeyEl = document.getElementById("devbuy-key");
 if (devKeyEl) devKeyEl.addEventListener("click", (e) => {
   e.stopPropagation();
@@ -29231,6 +29320,13 @@ function addTrunkCharge() {
       ((game.trunkWarmupTimer / WARMUP_FILL_SECS) * 100).toFixed(1));
   }
   if (game.trunkWarmupTimer >= WARMUP_FILL_SECS) refreshTrunkHud();
+}
+/* Carica PIENA subito, spento e pronto da toccare (catena di montaggio, 20d). */
+function fillTrunkCharge() {
+  if (!game.hasTrunk) return;
+  game.trunkWarmupTimer = WARMUP_FILL_SECS;
+  game.trunkActiveTimer = 0;
+  setTrunk(false);
 }
 function setTrunk(on) {
   if (!game.hasTrunk) return;
@@ -35013,8 +35109,10 @@ yield;
    - rimontato resta lì 1 minuto, poi torna al suo posto;
    - l'asta non si pianta troppo vicino al giocatore (STAK.minDist: 6 m in
      ogni livello, decisi da lui; hub e techno hanno ~8,3 m di campo davanti);
-     se ci prova compare una LINEA ROSSA dritta ai piedi dell'asta: l'asta ci si
-     ferma contro e non la supera; lasciata sulla linea si pianta lì (2026-12-22);
+     se ci prova compare una LINEA ROSSA dritta: l'asta ci si ferma contro e non la
+     supera; lasciata sulla linea si pianta lì (2026-12-22). La linea è FISSA nel
+     campo per tutta l'abilità (findLine): la visuale gira, lei no, e nessun pezzo
+     in mano la supera (2026-12-26);
    - mentre si trascina un pezzo la VISUALE lo segue esattamente, senza un limite di
      lato (2026-12-22, lookFollow); incastrato il pezzo si sposta SUBITO verso la
      zona di quelli rimasti, scorrendo e mai a scatto (2026-12-23, lookAtRest); montato l'ultimo resta girata verso il canestro finché lui non torna al suo posto;
@@ -35028,7 +35126,8 @@ yield;
      valgono, deciso da lui). Il livello lo offre con `kitDock`: il canestro sta
      sulla balena, si stacca da lei e poi ci torna;
    - spazio e arena 1vs1: DA DECIDERE. Altrove l'abilità c'è solo dove il livello
-     dichiara `substBounds` (pavimento libero, come la NINJA, 13b).
+     dichiara `substBounds` (pavimento libero, come la NINJA, 13b) e non `kitOff`
+     (catena di montaggio: Stakanov lì non è ancora deciso).
 
    Si carica e si attiva come le altre palle (10c: canestri e tempo in mano, tocco
    sullo sprite sopra la barra del tiro, 10e).
@@ -35055,7 +35154,7 @@ yield;
 const STAK = {
   secs: 6,              // s per rimontare il canestro
   keep: 60,             // s di permanenza nel posto nuovo
-  minDist: 6,           // m: distanza minima dell'asta dal giocatore (in linea d'aria sul terreno)
+  minDist: 6,           // m: distanza della linea rossa dal giocatore (l'asta non viene più vicino)
   scatter: 0.7,         // s: i pezzi si staccano e si spargono (il tempo parte dopo)
   back: 0.8,            // s: i pezzi tornano al loro posto
   holdH: 0.9,           // m: altezza dell'asta a cui la tiene il dito
@@ -35109,9 +35208,9 @@ const HoopKit = (function () {
   ring.renderOrder = 4;
   const label = ExtrudedText.makeLabel(fx, { color: 0xffc23a, emissive: 0x5a3400 });
   label.set([{ text: String(STAK.secs), h: 1 }]);
-  /* LINEA ROSSA: dritta e orizzontale da un lato all'altro dello schermo, per terra
-     appena davanti al punto in cui l'asta è bloccata. Sempre della stessa grandezza a
-     vista e sempre intera (niente depthTest). Centro chiaro, alone rosso. */
+  /* LINEA ROSSA: dritta, per terra, da un lato all'altro del campo, appena davanti al
+     limite dell'asta. Ferma nel mondo (posata da start) e sempre intera (niente
+     depthTest). Centro chiaro, alone rosso. */
   const redTex = (function () {
     const c = makeCanvas(4, 128), g = c.getContext("2d");
     const lg = g.createLinearGradient(0, 0, 0, 128);
@@ -35144,26 +35243,67 @@ const HoopKit = (function () {
   let rest = null;                // visuale di quando si è preso il pezzo: { yaw, pitch, left = base lasciata da noi }
   let pan = null;                 // visuale che scorre verso i pezzi rimasti: { yaw0, pitch0, yaw, pitch, k, secs }
   let homeLook = null;            // visuale di quando il canestro era al suo posto: ci si torna con lui (goBack)
+  let line = null;                // linea rossa di questa abilità (findLine); null in mare (c'è lo scoglio)
   // dove andrebbe l'asta (coord. fisiche); ok = lì si pianta; near = il dito la vuole troppo vicina: sta ferma sulla linea rossa
-  const spot = { ok: false, near: false, depth: 0, x: 0, z: 0, y: 0, fx: 0, fz: 1 };
+  const spot = { ok: false, near: false, x: 0, z: 0, y: 0, fx: 0, fz: 1 };
 
   const _m = new T.Matrix4(), _inv = new T.Matrix4(), _t = new T.Matrix4();
   const _s = new T.Vector3(), _v = new T.Vector3(), _w = new T.Vector3(), _d = new T.Vector3();
   const _q = new T.Quaternion(), _e = new T.Euler();
 
   const S = () => hoopGroup.scale.x || 1;
-  const bounds = () => (level.current && level.current.substBounds) || null;
+  const bounds = () => (level.current && !level.current.kitOff && level.current.substBounds) || null;
   const dockNow = () => (level.current && level.current.kitDock) || null;   // mare: scoglio (15e3)
   const cutscene = () => !!(level.current && level.current.cutscene && level.current.cutscene());
   const active = () => phase !== "idle";
 
-  function roomEnough() {                          // c'è un punto del campo oltre la distanza minima?
+  /* La linea rossa (coord. fisiche): a minDist dal giocatore, di traverso alla direzione
+     del canestro al suo posto. (x, z) = giocatore, (nx, nz) = verso il campo, s0..s1 = da
+     dove a dove sta nel campo, lungo (−nz, nx). Oltre la linea deve restare almeno mezzo
+     metro: se verso il canestro non c'è, il lato del campo più lungo; null = niente posto. */
+  function lineToward(B, x, z, nx, nz) {
+    const deep = nx * ((nx > 0 ? B[1] : B[0]) - x) + nz * ((nz > 0 ? B[3] : B[2]) - z);
+    if (deep < STAK.minDist + 0.5) return null;
+    let s0 = -1e3, s1 = 1e3;
+    const clip = (o, d, a, b) => {
+      if (Math.abs(d) < 1e-6) { if (o < a || o > b) s1 = -1e4; return; }
+      const u = (a - o) / d, v = (b - o) / d;
+      s0 = Math.max(s0, Math.min(u, v)); s1 = Math.min(s1, Math.max(u, v));
+    };
+    clip(x + nx * STAK.minDist, -nz, B[0], B[1]);
+    clip(z + nz * STAK.minDist, nx, B[2], B[3]);
+    return s1 - s0 < 1 ? null : { x, z, nx, nz, s0, s1 };
+  }
+  function findLine() {
     const B = bounds(), x = camera.position.x, z = -camera.position.z;
-    return !!B && Math.hypot(Math.max(x - B[0], B[1] - x), Math.max(z - B[2], B[3] - z)) > STAK.minDist + 0.5;
+    if (!B) return null;
+    const h = home || hoop, hx = h.x - x, hz = h.z - z, l = Math.hypot(hx, hz);
+    const found = l > 0.5 && lineToward(B, x, z, hx / l, hz / l);
+    if (found) return found;
+    const sides = [[B[1] - x, 1, 0], [x - B[0], -1, 0], [B[3] - z, 0, 1], [z - B[2], 0, -1]].sort((a, b) => b[0] - a[0]);
+    return lineToward(B, x, z, sides[0][1], sides[0][2]);
+  }
+  function layLine() {                             // posa la linea nel mondo: da qui non si muove più
+    const k = STAK.minDist - 0.35, mid = (line.s0 + line.s1) / 2;             // appena davanti al piede dell'asta
+    const x = line.x + line.nx * k, z = line.z + line.nz * k;
+    redLine.position.set(x - line.nz * mid, groundInfo(x, z).y + 0.1, -(z + line.nx * mid));
+    redLine.rotation.y = Math.atan2(-line.nx, line.nz);
+    redLine.scale.set((line.s1 - line.s0 + 1.4) / 16, k / 3, 1);              // +0,7 m per lato: fino ai muri
+  }
+  /* direzione del dito (dx, dz) → punto a `dist` oltre il giocatore, sulla linea o su una
+     sua parallela: s lungo la linea, fermo alle estremità del campo; on = il dito è proprio lì */
+  const _on = { s: 0, on: false, side: 1 };   // side = estremità dove resta se ci si gira di spalle
+  function alongLine(dx, dz, dist) {
+    const c = dx * line.nx + dz * line.nz, side = dz * line.nx - dx * line.nz;
+    if (c > 0.02) _on.side = side < 0 ? -1 : 1;
+    const s = c > 0.02 ? dist * side / c : _on.side * 1e3;
+    _on.s = Math.max(line.s0, Math.min(line.s1, s));
+    _on.on = _on.s === s;
+    return _on;
   }
   function canStart() {
     const dk = dockNow();
-    return phase === "idle" && !level.transitioning && (!!dk || roomEnough()) && !cutscene() &&
+    return phase === "idle" && !level.transitioning && (!!dk || !!findLine()) && !cutscene() &&
       hoopGroup.visible && (!!dk || hoopGroup.parent === scene) && hoop.y > -10;
   }
 
@@ -35337,6 +35477,8 @@ const HoopKit = (function () {
     if (!canStart()) return false;
     untimed = !!lesson;
     if (!home) saveHome();                 // già spostato: il posto vero resta quello di prima
+    line = home.dock ? null : findLine();
+    if (line) layLine();
     upT = -1;
     stage = 0; held = false; snapped = false;
     if (rest && rest.left !== game.camBaseYaw) rest = null;      // visuale girata a mano dal giocatore: resta sua
@@ -35484,7 +35626,7 @@ const HoopKit = (function () {
     if (moved && phase === "build") {
       if (stage === 0) aimPole(); else aimMount(p);
       if (stage === 0 ? spot.ok : snapped) { lock(p); if (stage < 3) lookAtRest(); else lookRelease(null); return; }
-      if (stage === 0 && spot.near) {                             // campo finito prima della linea rossa: respinta, torna dov'era
+      if (stage === 0 && spot.near) {                             // oltre la fine della linea rossa: respinta, torna dov'era
         p.vel.copy(p.base).sub(p.pos).multiplyScalar(1.6).clampLength(0, 3);
         lookRelease(rest);
         return;
@@ -35500,36 +35642,37 @@ const HoopKit = (function () {
       .unproject(camera).sub(camera.position).normalize();
   }
   /* ASTA: il dito la tiene a holdH da terra; il punto del terreno è quello sotto.
-     Più vicino di minDist non ci va: spot.near, l'asta si ferma sulla linea rossa e
-     lì si può piantare. Mai fuori dalla zona libera del livello: se in quella direzione il campo
-     finisce prima di minDist, l'asta si ferma in fondo al campo ed è bloccata lì. */
+     Di qua dalla linea rossa non viene: spot.near, ci scorre contro restando sotto il
+     dito, e lì si può piantare. Se il dito va oltre la fine della linea (il campo è
+     finito) o altrove, l'asta si ferma all'estremità mentre la visuale continua a girare:
+     da lì non si pianta. Mai fuori dalla zona libera del livello. */
   function aimPole() {
     fingerRay(_v);
     spot.ok = spot.near = false;
     if (home && home.dock) { aimRock(home.dock.rock); return; }
     const B = bounds(), ex = camera.position.x, ez = -camera.position.z;
     const hl = Math.hypot(_v.x, _v.z);
-    if (!B || hl < 1e-4) return;
+    if (!B || !line || hl < 1e-4) return;
     const dx = _v.x / hl, dz = -_v.z / hl;
-    camera.getWorldDirection(_d);
-    const fl = Math.hypot(_d.x, _d.z) || 1;
-    const cosA = Math.max(0.3, (dx * _d.x - dz * _d.z) / fl);      // per la profondità davanti al giocatore
     const lim = (o, d, a, b) => (d > 1e-6 ? (b - o) / d : d < -1e-6 ? (a - o) / d : Infinity);
-    const far = Math.min(lim(ex, dx, B[0], B[1]), lim(ez, dz, B[2], B[3]));
-    // di lato o alle spalle il campo finisce subito: lì non si pianta, l'asta resta in mano davanti agli occhi
-    if (far < 2.5) { spot.near = true; spot.depth = 0; return; }
-    let d = far, gy = hoop.baseY, close = false;
+    const far = Math.max(0, Math.min(lim(ex, dx, B[0], B[1]), lim(ez, dz, B[2], B[3])));
+    let x = 0, z = 0, gy = hoop.baseY;
     for (let i = 0; i < 2; i++) {          // due giri: il prato del medioevo sale
       const drop = camera.position.y - gy - STAK.holdH;
-      d = _v.y < -0.004 ? drop * hl / -_v.y : far;
-      close = d < STAK.minDist || far < STAK.minDist;
-      d = Math.min(far, Math.max(STAK.minDist, d));
-      gy = groundInfo(ex + dx * d, ez + dz * d).y;
+      const d = _v.y < -0.004 ? Math.min(far, drop * hl / -_v.y) : far;
+      x = ex + dx * d; z = ez + dz * d;
+      spot.near = (x - line.x) * line.nx + (z - line.z) * line.nz < STAK.minDist;
+      spot.ok = true;
+      if (spot.near) {
+        const a = alongLine(dx, dz, STAK.minDist);
+        x = line.x + line.nx * STAK.minDist - line.nz * a.s;
+        z = line.z + line.nz * STAK.minDist + line.nx * a.s;
+        spot.ok = a.on;
+      }
+      gy = groundInfo(x, z).y;
     }
-    const x = ex + dx * d, z = ez + dz * d;
-    if (x < B[0] - 0.01 || x > B[1] + 0.01 || z < B[2] - 0.01 || z > B[3] + 0.01) { spot.near = close; spot.depth = 0; return; }
-    spot.depth = d * cosA;
-    spot.ok = far >= STAK.minDist; spot.near = close; spot.x = x; spot.z = z; spot.y = gy; spot.fx = dx; spot.fz = dz;
+    const l = Math.hypot(x - ex, z - ez) || 1;
+    spot.x = x; spot.z = z; spot.y = gy; spot.fx = (x - ex) / l; spot.fz = (z - ez) / l;
   }
   /* MARE: l'asta si pianta solo sullo SCOGLIO (15e3). Vale il dito sullo scoglio o
      appena sopra (dove l'asta si tiene in mano); il punto resta dentro il piano. */
@@ -35547,11 +35690,13 @@ const HoopKit = (function () {
     if (o > max) { ox *= max / o; oz *= max / o; }
     const dx = R.x + ox - ex, dz = R.z + oz - ez, l = Math.hypot(dx, dz) || 1;
     spot.x = R.x + ox; spot.z = R.z + oz; spot.y = R.y;
-    spot.fx = dx / l; spot.fz = dz / l; spot.depth = 0;
+    spot.fx = dx / l; spot.fz = dz / l;
     spot.ok = true;
   }
   /* TABELLONE e CANESTRO: seguono il dito sul piano del loro posto; vicino al
-     posto giusto si agganciano (snapped). Scrive in _w dove deve andare il pezzo. */
+     posto giusto si agganciano (snapped). Scrive in _w dove deve andare il pezzo.
+     Nemmeno loro superano la linea rossa: al massimo dove starebbero montati su
+     un'asta piantata proprio lì (sporgono di POLE_OFFS verso il giocatore). */
   function aimMount(p) {
     mountPose(p, _w, _q);
     fingerRay(_v);
@@ -35559,6 +35704,7 @@ const HoopKit = (function () {
     // visuale girata lontano dal suo posto: il pezzo resta comunque a distanza, non finisce in faccia
     const far = _s.copy(_w).sub(camera.position).length();
     const k = Math.max(0.6 * far, _d.dot(_s)) / Math.max(0.05, _v.dot(_d));
+    const hl = Math.hypot(_v.x, _v.z) || 1e-4, dx = _v.x / hl, dz = -_v.z / hl, up = _v.y / hl;
     _v.multiplyScalar(k).add(camera.position);
     const near = Math.max(0.55 * S(), 42 / pxPerMeterAt(k));
     const was = snapped;
@@ -35568,6 +35714,12 @@ const HoopKit = (function () {
       _w.addScaledVector(_d, -0.12 * S());                       // appena davanti al suo posto
     } else {
       _w.copy(_v);
+      const min = STAK.minDist - POLE_OFFS * S();
+      if (line && (_w.x - line.x) * line.nx + (-_w.z - line.z) * line.nz < min) {   // più in là, sempre sotto il dito
+        const s = alongLine(dx, dz, min).s;
+        _w.set(line.x + line.nx * min - line.nz * s, 0, -(line.z + line.nz * min + line.nx * s));
+        _w.y = Math.min(hoop.baseY + 6, camera.position.y + up * Math.hypot(min, s));
+      }
       _w.y = Math.max(_w.y, hoop.baseY + 0.4);
     }
   }
@@ -35637,7 +35789,7 @@ const HoopKit = (function () {
     const k = 1 - Math.exp(-20 * dt);
     if (stage === 0) {
       aimPole();
-      if (spot.ok || (spot.near && spot.depth)) {
+      if (spot.ok || spot.near) {
         _q.setFromEuler(_e.set(0, Math.atan2(-spot.fx, spot.fz), 0));
         _w.set(spot.x, spot.y + 0.3 + p.c.y * S(), -spot.z);     // dritta, col piede appena sopra il terreno
       } else {
@@ -35671,7 +35823,7 @@ const HoopKit = (function () {
     }
     ring.material.opacity = snapped ? 1 : 0.55 + 0.35 * pulse;
     // linea rossa: si prova a piantare l'asta troppo vicino
-    const no = stage === 0 && held && moved && spot.near && spot.depth > 0;
+    const no = stage === 0 && held && moved && spot.near;
     if (no && !redLine.visible) {                                // appena toccata: lampo, colpo e vibrazione
       redHit = 1;
       AudioFX.playBoard(0.5);
@@ -35680,17 +35832,7 @@ const HoopKit = (function () {
     redHit = Math.max(0, redHit - dt * 3.5);
     redLine.material.opacity = Math.max(0, Math.min(1, redLine.material.opacity + (no ? dt * 14 : -dt * 5)));
     redLine.visible = no || redLine.material.opacity > 0;
-    const big = 1 + 0.12 * pulse + 1.4 * redHit * redHit;
-    if (no) {
-      camera.getWorldDirection(_d);
-      const l = Math.hypot(_d.x, _d.z) || 1;
-      const k = Math.max(1, spot.depth - 0.35);
-      redLine.position.set(camera.position.x + _d.x / l * k, spot.y + 0.1, camera.position.z + _d.z / l * k);
-      redLine.scale.set(k / 3, 1, 1);
-      redLine.userData.h = k / 3;
-      redLine.rotation.y = Math.atan2(-_d.x, -_d.z);
-    }
-    redLine.scale.y = (redLine.userData.h || 1) * big;
+    redLine.scale.y = (STAK.minDist - 0.35) / 3 * (1 + 0.12 * pulse + 1.4 * redHit * redHit);
     // secondi che restano: sospesi dove stava il canestro, sempre della stessa grandezza a vista
     label.group.visible = !untimed;
     if (untimed) return;
@@ -38462,13 +38604,12 @@ yield;
      · statistiche comprate (livelli base);
      · oggetti posseduti (mazzafionda, palla di pietra, minigun) con la
        loro carica; gli oggetti si riprendono SPENTI (finestre attive a 0);
-     · chiavi già infilate nella porta oscura del negozio (SecretKeys, 11d9);
+     · chiavi della porta oscura già prese (SecretKeys, 11d9);
      · livelli vinti (completedLevels);
      · consigli di gioco già mostrati (tipsSeen): in quella run non
        riappaiono più (11d-tips chiede tipSeen/markTip);
-     · palle sbloccate (ballsUnlocked; Ivo c'è sempre): unlockBall(id) alla
-       seconda fa partire il tutorial della ruota (21-hub-9e). Per ora non
-       toglie niente: ruota e YOUR BALLS mostrano comunque tutte le palle;
+     · la palla in uso (ball); quelle COMPRATE no: valgono per sempre e in
+       ogni slot (11d7, YOUR BALLS);
      · tempo di gioco e data dell'ultimo salvataggio (per la scheda);
      · il LIVELLO in cui si trovava il giocatore (levelId).
    La run si riprende nel livello in cui era stata lasciata (giardino,
@@ -38502,9 +38643,6 @@ const SaveSlots = (function () {
   let confirmIdx = -1;             // slot con la conferma di eliminazione aperta
   let tipsSeen = new Set();        // consigli di gioco già visti nella run attiva
 
-  const FIRST_BALL = "celeste";    // Ivo: la palla di ogni partita nuova
-  let balls = new Set([FIRST_BALL]);   // palle sbloccate nella run attiva
-
   /* ---------- storage ---------- */
   function readAll() {
     try {
@@ -38535,7 +38673,7 @@ const SaveSlots = (function () {
       shots: game.shots, makes: game.makes, streak: game.streak,
       gemRow: Gems.row(),                 // canestri consecutivi per le basketgems (11d8)
       items: { slingshot: !!game.hasSlingshot, stone: !!game.hasStoneBall, minigun: !!game.hasMinigun, trunk: !!game.hasTrunk },
-      secretKeys: SecretKeys.count(),     // chiavi nella porta oscura (11d9)
+      secretKeys: SecretKeys.dump(),      // quali chiavi della porta oscura (11d9)
       // un oggetto ACCESO al salvataggio vale come già scaricato (non si può
       // spegnere: ricaricando lo slot non deve tornare la carica piena)
       charge: {
@@ -38557,7 +38695,6 @@ const SaveSlots = (function () {
       crowdReturns: CrowdGrowth.returnsCount(),
       hubSeaOpen: !!hubLevel.seaOpen,     // portale del mare aperto coi 5 canestri dell'hub
       tipsSeen: Array.from(tipsSeen),
-      ballsUnlocked: Array.from(balls),
       levelId: level.active && level.current ? level.current.id : "hub"
     };
   }
@@ -38631,13 +38768,11 @@ const SaveSlots = (function () {
     playMs = data ? num(data.playMs, 0, 1e12) : 0;
     playMark = document.hidden ? 0 : performance.now();
     tipsSeen = new Set(data && Array.isArray(data.tipsSeen) ? data.tipsSeen.filter((k) => typeof k === "string") : []);
-    balls = new Set([FIRST_BALL]);
-    if (data && Array.isArray(data.ballsUnlocked)) data.ballsUnlocked.forEach((id) => { if (Companion.lookNames().includes(id)) balls.add(id); });
     // palla: partita nuova = sempre IVO (utente 2026-12-05); slot ripreso = la sua
     // (i salvataggi vecchi senza "ball" tengono quella scelta nel menù)
     if (!data) BallSelect.choose("celeste");
     else if (typeof data.ball === "string") BallSelect.choose(data.ball);
-    SecretKeys.set(data ? data.secretKeys : 0);   // porta oscura: chiavi di questo salvataggio
+    SecretKeys.load(data ? data.secretKeys : 0);   // porta oscura: chiavi di questo salvataggio
     if (!data) { game.hasMinigun = game.minigunOn = false; refreshMinigunHud(); }   // e la minigun che c'è dietro
     if (data) {
       apply(data);                     // nell'hub (sea/V verdi si riallineano lì)
@@ -38662,8 +38797,7 @@ const SaveSlots = (function () {
     writeAll(d);
     active = -1;
     tipsSeen = new Set();
-    balls = new Set([FIRST_BALL]);
-    SecretKeys.set(0);
+    SecretKeys.load(0);
     clearInterval(autosaveTimer);
   }
 
@@ -38675,16 +38809,6 @@ const SaveSlots = (function () {
     tipsSeen.add(key);
     save();
   }
-
-  /* PALLA SBLOCCATA: da chiamare quando il giocatore ne ottiene una (id = nome
-     dell'aspetto, Companion.lookNames). true = è nuova. */
-  function unlockBall(id) {
-    if (balls.has(id) || !Companion.lookNames().includes(id)) return false;
-    balls.add(id);
-    save();
-    return true;
-  }
-  const ballsUnlocked = () => balls.size;
 
   // background/chiusura: salva subito e ferma il cronometro di gioco
   document.addEventListener("visibilitychange", () => {
@@ -38871,7 +38995,7 @@ const SaveSlots = (function () {
   }
 
   const hasRuns = () => readAll().slots.some((r) => !!r);
-  return { open, resume, isOpen, hide, save, endRun, tipSeen, markTip, unlockBall, ballsUnlocked, hasRuns, running: () => active >= 0 };
+  return { open, resume, isOpen, hide, save, endRun, tipSeen, markTip, hasRuns, running: () => active >= 0 };
 })();
 
 yield;
@@ -39471,20 +39595,31 @@ yield;
    sulla GPU a misura di schermo (GAL_FRAG, più sotto), a tutto schermo: niente
    pavimento, la giostra galleggia davanti alla galassia.
 
+   ACQUISTO (utente 2026-12-26): le palle con un `price` si comprano qui con le
+   basketgems (11d8): CRONO 60, STAKANOV 150, GHENNON 350, DOMINIQUE 800; IVO c'è
+   sempre. Il pulsante mostra BUY e il prezzo (spento se le basketgems non bastano),
+   dopo l'acquisto SELECT. Una palla comprata resta per sempre, come le basketgems:
+   chiave a parte (basketverse.balls.v1), fuori dagli slot. Quelle non comprate non
+   si scelgono neanche dalla ruota (11f); i tasti DEV funzionano lo stesso.
+
    La scelta si ricorda in localStorage (bv.ball) e si riapplica all'avvio.
    Comandi: frecce ◀ ▶ / tasti ← →, trascinamento orizzontale, tocco su una
    palla di lato; Invio = usa questa palla; Esc = indietro.
    ============================================================ */
 const BallSelect = (function () {
-  const KEY = "bv.ball";
+  const KEY = "bv.ball", BOUGHT_KEY = "basketverse.balls.v1";
   const FRAME_MS = LOW ? 22 : 16;          // stesso cap del loop di gioco (12-loop)
   const RING = 5.5;                         // raggio della giostra (unità = raggio della palla)
   const PED_H = 0.35;                       // altezza del piedistallo
   const FLOAT_Y = PED_H + 1.25;             // centro della palla sopra il pavimento
 
   /* ---------- SCHEDE delle palle (testi della schermata) ----------
+     price: basketgems per comprarla (assente = del giocatore da subito)
+     soon: true = annunciata ma non pronta: "COMING SOON", non si compra e non si sceglie
      stats: [{ label, value, max }] → tacche in basso a destra (nascoste se vuote)
-     abilities: [{ kind, name, text }] → in basso a sinistra (etichetta, nome, descrizione) */
+     abilities: [{ kind, name, text, how }] → in basso a sinistra (etichetta, nome,
+     descrizione, abilità nel colore della palla). Niente riga su come si attiva
+     (tolta dall'utente 2026-12-26) */
   // NOMI delle palle (utente 2026-12-03): la prima è IVO, la nera è DOMINIQUE.
   // Tutte le scritte di questa schermata sono in inglese (utente 2026-12-03).
   const BALLS = {
@@ -39493,34 +39628,82 @@ const BallSelect = (function () {
       stats: [],
       abilities: [{
         kind: "ULTIMATE", name: "",
-        // testo dettato dall'utente 2026-12-03
-        text: () => "Ivo specializes in travelling between dimensions: Ivo's ultimate ability opens a rift " +
-          "into the place where power-ups come from, granting them all at once.",
-        how: "When the ability is ready, double-click to activate it."
+        // testi dettati dall'utente 2026-12-03, divisi 2026-12-26: text = descrizione, how = abilità
+        text: () => "Ivo specializes in travelling between dimensions. Thanks to this skill, " +
+          "you'll be able to move forward in your adventure.",
+        how: "Ivo's ultimate ability opens a rift into the place where power-ups come from, granting them all at once."
       }]
     },
     nera: {
-      name: "DOMINIQUE", color: "#ff4a3d", glow: 0xff2a20,
+      name: "DOMINIQUE", price: 800, color: "#ff4a3d", glow: 0xff2a20,
       stats: [],
-      // BUCO NERO (utente 2026-12-02, al posto dello sdoppio); testo dettato dall'utente 2026-12-03
+      // BUCO NERO (utente 2026-12-02, al posto dello sdoppio); descrizione dettata dall'utente 2026-12-03, abilità 2026-12-26
       abilities: [{
         kind: "ULTIMATE", name: "BLACK HOLE",
-        text: () => "Reasoning with Dominique isn't easy, and maybe that's for the best, since Dominique's " +
-          "ultimate ability unleashes all of that dimensional fury, crashing into the ground and creating " +
-          "a black hole that annihilates every opponent in front of you. All things considered, " +
-          "better a little short-tempered, right?",
-        how: "When the ability is ready, tap Dominique, then shoot to activate it."
+        text: () => "Reasoning with Dominique isn't easy, and maybe that's for the best. " +
+          "All things considered, better a little short-tempered, right?",
+        how: "When you activate his ability, Dominique focuses all his rage, crashing into the ground and exploding into " +
+          "a devastating black hole that sucks in and destroys almost every enemy. Don't worry about him: " +
+          "in a few days his dark matter will settle back into place and he'll be as good as new."
       }]
     },
-    // STAKANOV (08k5): abilità = canestro smontato e rimontato altrove (10d3, utente 2026-12-22); testo della scheda ancora da dettare
-    stakanov: { name: "STAKANOV", color: "#ffc23a", glow: 0xffb020, stats: [], abilities: [] },
-    // CRONO (08k6): abilità = tempo più veloce o più lento, a scelta (01d, utente 2026-12-22); testo della scheda ancora da dettare
-    crono: { name: "CRONO", color: "#a45cff", glow: 0x8a30ff, stats: [], abilities: [] },
-    // GHENNON (08k7): sotto il nome "COMING SOON" e non si può
-    // scegliere (utente): soon = true, da togliere quando è pronta (il tasto DEV funziona lo stesso). Abilità = si guida in volo per 30 s (08k8); testo della scheda li decide l'utente
-    ghennon: { name: "GHENNON", color: "#ffc21f", glow: 0xe09018, soon: true, stats: [], abilities: [] }
+    // STAKANOV (08k5): abilità = canestro smontato e rimontato altrove (10d3, utente 2026-12-22)
+    stakanov: {
+      name: "STAKANOV", price: 150, color: "#ffc23a", glow: 0xffb020,
+      stats: [],
+      // testi dettati dall'utente 2026-12-26: text = descrizione, how = abilità
+      abilities: [{
+        kind: "ULTIMATE", name: "",
+        text: () => "Once a tireless worker, Stakanov is now so tired that finishing the job is left to you!",
+        how: "Stakanov splits the hoop into 3 pieces, and you have a short time to put them back together wherever you want. " +
+          "It won't stay there forever, though: use the time you have to score as many baskets as possible."
+      }]
+    },
+    // CRONO (08k6): abilità = tempo più veloce o più lento, a scelta (01d, utente 2026-12-22)
+    crono: {
+      name: "CRONO", price: 60, color: "#a45cff", glow: 0x8a30ff,
+      stats: [],
+      // testi dettati dall'utente 2026-12-26: text = descrizione, how = abilità
+      abilities: [{
+        kind: "ULTIMATE", name: "",
+        text: () => "Time really flies when you're having fun, although with Crono " +
+          "there's no guarantee it will go quite like that.",
+        how: "Crono has space-dimensional eyebrows: touch the right one to speed up time, touch the left one " +
+          "to slow it down. Who knows when one is a better choice than the other?"
+      }]
+    },
+    // GHENNON (08k7): in vendita dal 2026-12-26 (utente; prima COMING SOON). Abilità = si guida in volo per 30 s (08k8)
+    ghennon: {
+      name: "GHENNON", price: 350, color: "#ffc21f", glow: 0xe09018,
+      stats: [],
+      // testi dettati dall'utente 2026-12-26: text = descrizione, how = abilità
+      abilities: [{
+        kind: "ULTIMATE", name: "",
+        text: () => "Ghennon has a serious ego problem. But let's be honest: who could blame him?",
+        how: "Ghennon travels slower than the other balls, and that's what lets you make the most of this ability: " +
+          "once it's active, swipe repeatedly in a direction to change trajectory and turn missed shots around. " +
+          "Now do you see where that ego comes from?"
+      }]
+    }
   };
   const infoOf = (id) => BALLS[id] || { name: id.toUpperCase(), color: "#ffb347", glow: 0xffa040, stats: [], abilities: [] };
+
+  /* ---------- palle del giocatore: comprate per sempre, uguali in ogni slot ---------- */
+  const bought = new Set();
+  try {
+    const d = JSON.parse(localStorage.getItem(BOUGHT_KEY) || "[]");
+    if (Array.isArray(d)) d.forEach((id) => { if (typeof id === "string") bought.add(id); });
+  } catch (e) { /* storage illeggibile: resta Ivo */ }
+  const owned = (id) => !infoOf(id).price || bought.has(id);
+  const usable = (id) => Companion.lookNames().includes(id) && !infoOf(id).soon && owned(id);   // si può scegliere
+  const usableCount = () => Companion.lookNames().filter(usable).length;
+  // true = comprata adesso; basketgems che non bastano, già sua o non in vendita = non succede niente
+  function buy(id) {
+    if (!Companion.lookNames().includes(id) || infoOf(id).soon || owned(id) || !Gems.spend(infoOf(id).price)) return false;
+    bought.add(id);
+    try { localStorage.setItem(BOUGHT_KEY, JSON.stringify([...bought])); } catch (e) { /* pazienza */ }
+    return true;
+  }
 
   /* ---------- scelta salvata: si riapplica subito, prima che il gioco parta ---------- */
   function applyLook(id) {
@@ -39534,7 +39717,7 @@ const BallSelect = (function () {
   }
   try {
     const saved = localStorage.getItem(KEY);
-    if (saved && Companion.lookNames().includes(saved) && !infoOf(saved).soon) applyLook(saved);
+    if (saved && usable(saved)) applyLook(saved);
   } catch (e) { /* storage bloccato: resta il compagno */ }
 
   /* ---------- pannello ---------- */
@@ -40003,7 +40186,7 @@ const BallSelect = (function () {
       const kind = el("span", "mm-balls-ab-kind", [el("span", "", ab.kind)]);
       const head = el("div", "mm-balls-ab-head", ab.name ? [kind, el("span", "mm-balls-ab-name", ab.name)] : [kind]);
       const txt = typeof ab.text === "function" ? ab.text() : ab.text;
-      // how = riga a parte su come si attiva l'abilità (utente 2026-12-03)
+      // how = l'abilità, riga a parte (utente 2026-12-26)
       const lines = [];
       if (txt) lines.push(el("p", "", txt));
       if (ab.how) lines.push(el("p", "mm-balls-ab-how", ab.how));   // nel colore della palla (game.css)
@@ -40013,8 +40196,15 @@ const BallSelect = (function () {
       b.classList.toggle("on", i === focus);
       b.classList.toggle("used", ids[i] === Companion.look());
     });
-    ui.useTxt.textContent = inUse ? "IN USE" : "SELECT";
-    ui.use.disabled = inUse || !!I.soon;
+    // non ancora comprata: BUY, gemma e prezzo
+    const sale = !I.soon && !owned(id);
+    ui.useTxt.textContent = sale ? "BUY" : inUse ? "IN USE" : "SELECT";
+    if (sale) {
+      const gem = el("img");
+      gem.src = Gems.icon; gem.alt = "basketgems";
+      ui.useTxt.append(gem, String(I.price));
+    }
+    ui.use.disabled = !!I.soon || (sale ? Gems.count() < I.price : inUse);
     ui.info.classList.remove("swap");
     void ui.info.offsetWidth;                // riparte l'entrata delle scritte
     ui.info.classList.add("swap");
@@ -40044,9 +40234,13 @@ const BallSelect = (function () {
 
   function useFocused() {
     const id = ids[focus];
-    if (!id || Companion.look() === id || infoOf(id).soon) return;
-    applyLook(id);
-    try { localStorage.setItem(KEY, id); } catch (e) { /* pazienza */ }
+    if (!id) return;
+    if (!owned(id)) { if (!buy(id)) return; }        // primo tocco = la compra, poi si può scegliere
+    else if (Companion.look() === id || !usable(id)) return;
+    else {
+      applyLook(id);
+      try { localStorage.setItem(KEY, id); } catch (e) { /* pazienza */ }
+    }
     if (typeof Haptics !== "undefined") Haptics.pulse(80);
     paintCard();
   }
@@ -40199,13 +40393,14 @@ const BallSelect = (function () {
      2026-12-05), slot ripreso = la palla salvata in quello slot */
   function choose(id) {
     if (!Companion.lookNames().includes(id)) return;
-    if (infoOf(id).soon) id = "celeste";             // slot salvato con una palla non ancora pronta (tasto DEV)
+    if (!usable(id)) id = "celeste";                 // slot salvato con una palla mai comprata (tasto DEV, salvataggi vecchi)
     applyLook(id);
     try { localStorage.setItem(KEY, id); } catch (e) { /* pazienza */ }
   }
 
-  // info: nome, colore e "soon" di una palla (li usa anche la ruota delle palle, 11f)
-  return { open, close, isOpen: () => open_, choose, info: infoOf };
+  // info: nome e colore di una palla; usable: si può scegliere (ruota delle palle, 11f);
+  // usableCount: quante ne ha il giocatore (lezione della ruota, 21-hub-9e)
+  return { open, close, isOpen: () => open_, choose, info: infoOf, usable, usableCount, buy };
 })();
 
 yield;
@@ -40231,7 +40426,8 @@ yield;
    Uso: Gems.basket(swish) a ogni canestro valido (14-levels onLevelBasket,
    20y prologo); Gems.miss() ovunque un errore azzera game.streak (10-physics,
    09-input_2, 18-level-space_4); Gems.win(n) = aggiunge e mostra "+N" (ruota
-   del giostraio, 16-shop-prize-wheel); Gems.add(n); Gems.count().
+   del giostraio, 16-shop-prize-wheel); Gems.add(n); Gems.count();
+   Gems.spend(n) = le toglie se bastano (true), usato da YOUR BALLS (11d7).
    ============================================================ */
 const Gems = (function () {
   const KEY = "basketverse.gems.v1";
@@ -40241,21 +40437,34 @@ const Gems = (function () {
   const box = document.querySelector("#mainmenu .mm-gems");
   const img = box && box.querySelector(".mm-gems-img");
   const num = box && box.querySelector(".mm-gems-n");
+  const shop = document.getElementById("mm-balls-gems");   // quante ne hai, in YOUR BALLS (11d7)
+  const shopN = shop && shop.querySelector("b");
   const URL_GEMMA = "ui/gemma.png?h=2daf26dfa4";
   if (img) img.src = URL_GEMMA;
+  if (shop) shop.querySelector("img").src = URL_GEMMA;
   const gain = document.getElementById("gem-gain");
   const gainN = gain && gain.querySelector("b");
   if (gain) gain.querySelector("img").src = URL_GEMMA;
 
-  function show() { if (num) num.textContent = String(n); }
+  function show() {
+    if (num) num.textContent = String(n);
+    if (shopN) shopN.textContent = String(n);
+  }
+  function set(v) {
+    n = v;
+    try { localStorage.setItem(KEY, String(n)); } catch (e) {}
+    show();
+  }
 
   function add(k) {
     k = Math.floor(Number(k) || 0);
-    if (k <= 0) return n;
-    n += k;
-    try { localStorage.setItem(KEY, String(n)); } catch (e) {}
-    show();
+    if (k > 0) set(n + k);
     return n;
+  }
+  function spend(k) {
+    if (!(k > 0) || n < k) return false;
+    set(n - k);
+    return true;
   }
 
   const SWISH_GEMS = 1, STREAK_FROM = 3, STREAK_GEMS = 2;
@@ -40293,8 +40502,17 @@ const Gems = (function () {
     setTip(!!e.target.closest(".mm-gems-info") && !tip.classList.contains("on"));
   });
 
+  /* ▼ DEV — tasto in basso a destra (#devbuy-gems, hud.html): +1000 basketgems.
+     strip-dev toglie il tasto dalla build consegnata. ▼ */
+  const devEl = document.getElementById("devbuy-gems");
+  if (devEl) {
+    devEl.querySelector("img").src = URL_GEMMA;
+    devEl.addEventListener("click", (e) => { e.stopPropagation(); win(1000); });
+  }
+  /* ▲ fine DEV ▲ */
+
   show();
-  return { add, win, basket, miss, count: () => n, row: () => row, setRow: (v) => { row = v; } };
+  return { icon: URL_GEMMA, add, spend, win, basket, miss, count: () => n, row: () => row, setRow: (v) => { row = v; } };
 })();
 
 yield;
@@ -40302,32 +40520,170 @@ yield;
    CHIAVI DELLA PORTA OSCURA (2026-12-23, richiesta utente)
    ------------------------------------------------------------
    Quattro chiavi, una per serratura della porta oscura del negozio
-   (16-shop-dark-door). Si vincono con lo spicchio rosso e nero della
-   ruota della fortuna (16-shop-prize-wheel) e vanno SUBITO nella
-   serratura: non si vedono in nessun menù né contatore.
+   (16-shop-dark-door). Dal 2026-12-26 (richiesta utente) sono quattro
+   chiavi DIVERSE, ognuna si prende una volta sola in un posto preciso:
+     "wheel"     lo spicchio rosso e nero della ruota della fortuna; preso,
+                 lo spicchio brucia e sotto c'è uno spicchio di basketgems
+                 (16-shop-prize-wheel);
+     "crab"      il granchio del mare, colpito con lo spara arpioni: si
+                 rompe in vari pezzi (15e5-boat-crab-break);
+     "asteroid"  l'asteroide nero a chiazze rosse nel volo finale dello
+                 spazio (18-level-space-keyrock);
+     "fourth"    ANCORA DA DECIDERE (utente): per ora nessuno la dà.
+   Non si vedono in nessun menù né contatore: quella della ruota va subito
+   nella serratura, le altre ci sono già quando si entra nel negozio.
    Dal 2026-12-26 (richiesta utente) valgono per UN SOLO SALVATAGGIO,
    come la minigun che sta dietro la porta: stanno nello slot (11d3,
    campo secretKeys) e finiscono con la run.
    Chiave che si infila, porta che si apre, minigun: 16-shop-door-keys.
-   Uso: SecretKeys.add() (una chiave in più, salvata subito; false se la
-   porta è già completa), count(), full(), MAX; set(n) lo chiama 11d3
-   quando comincia, riprende o finisce una run; reset() solo DEV.
+   Uso: SecretKeys.add(id) (presa, salvata subito; false se c'era già),
+   has(id), count(), full(), MAX; load(v) / dump() per 11d3 (un numero = i
+   salvataggi di prima, quando le chiavi erano tutte uguali: ne valgono
+   altrettante, nell'ordine qui sopra); reset() e addNext() solo DEV.
    ============================================================ */
 const SecretKeys = (function () {
-  const MAX = 4;
-  let n = 0;
+  const IDS = ["wheel", "crab", "asteroid", "fourth"];
+  let got = new Set();
   // fino al 2026-12-26 il conto era unico per tutti i salvataggi: via quel dato
   try { localStorage.removeItem("basketverse.secretkeys.v1"); } catch (e) {}
-  function set(v) { n = Math.min(MAX, Math.max(0, Math.floor(Number(v)) || 0)); }
-  function add() {
-    if (n >= MAX) return false;
-    n++;
+  function load(v) {
+    const list = Array.isArray(v) ? v : IDS.slice(0, Math.max(0, Math.floor(Number(v)) || 0));
+    got = new Set(IDS.filter((id) => list.includes(id)));
+  }
+  function add(id) {
+    if (!IDS.includes(id) || got.has(id)) return false;
+    got.add(id);
     SaveSlots.save();
     return true;
   }
-  return { MAX, add, set, count: () => n, full: () => n >= MAX, reset: () => { set(0); SaveSlots.save(); } };
+  return { MAX: IDS.length, add, load, dump: () => IDS.filter((id) => got.has(id)), has: (id) => got.has(id),
+    count: () => got.size, full: () => got.size >= IDS.length,
+    addNext: () => add(IDS.find((id) => !got.has(id))),
+    reset: () => { load(0); SaveSlots.save(); } };
 })();
 
+yield;
+/* ============================================================
+   CHIAVE PRESA NEI LIVELLI (2026-12-26, richiesta utente)
+   ------------------------------------------------------------
+   Le chiavi della porta oscura che si prendono fuori dal negozio (granchio
+   del mare, asteroide dello spazio): la chiave d'oro esce dal punto in cui
+   si è rotto l'oggetto, vola davanti agli occhi, gira un momento e poi
+   sparisce verso il giocatore. La serratura la riempie il negozio
+   all'ingresso (resetDoorKeys, 16-shop-door-keys).
+     KeyShow.geometry()        la chiave (la usa anche la porta): asse = z, la
+                               punta va verso −z; z = 0 è il filo della serratura
+     KeyShow.attach(world)     enter() del livello: pronta e nascosta nel suo
+                               mondo (shader e buffer caricati a schermo coperto)
+     KeyShow.show(from, opts)  from = punto della scena; opts.up = quanto in alto
+                               sullo schermo (0 centro … 1 bordo), opts.size =
+                               altezza (quota dello schermo), opts.drop = quanto
+                               scende mentre sparisce (1 = mezzo schermo),
+                               opts.side = metri di lato al via (− = sinistra): la chiave esce
+                               piccola, gira al largo e poi si centra in alto (per
+                               non passare su quello che sta sopra `from`),
+                               opts.glow = grandezza dell'alone (1 = normale)
+     KeyShow.update(dt)        12-loop, a camera del frame già posata
+   Si muove nel riferimento della CAMERA: nello spazio si vola in avanti e la
+   chiave non deve restare indietro.
+   ============================================================ */
+const KeyShow = (function () {
+  const LEN = 20;                        // lunghezza della chiave, nelle sue unità
+  const DIST = 1.15;                     // m davanti agli occhi
+  const FLY_T = 1.2, HOLD_T = 1.6, TAKE_T = 0.45;
+  let grp = null, spin = null, halo = null;
+  let on = false, t = 0, fresh = false, up = 0, size = 0.3, drop = 1.1, side = 0;
+  const from = new T.Vector3(), a = new T.Vector3(), b = new T.Vector3();
+  const ease = (x) => { const k = Math.max(0, Math.min(1, x)); return k * k * (3 - 2 * k); };
+
+  /* testa a trifoglio, collarino, canna, due dentini: come quella dipinta sulla ruota */
+  function geometry() {
+    const parts = [];
+    const put = (g, x, y, z) => { g.translate(x, y, z); parts.push(g.index ? g.toNonIndexed() : g); };
+    const rod = (r, z0, z1) => { const g = new T.CylinderGeometry(r, r, z1 - z0, 20); g.rotateX(Math.PI / 2); put(g, 0, 0, (z0 + z1) / 2); };
+    for (const [y, z] of [[0, 8.4], [2.25, 4.8], [-2.25, 4.8]]) {
+      const g = new T.TorusGeometry(1.72, 0.63, 12, 28); g.rotateY(Math.PI / 2); put(g, 0, y, z);
+    }
+    put(new T.SphereGeometry(1.15, 16, 12), 0, 0, 5.9);
+    rod(0.82, -9.3, 6);                                    // girata nella serratura non esce dal retro del lucchetto
+    rod(1.7, 0.4, 1.5); rod(1.3, 2.1, 2.8);
+    put(new T.BoxGeometry(0.8, 2.7, 1.4), 0, -1.35, -6.0);
+    put(new T.BoxGeometry(0.8, 2.2, 1.4), 0, -1.1, -8.4);
+    let n = 0;
+    for (const g of parts) n += g.attributes.position.count;
+    const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3);
+    let o = 0;
+    for (const g of parts) {
+      pos.set(g.attributes.position.array, o); nor.set(g.attributes.normal.array, o);
+      o += g.attributes.position.array.length; g.dispose();
+    }
+    const out = new T.BufferGeometry();
+    out.setAttribute("position", new T.BufferAttribute(pos, 3));
+    out.setAttribute("normal", new T.BufferAttribute(nor, 3));
+    return out;
+  }
+
+  function attach(world) {
+    if (!grp) {
+      grp = new T.Group();
+      grp.name = "chiave-presa";
+      const m = new T.Mesh(geometry(), new T.MeshStandardMaterial({ color: 0xe3a52e, metalness: 1, roughness: 0.27, emissive: 0x4a2a04 }));
+      m.rotation.x = -Math.PI / 2;                         // in piedi, testa in alto
+      spin = new T.Group();
+      spin.add(m);
+      halo = SpaceGfx.glowSprite(0xffc45a, 34, 0.55);
+      grp.add(halo, spin);
+    }
+    if (grp.parent !== world) world.add(grp);
+    stop();
+  }
+  function stop() { on = false; if (grp) grp.visible = false; }
+
+  function show(p, opts) {
+    if (!grp) return;
+    from.copy(p);
+    up = (opts && opts.up) || 0;
+    size = (opts && opts.size) || 0.34;
+    drop = (opts && opts.drop) || 1.1;
+    side = (opts && opts.side) || 0;
+    halo.scale.setScalar(34 * ((opts && opts.glow) || 1));
+    on = fresh = true; t = 0;
+    AudioFX.playMagicPoof(false);
+    AudioFX.playCheer(1);
+    Haptics.pulse(150);
+  }
+
+  function update(dt) {
+    if (!on) return;
+    camera.updateMatrixWorld();
+    if (fresh) { fresh = false; camera.worldToLocal(a.copy(from)); }
+    t += dt;
+    const h = DIST * Math.tan(camera.fov * Math.PI / 360);  // mezza altezza dello schermo a DIST
+    b.set(0, h * up, -DIST);
+    const k = ease(t / FLY_T), out = Math.max(0, t - FLY_T - HOLD_T) / TAKE_T;
+    if (out >= 1) { stop(); return; }
+    let grow = 1;
+    if (t < FLY_T && side) {
+      // giro largo: prima di lato, poi su, poi al centro; cresce quando è già di lato
+      const u = t / FLY_T, z = a.z + (b.z - a.z) * k, far0 = -z / DIST, w = ease(u / 0.3) * (1 - ease((u - 0.62) / 0.38));
+      grp.position.set((a.x / -a.z * DIST * (1 - k) + side / -a.z * DIST * w) * far0,
+        (a.y / -a.z * DIST + (b.y - a.y / -a.z * DIST) * ease((u - 0.2) / 0.5)) * far0, z);
+      grow = far0 * (0.35 + 0.65 * ease((u - 0.35) / 0.65));
+    }
+    else if (t < FLY_T) { grp.position.lerpVectors(a, b, k); grp.position.y += Math.sin(Math.PI * k) * h * 0.25; }
+    else { grp.position.copy(b); grp.position.y -= ease(out) * h * drop; grp.position.z += ease(out) * DIST * 0.35; }
+    // alla partenza si vede piccola ma non minuscola, davanti è alta `size` dello schermo
+    const s = 2 * h * size / LEN, far = Math.max(1, -a.z / DIST);
+    grp.scale.setScalar(s * grow * (side ? 1 : 1 + (far * 0.45 - 1) * (1 - k) * (far > 2.3 ? 1 : 0)) * Math.min(1, t / 0.2) * (1 - 0.8 * ease(out)));
+    grp.position.applyMatrix4(camera.matrixWorld);
+    grp.quaternion.copy(camera.quaternion);
+    spin.rotation.y = t * 3.2;
+    grp.visible = true;
+    if (t >= FLY_T && t - dt < FLY_T) AudioFX.playCollect();
+  }
+
+  return { geometry, attach, show, update, stop, active: () => on };
+})();
 
 yield;
 /* ============================================================
@@ -40393,7 +40749,7 @@ const MenuArt = (function () {
   function hiddenForBackdrop() {
     return [ballMesh, ballHandsGroup, ballFireGroup, blobShadow, heightLine, reticle, aimDots,
             minigunFxGroup, puGroup, puFireGroup, puFireEmbers.points, puMagGroup, puWideGroup, puTriGroup,
-            Companion.group, BallUltimate.aura, Substitution.aura, NinjaSmoke.mesh, NinjaMarker.sprite];
+            Companion.group, BallUltimate.aura, Substitution.aura, NinjaSmoke.mesh, NinjaMarker.group];
   }
 
   /* Chiamata dal loop (MainMenu.blocking) al posto di un frame normale. */
@@ -40585,8 +40941,8 @@ yield;
    Bordo colorato = palla in uso; spicchio colorato = quella sotto al dito.
 
    Tocco su uno spicchio = quella palla (BallSelect.choose, come YOUR BALLS) e la
-   ruota si chiude; centro o fuori = si chiude e basta. Le palle "soon" (COMING
-   SOON in YOUR BALLS) si vedono ma non si scelgono, come lì. Finché è aperta il
+   ruota si chiude; centro o fuori = si chiude e basta. Le palle non ancora comprate
+   in YOUR BALLS (utente 2026-12-26) si vedono ma non si scelgono. Finché è aperta il
    tempo del gioco è FERMO (utente 2026-12-22, 12-loop); nella sfida online non si
    apre: il tempo dell'avversario non si ferma.
    Sul telefono la aprono DUE DITA insieme ai due lati della palla (09b2, utente
@@ -40672,7 +41028,7 @@ const BallWheel = (function () {
       label.set([{ text: I.name, h: 1 }]);
       slot.add(holder);
       wheel.add(fill, rim, slot);
-      return { id, soon: !!I.soon, col: new T.Color(I.color), fill, rim, holder, base, label, lit: 0 };
+      return { id, col: new T.Color(I.color), fill, rim, holder, base, label, lit: 0 };
     });
 
     // nomi tutti con la stessa grandezza di lettera: quella che fa stare il più lungo
@@ -40738,7 +41094,7 @@ const BallWheel = (function () {
   function tap(x, y) {
     if (!on) return;
     const it = items[at(x, y)];
-    if (it && it.soon) return;              // COMING SOON: si vede e basta
+    if (it && !BallSelect.usable(it.id)) return;       // non comprata (11d7): si vede e basta
     if (it && it.id !== Companion.look()) {
       BallSelect.choose(it.id);
       Haptics.pulse(80);
@@ -40781,7 +41137,7 @@ const BallWheel = (function () {
     wheel.scale.setScalar(radius() * (0.6 + 0.4 * e));
     scrim.material.opacity = 0.5 * e;
     items.forEach((it, i) => {
-      it.lit += ((i === hover && !it.soon ? 1 : 0) - it.lit) * ease;
+      it.lit += ((i === hover && BallSelect.usable(it.id) ? 1 : 0) - it.lit) * ease;
       it.fill.material.color.setHex(0x0b0e14).lerp(_c.copy(it.col).multiplyScalar(0.4), it.lit);
       it.fill.material.opacity = 0.8 * e;
       it.rim.material.color.setHex(0x5a626e).lerp(it.col, it.id === look ? 1 : it.lit);
@@ -41127,9 +41483,10 @@ function loop(now) {
   SlingAim.update();   // mirino a croce della mazzafionda (09d), dopo la camera del frame
   updateAimHelpers(t);
   updateBallHands();
+  KeyShow.update(dt);        // chiave della porta oscura appena presa, davanti agli occhi (11d9b)
   Jetpack.update(dt);        // guanti a reazione sulle mani, fiamme e scintille (08l): dopo le mani
   Companion.update(dt, t);   // compagno di viaggio accanto al giocatore (08k)
-  MasterGear.update(dt, t);  // capelli, sopracciglia e barba da maestro sulla palla a sostituzione carica (08k4)
+  NinjaMask.update(dt);      // passamontagna sulla palla a NINJA carico (08k4)
   Stakanov.update(dt, t);    // Stakanov (08k5): tasto dev
   Crono.update(dt, t);       // Crono (08k6): frecce accese, tasto dev
   Ghennon.update(dt, t);     // Ghennon (08k7): tasto dev
@@ -41499,6 +41856,7 @@ function shopPortalHere() {
 
 function openShopPortal() {
   if (shopPortal.alive || !shopPortalHere()) return;
+  if (level.current.noShopPortal && level.current.noShopPortal()) return;   // posto troppo stretto (ufficio della catena di montaggio): aspetta
   // davanti al giocatore, spostato di lato per non stare sulla traiettoria dei
   // tiri: a sinistra, oppure a destra se a sinistra non c'è posto (zona del parquet
   // dell'hub, shopPortalX = pareti del livello) o ci passa la linea verso il canestro.
@@ -41678,6 +42036,9 @@ yield;
    5. il potenziamento DURA 30 s (utente 2026-12-18): passati 30 s dal
       salto si ripete lo stesso fumo in faccia e, a vista coperta, si torna
       al punto di partenza (dov'è il tronco, che sparisce).
+   6. ANNULLA (utente 2026-12-26): finché si è teletrasportati, sopra il
+      simbolo del NINJA c'è una freccia "riavvolgi" (#trunk-undo): toccandola
+      si torna subito al punto di partenza, come a tempo scaduto.
    Un solo tronco in scena, sempre al punto di partenza VERO: un secondo
    salto fatto mentre si è già spostati non lo muove (altrimenti a fine
    effetto si tornava di lato, non al centro) e fa ripartire i 30 s. L'oggetto
@@ -42155,12 +42516,12 @@ const Substitution = (function () {
   /* Il salto vero: il giocatore va dov'è il segnalino. */
   function jump() {
     if (!allowed()) return;
-    const { x, y, z } = NinjaMarker.at;
+    const { x, y, z, yaw } = NinjaMarker.at;
     // nel punto esatto in cui sparisce il giocatore: fumo, e dal fumo il tronco
     // (già spostato da un salto precedente → il tronco resta al punto di partenza)
     puff(playerSpot.x, playerSpot.z, playerSpot.y);
     if (!away) placeLog(playerSpot.x, playerSpot.z, playerSpot.yaw);
-    moveTo(x, z, yawToHoop(x, z), y);
+    moveTo(x, z, yaw === null ? yawToHoop(x, z) : yaw, y);
     away = true;
     awayT = DURATA;                           // parte la durata del potenziamento
     backT = -1;
@@ -42205,6 +42566,27 @@ const Substitution = (function () {
     AudioFX.playSwish();
   }
 
+  /* Ritorno col fumo in faccia: a vista coperta (JUMP_AT) parte goBack. */
+  function startBack() {
+    awayT = -1;
+    NinjaSmoke.burst();
+    backT = JUMP_AT;
+  }
+
+  /* ANNULLA: la freccia sopra il simbolo, solo mentre si è spostati. */
+  const undoEl = document.getElementById("trunk-undo");
+  const canUndo = () => away && jumpT < 0 && backT < 0 && !level.transitioning;
+  let undoShown = false;
+  function updateUndo() {
+    const on = canUndo();
+    if (on === undoShown) return;
+    undoShown = on;
+    if (undoEl) undoEl.classList.toggle("show", on);
+    if (trunkBadgeEl) trunkBadgeEl.classList.toggle("away", on);
+  }
+  function undo() { if (canUndo() && !game.menuOpen) startBack(); }
+  if (undoEl) undoEl.addEventListener("click", (e) => { e.stopPropagation(); undo(); });
+
   /* Ritorno istantaneo a casa, senza effetti (cambio dimensione, slot, menù). */
   function snapHome() {
     away = false;
@@ -42225,18 +42607,19 @@ const Substitution = (function () {
     // durata finita → stesso fumo in faccia del salto, e a vista coperta il ritorno
     if (awayT >= 0 && !game.menuOpen && (awayT -= dt) < 0) {
       awayT = -1;
-      if (away) { NinjaSmoke.burst(); backT = JUMP_AT; }
+      if (away) startBack();
     }
     if (backT >= 0 && (backT -= dt) < 0) { if (away) goBack(); else backT = -1; }
     NinjaSmoke.update(dt);
     updateAura(dt, t);
     updateMarker(t);
+    updateUndo();
     updatePuffs(dt);
     updateLog(dt);
   }
 
   // aura: anche fuori, lo sfondo del menù la nasconde (11e-menu, hiddenForBackdrop)
-  return { allowed, teleport, collide, snapHome, update, yawToHoop, forceAura, aura, away: () => away };
+  return { allowed, teleport, undo, collide, snapHome, update, yawToHoop, forceAura, aura, away: () => away };
 })();
 
 yield;
@@ -42244,60 +42627,64 @@ yield;
    SEGNALINO DEL NINJA — dove ci si teletrasporta (2026-12-26)
    ------------------------------------------------------------
    Richiesta dell'utente: acceso il NINJA compare a terra un segnalino
-   LAMPEGGIANTE con una freccia che punta verso il basso. Si TRASCINA sul
+   LAMPEGGIANTE: una freccia 3D nera che punta verso il basso, gira su se
+   stessa e galleggia sopra il punto. Nasce alla SINISTRA del giocatore, qualche
+   metro più avanti, mai addosso al pallone in mano. Si TRASCINA sul
    pavimento col dito (o col mouse), resta dove lo si lascia e col DOPPIO
    CLIC sopra il giocatore si teletrasporta lì (Substitution.teleport, 13b:
    è lì che parte la nebbia). Prima si saltava da soli al lancio della palla.
 
-   La punta tocca il punto esatto di arrivo. Da lontano il segnalino si
+   La punta sta a piombo sul punto esatto di arrivo. Da lontano il segnalino si
    ingrandisce, così resta visibile e facile da prendere. Non esce mai dalla
    zona calpestabile del livello (substBounds) e segue la quota del terreno
    (prato del medioevo). Mentre lo si tiene smette di lampeggiare.
+   STANZA A POSTO UNICO (utente 2026-12-27, ufficio della catena di montaggio): se
+   il livello dichiara substRoom(ox, oz, x, z) e il dito punta lì dentro, il
+   segnalino ci entra subito e sta solo nel punto che restituisce { x, z, yaw }.
 
-   NinjaMarker.place(b)       lo mette davanti a dove si guarda, dentro la zona b
-   NinjaMarker.update(t, on)  lampeggio; on = si vede
+   NinjaMarker.place(b)       lo mette avanti a sinistra di dove si guarda, dentro la zona b
+   NinjaMarker.update(t, on)  lampeggio, giro e galleggio; on = si vede
    NinjaMarker.down/move/up(e) dito (09-input_2): true = il tocco è suo
    NinjaMarker.held()         è in mano · NinjaMarker.at = { x, y, z } fisiche
+                              (at.yaw = sguardo all'arrivo nel posto unico, null = verso il canestro)
    ============================================================ */
 const NinjaMarker = (function () {
   const H = 0.85;                    // m: altezza fino a NEAR metri di distanza
-  const NEAR = 5;                    // m: oltre, cresce con la distanza (e lì davanti nasce)
+  const NEAR = 5;                    // m: oltre, cresce con la distanza
+  const AHEAD = 4;                   // m: dove nasce, in avanti…
+  const SIDE = 2;                    // …e a sinistra
+  const SIDE_FRAC = 0.55;            // ma mai oltre questa quota di mezzo schermo (telefono in verticale)
+  const SPIN = 2.4;                  // rad/s: giro su se stessa
+  const FLOAT = 0.17, BOB = 0.09;    // m: altezza media della punta dal suolo, su e giù
+  const BOB_HZ = 0.55;               // oscillazioni al secondo
   const BLINK = 1.5;                 // lampeggi al secondo
   const HIT_PX = 44;                 // raggio minimo della presa (px)
   const TAP_PX = 12;                 // oltre è un trascinamento, non un clic
   const TAP_MS = 350;                // clic più lungo = non è un clic
   const DBL_MS = 400;                // tempo massimo fra i due clic
 
-  /* goccia scura col bordo ambra (colore del NINJA) e la freccia in giù */
-  const CW = 256, CH = 320;
-  const tex = (() => {
-    const c = makeCanvas(CW, CH), g = c.getContext("2d");
-    const cx = CW / 2, cy = 118, r = 100, a = 0.62;       // a = apertura della punta (rad dalla verticale)
-    g.beginPath();
-    g.arc(cx, cy, r, Math.PI / 2 + a, Math.PI / 2 - a);
-    g.lineTo(cx, CH - 14);
-    g.closePath();
-    g.lineJoin = "round";
-    g.fillStyle = "#17130f"; g.fill();
-    g.lineWidth = 16; g.strokeStyle = "#ffb65c"; g.stroke();
-    g.beginPath();
-    g.moveTo(cx - 20, 52); g.lineTo(cx + 20, 52); g.lineTo(cx + 20, 116); g.lineTo(cx + 58, 116);
-    g.lineTo(cx, 188);
-    g.lineTo(cx - 58, 116); g.lineTo(cx - 20, 116);
-    g.closePath();
-    g.fillStyle = "#fff1d8"; g.fill();
-    return canvasTexture(c, true);
+  /* freccia 3D nero scuro (utente 2026-12-26), alta 1, punta nell'origine. Niente
+     luci: i fianchi sono appena più chiari delle facce, così il giro si legge. */
+  const geo = (() => {
+    const s = new T.Shape();
+    s.moveTo(0, 0); s.lineTo(0.36, 0.48); s.lineTo(0.15, 0.48); s.lineTo(0.15, 1);
+    s.lineTo(-0.15, 1); s.lineTo(-0.15, 0.48); s.lineTo(-0.36, 0.48); s.closePath();
+    const g = new T.ExtrudeGeometry(s, { depth: 0.2, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelOffset: -0.02, bevelSegments: 1 });
+    g.translate(0, 0, -0.1);
+    const n = g.attributes.normal, c = new Float32Array(n.count * 3);
+    for (let i = 0; i < n.count; i++) c.fill(0.003 + 0.03 * (1 - Math.abs(n.getZ(i))) + 0.02 * Math.max(0, n.getY(i)), i * 3, i * 3 + 3);
+    g.setAttribute("color", new T.BufferAttribute(c, 3));
+    return g;
   })();
-  const sprite = new T.Sprite(new T.SpriteMaterial({
-    map: tex, transparent: true, depthWrite: false, toneMapped: false, fog: false
-  }));
-  sprite.center.set(0.5, 14 / CH);   // la punta sta sul punto di arrivo
-  sprite.renderOrder = 9;
-  sprite.visible = false;
-  scene.add(sprite);
-  ShaderWarm.warm([sprite]);
+  const arrow = new T.Mesh(geo, new T.MeshBasicMaterial({ vertexColors: true, transparent: true, toneMapped: false, fog: false }));
+  arrow.renderOrder = 9;
+  const group = new T.Group();       // sta sul punto di arrivo; la freccia ci galleggia sopra
+  group.add(arrow);
+  group.visible = false;
+  scene.add(group);
+  ShaderWarm.warm([group]);
 
-  const at = { x: 0, y: 0, z: 0 };   // coordinate fisiche (z = −z di three)
+  const at = { x: 0, y: 0, z: 0, yaw: null };   // coordinate fisiche (z = −z di three)
   let B = null;                      // zona calpestabile [xMin, xMax, zMin, zMax]
   let held = false, moved = false, fingerId = null;
   let downT = 0, x0 = 0, y0 = 0;     // presa
@@ -42313,40 +42700,56 @@ const NinjaMarker = (function () {
     ball.y = by;
     return g && !g.water ? g.y : 0;
   }
+  // punto della zona del livello più vicino a (x, z)
+  const _a = { x: 0, z: 0 };
+  function allow(x, z) {
+    _a.x = Math.max(B[0], Math.min(B[1], x));
+    _a.z = Math.max(B[2], Math.min(B[3], z));
+    return _a;
+  }
+  // il posto unico della stanza, se il dito punta lì dentro
+  function roomSpot(x, z) {
+    const m = level.current;
+    return (m && m.substRoom && m.substRoom(camera.position.x, -camera.position.z, x, z)) || null;
+  }
   function setAt(x, z) {
-    at.x = Math.max(B[0], Math.min(B[1], x));
-    at.z = Math.max(B[2], Math.min(B[3], z));
+    const s = roomSpot(x, z), a = s || allow(x, z);
+    at.x = a.x; at.z = a.z;
+    at.yaw = s ? s.yaw : null;
     at.y = groundY(at.x, at.z);
-    sprite.position.set(at.x, at.y + 0.02, -at.z);
+    group.position.set(at.x, at.y + 0.02, -at.z);
   }
   function place(b) {
     B = b;
     held = false; lastTap = -1e9;
     camera.getWorldDirection(_d);
-    const l = Math.hypot(_d.x, _d.z) || 1;
-    setAt(camera.position.x + _d.x / l * NEAR, -camera.position.z - _d.z / l * NEAR);
+    const l = Math.hypot(_d.x, _d.z) || 1, fx = _d.x / l, fz = _d.z / l;
+    const side = Math.min(SIDE, AHEAD * Math.tan(camera.fov * Math.PI / 360) * camera.aspect * SIDE_FRAC);
+    // sinistra di chi guarda verso (fx, fz) di three = (fz, −fx)
+    setAt(camera.position.x + fx * AHEAD + fz * side, -(camera.position.z + fz * AHEAD - fx * side));
   }
 
-  const size = () => H * Math.max(1, camera.position.distanceTo(sprite.position) / NEAR);
+  const size = () => H * Math.max(1, camera.position.distanceTo(group.position) / NEAR);
 
   function update(t, on) {
-    sprite.visible = on;
+    group.visible = on;
     if (!on) { held = false; return; }
-    const h = size();
-    sprite.scale.set(h * CW / CH, h, 1);
-    // lampeggio morbido; in mano resta acceso
-    sprite.material.opacity = held ? 1 : 0.6 + 0.4 * Math.cos(t * Math.PI * 2 * BLINK);
+    group.scale.setScalar(size());
+    arrow.position.y = (FLOAT + BOB * Math.sin(t * Math.PI * 2 * BOB_HZ)) / H;
+    arrow.rotation.y = (t * SPIN) % (Math.PI * 2);
+    // lampeggio morbido; in mano resta accesa
+    arrow.material.opacity = held ? 1 : 0.6 + 0.4 * Math.cos(t * Math.PI * 2 * BLINK);
   }
 
   /* ---- dito ---- */
-  function toScreen(y) {             // punto sopra la punta, a quota y → pixel (null = dietro la camera)
-    _p.set(sprite.position.x, sprite.position.y + y, sprite.position.z).project(camera);
+  function toScreen(y) {             // punto sopra l'arrivo, a quota y → pixel (null = dietro la camera)
+    _p.set(group.position.x, group.position.y + y, group.position.z).project(camera);
     if (_p.z > 1) return null;
     return { x: (_p.x * 0.5 + 0.5) * window.innerWidth, y: (-_p.y * 0.5 + 0.5) * window.innerHeight };
   }
   function hits(p) {
     camera.updateMatrixWorld();
-    const h = size(), a = toScreen(0), b = toScreen(h);
+    const h = size(), a = toScreen(0), b = toScreen(h * (1 + (FLOAT + BOB) / H));
     if (!a || !b) return null;
     const vx = b.x - a.x, vy = b.y - a.y, l2 = vx * vx + vy * vy || 1;
     const k = Math.max(0, Math.min(1, ((p.x - a.x) * vx + (p.y - a.y) * vy) / l2));
@@ -42362,8 +42765,10 @@ const NinjaMarker = (function () {
     let y = at.y, x = at.x, z = at.z;
     for (let i = 0; i < 4; i++) {    // terreno in salita: si riaggiusta la quota
       const k = Math.max(0, o.y - y) / -dy;
-      x = Math.max(B[0], Math.min(B[1], o.x + _d.x * k));
-      z = Math.max(B[2], Math.min(B[3], -o.z - _d.z * k));
+      x = o.x + _d.x * k; z = -o.z - _d.z * k;
+      if (roomSpot(x, z)) break;     // setAt lo porta al posto unico
+      const a = allow(x, z);
+      x = a.x; z = a.z;
       y = groundY(x, z);
     }
     setAt(x, z);
@@ -42377,7 +42782,7 @@ const NinjaMarker = (function () {
 
   function down(e) {
     if (held) return true;           // un altro dito: aspetta
-    if (!sprite.visible || drag.active || !isFieldPress(e)) return false;
+    if (!group.visible || drag.active || !isFieldPress(e)) return false;
     const t = e.changedTouches ? e.changedTouches[0] : e, p = { x: t.clientX, y: t.clientY };
     if (ball.state === "ready" && !game.minigunOn) {     // la palla in mano gli sta davanti: vince lei
       const s = ballScreen();
@@ -42415,7 +42820,7 @@ const NinjaMarker = (function () {
     return true;
   }
 
-  return { place, update, down, move, up, held: () => held, at, sprite };
+  return { place, update, down, move, up, held: () => held, at, group, arrow };
 })();
 
 yield;
@@ -44004,10 +44409,12 @@ const boatLevel = (function () {
 
     /* ---- BARCA ---- */
     buildBoat();
+    buildHarpoon();                  // pedana con lo spara arpioni, lato sinistro (15e4)
 
     /* ---- BALENA ---- */
     buildWhale();
     world.add(whaleGroup);
+    buildCrabShards();               // pezzi del granchio rotto, nascosti (15e5)
 
     /* ---- POLPO GIGANTE (finale, a destra della balena, sommerso) ---- */
     giantOcto = buildGiantOctopus();
@@ -45508,6 +45915,19 @@ const boatLevel = (function () {
       const hx = x + 1.12, hz = z + 2.3, rh = Math.hypot(hx, hz) || 1e-6;
       armExtrude(rh - 0.24, hx / rh, hz / rh, y, 0.16, 0.94, _armG2); armTakeMin(_armG2);
     }
+    // F) pedana e colonna dello spara arpioni sul lato sinistro (15e4)
+    {
+      const c = Math.cos(HARP.rot), s = Math.sin(HARP.rot), px = x - HARP.x, pz = z - HARP.z;
+      const u = px * c - pz * s, v = px * s + pz * c;              // nel riferimento della pedana
+      const du = Math.abs(u) - HARP.hw, dv = Math.abs(v) - HARP.hl, su = u < 0 ? -1 : 1, sv = v < 0 ? -1 : 1;
+      let d, gu, gv;
+      if (du > 0 && dv > 0) { d = Math.hypot(du, dv); gu = su * du / d; gv = sv * dv / d; }
+      else if (du > dv) { d = du; gu = su; gv = 0; }
+      else { d = dv; gu = 0; gv = sv; }
+      armExtrude(d, gu * c + gv * s, gv * c - gu * s, y, 0.16, DMG_CAP_Y + HARP.top, _armG2); armTakeMin(_armG2);
+      const rh = Math.hypot(px, pz) || 1e-6;
+      armExtrude(rh - 0.10, px / rh, pz / rh, y, 0.16, DMG_CAP_Y + HARP.top + HARP.axis + 0.07, _armG2); armTakeMin(_armG2);
+    }
     return sw < 0;
   }
   // respinge fuori dallo scafo il punto (coord. world) di indice i col raggio r.
@@ -45520,7 +45940,7 @@ const boatLevel = (function () {
     let ly = e[1] * x + e[5] * y + e[9] * z + e[13];
     let lz = e[2] * x + e[6] * y + e[10] * z + e[14];
     // scarto veloce: fuori dal box della barca (+ raggio)
-    if (lx < -2.45 - r || lx > 2.45 + r || ly > 0.72 + r || ly < -1.05 - r ||
+    if (lx < -2.45 - r || lx > 2.45 + r || ly > 1.18 + r || ly < -1.05 - r ||
         lz < -3.85 - r || lz > 3.45 + r) return 0;
     let moved = 0, inner = false;
     for (let it = 0; it < 3; it++) {
@@ -47169,11 +47589,13 @@ const boatLevel = (function () {
     carapace.scale.set(CAR.sx, CAR.sy, CAR.sz);
     carapace.position.y = CAR.y;
     crab.add(carapace);
+    crab.userData.carapace = carapace;     // 15e5 lo spacca in placche
     // piastra ventrale (chiude il guscio sotto, un filo piu' piccola)
     const belly = new T.Mesh(new T.SphereGeometry(1, 48, 24, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), limbMat);
     belly.scale.set(CAR.sx * 0.96, CAR.sy * 0.72, CAR.sz * 0.96);
     belly.position.y = CAR.y;
     crab.add(belly);
+    crab.userData.belly = belly;
 
     // solchi branchiali: due archi scuri sul dorso
     const grooveMat = new T.MeshStandardMaterial({ color: 0x6d1c0c, roughness: 0.6 });
@@ -47682,6 +48104,9 @@ const boatLevel = (function () {
     // Three.js world: (-1.12, 1.15, -2.30)  →  fisica: (-1.12, 1.15, 2.30)
     bounceSphere(-1.12 + boatX(), 1.15, 2.30, 0.26, 0.55);  // ruota del timone (segue la barca)
 
+    // ---- PEDANA e SPARA ARPIONI sul lato sinistro (15e4) ----
+    collideHarpoon();
+
     // ---- SCAFO: murata + capo di banda (perimetro della barca) ----
     // Legno duro ma non metallico: rimbalzo contenuto.
     bounceBoatWall(0.45);
@@ -47777,6 +48202,7 @@ const boatLevel = (function () {
 
     // reset stato dinamico
     resetFinale();          // barile integro, polpo nel barile, gigante nascosto
+    KeyShow.attach(world);     // chiave del granchio (15e5): pronta e nascosta
     drawBanner(level.makes);   // 0, o i canestri già fatti al rientro dal negozio
     showIntroTitle();       // "SEA" + sottotitolo dorato, compare e poi sfuma
   }
@@ -47789,6 +48215,7 @@ const boatLevel = (function () {
     if (hemi) hemi.visible = false;
     // esci pulito dalla modalità cannone: ripristina palla e mani
     cannonCtl.phase = "off"; cannonCtl.blend = 0; cannonCtl.aiming = false; game.cannonMode = false;
+    harpReset();                               // e dalla visuale dello spara arpioni
     // pulisci le mine
     clearStuckMines();
     // ritira il potenziamento-mina se era a fluttuare
@@ -48149,6 +48576,10 @@ const boatLevel = (function () {
     return out;
   }
 
+  // una volta sola: le usano il cannone e lo spara arpioni (15e4)
+  let _boatIron = null;
+  function boatIronMaps() { return _boatIron || (_boatIron = cannonIronMaps()); }
+
   // targa della fiancata con marcature rosse stencil sbiadite (come nel riferimento)
   function cannonMarkTexture() {
     const c = makeCanvas(128, 128), g = c.getContext("2d");
@@ -48173,7 +48604,7 @@ const boatLevel = (function () {
     // riflessi del CIELO VERO del mare (skyEnv, come mare/balena/barca): senza,
     // il metallo rifletteva l'environment della palestra e pareva finto
     const env = skyEnv || null;
-    const mp = cannonIronMaps();
+    const mp = boatIronMaps();
     const ironOpts = (color, metal, envI) => ({
       color, map: mp.map, roughnessMap: mp.rough, roughness: 1.0,
       normalMap: mp.normal, normalScale: new T.Vector2(1.1, 1.1),
@@ -49030,6 +49461,7 @@ const boatLevel = (function () {
 
   function enterCannonMode() {
     if (!cannon || cannonCtl.phase !== "off") return;
+    harpQuit();                                // il turno al cannone chiude la visuale dello spara arpioni (15e4_2)
     if (!cballs) buildCannonballs();
     placeCannonCorner();                       // angolo/corda coerenti col rollio attuale
     if (cannonRig) cannonRig.visible = true;   // già emerso
@@ -51365,6 +51797,10 @@ const boatLevel = (function () {
   /* =========================================================
      ANCORA CON CATENA — livello del mare (2026-11-18, richiesta utente)
      ---------------------------------------------------------
+     ▶ Dal 2026-12-26 (richiesta utente) l'ancora non sta più sciolta sul ponte: è il
+     RAMPINO dello SPARA ARPIONI (15e4, 15e4_2). Restano in uso modello, catena, giro
+     attorno al palo, morso e incastro; NON si usano più comparsa sul ponte, presa col
+     dito e rientro guidato (codice tenuto finché l'utente non dice di toglierlo).
      Dal 2026-11-23 (richiesta utente) l'ANCORA c'è da INIZIO LIVELLO: cade
      sul ponte dove prima stava il barile col polpo (ora sulla testa della
      balena), legata con una CATENA a maglie con traversino che esce da una
@@ -51438,7 +51874,7 @@ const boatLevel = (function () {
     E: 0.12,                       // rimbalzo (ferro pesante: quasi nullo)
     GRAB_HZ: 4,                    // frequenza della presa del dito (2,5 con l'ancora grande; più piccola segue più svelta)
     GRAB_PX: 60,                   // raggio di tocco sullo schermo attorno ai punti del ferro (px)
-    SEG: 0.25,                     // passo dei nodi fisici della catena (m)
+    SEG: 0.12,                     // passo dei nodi fisici della catena (m) — 0,25 fino al 2026-12-26 (fisica nuova, 15e6)
     NODE_M: 4,                     // massa di un tratto di catena (kg)
     NODE_R: 0.028,                 // raggio di contatto di un tratto
     LINK_P: 0.097,                 // passo della maglia (lunghezza interna)
@@ -51555,6 +51991,10 @@ const boatLevel = (function () {
     hooked: false, hookP: new T.Vector3(), hookQ: new T.Quaternion(),
     // punto di partenza (posa di riposo dopo la comparsa, locale barca) e rientro guidato
     homeOk: false, homeP: new T.Vector3(), homeQ: new T.Quaternion(),
+    // RAMPINO DELLO SPARA ARPIONI (2026-12-26, richiesta utente: "l'arpione sostituisce
+    // la logica dell'ancora"): "load" in canna, "shot" in volo, "back" riavvolto; poi
+    // null: giro attorno al palo e incastro sono quelli di qui (15e4_2, harpGun)
+    gun: null,
     // LANCIATA (2026-11-25, richiesta utente): uscita dalla barca non si tocca
     // più finché il verricello non l'ha riportata al punto di partenza
     launched: false,
@@ -52294,7 +52734,7 @@ const boatLevel = (function () {
     const A = anchor;
     A.on = false; A.spawned = false; A.held = false; A.flying = false; A.hauling = false; A.sleep = false;
     A.hooked = false; A.homeOk = false; A.ret.ph = null; A.launched = false; A.haulStuck = 0;
-    A.toss.ph = null; A.las.K = 0; A.las.n = 0;
+    A.toss.ph = null; A.las.K = 0; A.las.n = 0; A.gun = null;
     A.n = 0; A.hist.length = 0; _boatPrevOk = false; A.chainSleep = false; A.chainStill = 0;
     if (A.grp) A.grp.visible = false;
     if (A.chain) { A.chain.visible = false; A.chain.count = 0; }
@@ -52307,7 +52747,7 @@ const boatLevel = (function () {
     const wn = 1 / ANC.NODE_M;
     const paying = A.held || A.flying;
     // corpo fermo/guidato (anche nel lancio scriptato): la catena non lo sposta
-    const pinned = A.sleep || A.hooked || A.ret.ph !== null || A.toss.ph !== null;
+    const pinned = A.sleep || A.hooked || A.ret.ph !== null || A.toss.ph !== null || A.gun !== null;
     // dal nodo pin0 in poi la catena è avvolta al palo: nodi inchiodati, massa infinita
     const pin0 = n - A.las.K;
     const wOf = (i) => (i === 0 || i >= pin0 ? 0 : wn);
@@ -52564,11 +53004,12 @@ const boatLevel = (function () {
   function updateAnchor(dt) {
     const A = anchor;
     if (!A.on) {
-      // c'è da INIZIO LIVELLO, sul ponte al vecchio posto del barile
-      // (2026-11-23, richiesta utente: il barile ora sta sulla testa della balena)
-      if (boatGroup && boatWall && !A.spawned) {
+      // c'è da INIZIO LIVELLO, infilato nello SPARA ARPIONI (2026-12-26, richiesta
+      // utente). L'ancora sciolta sul ponte (spawnAnchor, presa col dito, rientro
+      // guidato) non si usa più: il suo codice resta finché l'utente non dice di toglierlo.
+      if (boatGroup && boatWall && harpoon.grp && !A.spawned) {
         A.spawned = true;
-        spawnAnchor();
+        harpLoad();
       }
       return;
     }
@@ -52579,6 +53020,7 @@ const boatLevel = (function () {
     boatGroup.updateMatrixWorld(true);
     _bM.copy(boatGroup.matrixWorld);
     boatGroup.getWorldQuaternion(_bq);
+    const moved = _boatPrevOk;
     if (_boatPrevOk) {
       // ciò che è appoggiato alla barca viaggia con lei
       _bD.copy(_bPrev).invert().premultiply(_bM);
@@ -52599,8 +53041,12 @@ const boatLevel = (function () {
     }
     _bPrev.copy(_bM); _bqPrev.copy(_bq); _boatPrevOk = true;
     _bInv.copy(_bM).invert();
-    _aFair.copy(ANC_FAIR_L).applyMatrix4(_bM);
+    harpFairWorld(_aFair);                      // la catena esce da sotto la canna (15e4_2)
     // (le hitbox vere di granchio e canestro le aggiorna update() in 15f, ogni frame)
+
+    chFrame(moved);
+
+    if (A.gun && harpGun(dt)) return;           // in canna, sparato o riavvolto: lo guida lo spara arpioni
 
     // il cannone si prende il dito: l'ancora cade dove sta
     if (A.held && (game.cannonMode || cannonCtl.phase !== "off")) { A.held = false; A.hist.length = 0; }
@@ -52625,6 +53071,17 @@ const boatLevel = (function () {
     // lancio scriptato: vola alla base del palo, la catena ci si avvolge, l'ancora morde
     if ((A.toss.ph || A.las.Kfull) && hoopMount) ancMountFrame();
     if (A.toss.ph) ancTossStep(dt);
+    if (A.flying && !A.toss.ph) { harpBack(); harpGun(dt); return; }   // canestro smontato durante il giro: si riavvolge
+    // catena dal giro attorno al palo in poi: fisica nuova (15e6). Da qui in giù è
+    // rimasta solo la vecchia ancora sciolta sul ponte, che non si usa più.
+    if (A.toss.ph || A.hooked) {
+      chTow(dt);
+      A.prevY = A.pos.y;
+      A.grp.position.copy(A.pos); A.grp.quaternion.copy(A.q);
+      for (let i = 0; i < A.pts.length; i++) A.wpts[i].copy(A.pts[i].l).applyQuaternion(A.q).add(A.pos);
+      drawAnchorChain();
+      return;
+    }
 
     // catena: fila (presa o in volo) / verricello (lanciata) / lasco in più
     ancRingWorld(_av2);
@@ -52993,9 +53450,11 @@ const boatLevel = (function () {
     TS.thF = best.th; TS.pF = best.p;
   }
 
-  // l'ancora è stata LANCIATA (o è uscita dalla barca): da qui non si tocca più
-  function ancLaunch() {
+  // l'ancora è stata LANCIATA (o è uscita dalla barca): da qui non si tocca più.
+  // shot = arriva sparata dallo spara arpioni (15e4_2): è già al palo, niente arco né capriole
+  function ancLaunch(shot) {
     const A = anchor, TS = A.toss;
+    A.gun = null;
     A.launched = true; A.ret.wait = 0; A.ret.ph = null;
     if (!ancTossOk()) {                        // niente canestro sul dorso: vecchio lancio fisico
       if (A.v.length() > 3) { A.flying = true; A.flyT = 0; }
@@ -53033,9 +53492,10 @@ const boatLevel = (function () {
     TS.spinAx.crossVectors(_UP, _tv2);
     if (TS.spinAx.lengthSq() < 1e-6) TS.spinAx.set(1, 0, 0);
     TS.spinAx.normalize();
+    if (shot) { TS.T = Math.max(0.1, d / (CANNONBALL_SPEED * 0.25)); TS.arcH = 0; TS.spinN = 0; }
     A.las.Kfull = 0; A.las.K = 0; A.las.n = 0;
     TS.t = 0; TS.ph = "fly";
-    AudioFX.playThrow();
+    if (!shot) AudioFX.playThrow();
   }
 
   function ancTossStep(dt) {
@@ -53302,7 +53762,7 @@ const boatLevel = (function () {
   let _plB = null;
   function drawAnchorChain() {
     const A = anchor, X = A.X, Pp = ANC.LINK_P, LS = A.las;
-    if (!_plB) _plB = new Float32Array((A.maxN + LS.pts.length + 4) * 3);
+    if (!_plB) _plB = new Float32Array((A.maxN + LS.pts.length + 12) * 3);
     // polilinea: anello, [giro attorno al palo, fitto], nodi liberi ..., nodo 0 (cubia)
     let m = 0;
     ancRingWorld(_av2);
@@ -53319,7 +53779,8 @@ const boatLevel = (function () {
       _plB[m++] = _av1.x; _plB[m++] = _av1.y; _plB[m++] = _av1.z;
       first = A.n - 1 - LS.K;
     }
-    for (let i = first; i >= 0; i--) { _plB[m++] = X[i * 3]; _plB[m++] = X[i * 3 + 1]; _plB[m++] = X[i * 3 + 2]; }
+    if (A.gun !== "load" && A.gun !== "in") for (let i = first; i >= 0; i--) { _plB[m++] = X[i * 3]; _plB[m++] = X[i * 3 + 1]; _plB[m++] = X[i * 3 + 2]; }
+    m = harpChainTail(_plB, m);                         // l'ultimo tratto: dalla canna al tamburo
     const np = m / 3;
     let px = _plB[0], py = _plB[1], pz = _plB[2];
     let idx = 1, acc = 0, sNext = Pp * 0.5, count = 0;
@@ -53648,6 +54109,1662 @@ const boatLevel = (function () {
   }
 
   /* =========================================================
+     PEDANA + SPARA ARPIONI — livello del mare (2026-12-26, richiesta utente)
+     ---------------------------------------------------------
+     "Crea una pedana di legno poggiata sul lato sinistro della barca, sopra
+     uno spara arpioni." Modello fatto da me su sua richiesta ("crealo tu").
+     COME FUNZIONA (15e4_2): lo tocchi → visuale in prima persona dietro la
+     canna, mira e fuoco come il cannone del canestro ma senza laser; spara il
+     RAMPINO dell'ancora (15e2: stesso modello, stessa catena, stesso giro
+     attorno al palo), che qui sta infilato nella canna.
+     Pezzi che si muovono (riferimenti in `harpoon`):
+       yaw   testa girevole sopra la colonna   rotation.y  (+ = a sinistra)
+       gun   canna, impugnature, mira          rotation.x  (+ = in su)
+       reel  tamburo con la catena avvolta     rotation.x  (gira con la catena)
+     Il rampino e la catena non sono figli del pezzo: stanno nel mondo (anchor).
+     La canna guarda verso −z (la prua). Figlio di boatGroup: naviga, sbanda
+     e affonda con la barca. Coordinate locali della barca.
+     Collisioni: la palla (collideHarpoon, chiamata in 15c) e il tentacolo che
+     frusta la barca (HARP, letto da armBoatSDF in 15a3).
+     Sta PRIMA di 15f (che chiude la IIFE).
+     ========================================================= */
+  const HARP = {
+    x: -1.25, z: -1.16,      // centro della pedana, contro la murata sinistra, dietro al timone
+    rot: -0.2,               // girata come la murata in quel punto
+    hw: 0.41, hl: 0.5,       // mezza larghezza e mezza lunghezza
+    top: 0.16,               // altezza del piano sopra il ponte
+    axis: 0.55,              // asse della canna sopra il piano
+    yaw: 0.65, pitch: 0.08   // posa di riposo: verso fuori bordo, fuori dalla vista del timone
+  };
+  const harpoon = { grp: null, yaw: null, gun: null, reel: null, hits: [] };
+  // tamburo della catena (riferimento della canna) e linea di mira: la visuale sta
+  // EYE_B dietro il perno ed EYE_H sopra l'asse, e incontra l'asse a ZERO metri
+  const HREEL = { y: -0.205, z: -0.33, r: 0.0926 };
+  const HSIGHT = { EYE_H: 0.135, EYE_B: 0.80, ZERO: 9 };
+  const harpSightY = (z) => HSIGHT.EYE_H * (z + HSIGHT.ZERO) / (HSIGHT.EYE_B + HSIGHT.ZERO);
+
+  function buildHarpoon() {
+    const H = harpoon, root = new T.Group();
+    root.name = "spara-arpioni";
+    root.position.set(HARP.x, DMG_CAP_Y, HARP.z);
+    root.rotation.y = HARP.rot;
+
+    const mp = boatIronMaps();
+    const metal = (color, metalness, k) => new T.MeshStandardMaterial({
+      color, map: mp.map, roughnessMap: mp.rough, roughness: 1.0, metalness,
+      normalMap: mp.normal, normalScale: new T.Vector2(0.8, 0.8), envMap: skyEnv, envMapIntensity: k
+    });
+    const iron = metal(0x9a9ca3, 0.7, 1.25), ironDark = metal(0x5e6066, 0.65, 1.0);
+    const steel = new T.MeshStandardMaterial({ color: 0xaeb4ba, roughness: 0.3, metalness: 0.95, envMap: skyEnv, envMapIntensity: 1.3 });
+    const brass = metal(0xa8813f, 0.85, 1.1);
+    if (!anchor.built) buildAnchor();                // rampino e catena (15e2): pronti da subito, il ferro del tamburo è lo stesso
+
+    const put = (parent, geo, mat, x, y, z) => {
+      const m = new T.Mesh(geo, mat);
+      m.position.set(x, y, z);
+      parent.add(m);
+      return m;
+    };
+    // cilindro coricato: rf = raggio davanti (−z), rb = raggio dietro
+    const cylZ = (parent, rf, rb, len, x, y, z, mat, seg) => {
+      const m = put(parent, new T.CylinderGeometry(rf, rb, len, seg || 28), mat, x, y, z);
+      m.rotation.x = -Math.PI / 2;
+      return m;
+    };
+    const cylX = (parent, r, len, x, y, z, mat, seg) => {
+      const m = put(parent, new T.CylinderGeometry(r, r, len, seg || 20), mat, x, y, z);
+      m.rotation.z = Math.PI / 2;
+      return m;
+    };
+    const seqIndex = (g) => {                          // mergeCannonParts vuole geometrie indicizzate
+      const idx = new Uint16Array(g.attributes.position.count);
+      for (let i = 0; i < idx.length; i++) idx[i] = i;
+      g.setIndex(new T.BufferAttribute(idx, 1));
+      return g;
+    };
+    /* Trave di legno a spigoli smussati, venatura lungo l'asse `along`. Le UV
+       stanno dentro UNA doga della texture della barca (7 al metro): niente
+       fughe disegnate in mezzo al pezzo. k = quale doga, per variare. */
+    const timber = (parent, w, h, d, x, y, z, mat, along, k) => {
+      const b = 0.006, s = new T.Shape();
+      s.moveTo(-w / 2 + b, -h / 2 + b); s.lineTo(w / 2 - b, -h / 2 + b);
+      s.lineTo(w / 2 - b, h / 2 - b); s.lineTo(-w / 2 + b, h / 2 - b); s.closePath();
+      const g = new T.ExtrudeGeometry(s, { depth: d - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 1 });
+      g.translate(0, 0, -d / 2 + b);
+      const p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv;
+      for (let i = 0; i < p.count; i++) {
+        const X = p.getX(i), Y = p.getY(i), Z = p.getZ(i);
+        const L = along === "x" ? X : Z, C = along === "x" ? Z : X;
+        const ends = Math.abs(along === "x" ? n.getX(i) : n.getZ(i)) > 0.8;
+        const across = ends || Math.abs(n.getY(i)) > 0.6 ? C : Y;
+        uv.setXY(i, k * 0.37 + (ends ? Y : L), (k + 0.5) / DMG_PLANKS + Math.max(-0.064, Math.min(0.064, across)));
+      }
+      return put(parent, seqIndex(g), mat, x, y, z);
+    };
+    // tubo aperto sotto (sezione a C) lungo z, da z0 (davanti) a z1: la catena scorre nella feritoia
+    const slotTube = (parent, ri, ro, z0, z1, mat) => {
+      const A0 = -Math.PI / 2 + 0.88, A1 = Math.PI * 1.5 - 0.88, b = 0.0025, s = new T.Shape();
+      s.absarc(0, 0, ro - b, A0, A1, false);
+      s.absarc(0, 0, ri + b, A1, A0, true);
+      const g = new T.ExtrudeGeometry(s, { depth: z1 - z0 - 2 * b, curveSegments: LOW ? 20 : 36,
+        bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 1 });
+      g.translate(0, 0, z0 + b);
+      const p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv, mid = (ri + ro) / 2;
+      for (let i = 0; i < p.count; i++) {
+        const X = p.getX(i), Y = p.getY(i), r = Math.hypot(X, Y) || 1, rad = (n.getX(i) * X + n.getY(i) * Y) / r;
+        if (Math.abs(rad) > 0.9) { const k = r > mid ? 1 / r : -1 / r; n.setXYZ(i, X * k, Y * k, 0); }   // curve lisce
+        uv.setXY(i, Math.atan2(X, -Y) * 0.16 + (r > mid ? 0 : 0.4), p.getZ(i));
+      }
+      return put(parent, seqIndex(g), mat, 0, 0, 0);
+    };
+    // impugnatura tornita: la venatura corre lungo il pezzo
+    const grip = (parent, r, len, x, y, z) => {
+      const g = new T.CylinderGeometry(r, r * 0.86, len, 16), uv = g.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i) * len, 3.5 / DMG_PLANKS + (uv.getX(i) - 0.5) * 0.12);
+      return put(parent, g, matWoodLite, x, y, z);
+    };
+
+    /* ---- PEDANA: due travi sul ponte e assi di traverso, inchiodate ---- */
+    const TH = 0.045, N = Math.round(HARP.hl * 2 * DMG_PLANKS), pitchZ = HARP.hl * 2 / N;
+    const beamX = HARP.hw - 0.08, beamH = HARP.top - TH;
+    for (const s of [-1, 1])
+      timber(root, 0.075, beamH + 0.006, HARP.hl * 2 - 0.05, s * beamX, beamH / 2 - 0.001, 0, matWoodDark, "z", s > 0 ? 2 : 5);
+    timber(root, beamX * 2 - 0.07, beamH - 0.02, 0.06, 0, beamH / 2 - 0.006, HARP.hl - 0.09, matWoodDark, "x", 3);
+    timber(root, beamX * 2 - 0.07, beamH - 0.02, 0.06, 0, beamH / 2 - 0.006, -HARP.hl + 0.09, matWoodDark, "x", 1);
+    for (let i = 0; i < N; i++) {
+      const z = -HARP.hl + (i + 0.5) * pitchZ;
+      timber(root, HARP.hw * 2 - (i % 3) * 0.008, TH, pitchZ - 0.007, 0, HARP.top - TH / 2, z, matWoodLite, "x", (i * 3) % 7);
+      for (const s of [-1, 1]) for (const dz of [-0.035, 0.035])
+        put(root, new T.CylinderGeometry(0.0065, 0.0075, 0.006, 8), ironDark, s * beamX, HARP.top + 0.001, z + dz);
+    }
+
+    /* ---- COLONNA di ghisa imbullonata al piano ---- */
+    const TURN = 0.16;                               // ralla sotto l'asse della canna
+    const colH = HARP.axis - TURN, P = HARP.top;
+    const prof = [[0.001, 0], [0.165, 0], [0.165, 0.018], [0.158, 0.024], [0.105, 0.028], [0.082, 0.055], [0.066, 0.11],
+      [0.058, 0.20], [0.056, colH - 0.07], [0.074, colH - 0.05], [0.088, colH - 0.035], [0.088, colH - 0.004], [0.001, colH - 0.004]];
+    put(root, new T.LatheGeometry(prof.map((q) => new T.Vector2(q[0], q[1])), LOW ? 24 : 40), iron, 0, P - 0.002, 0);
+    for (let i = 0; i < 8; i++) {
+      const a = (i + 0.5) / 8 * Math.PI * 2;
+      put(root, new T.CylinderGeometry(0.014, 0.014, 0.016, 6), ironDark, Math.cos(a) * 0.134, P + 0.030, Math.sin(a) * 0.134);
+    }
+
+    /* ---- TESTA GIREVOLE: ralla e forcella ---- */
+    const yaw = new T.Group();
+    yaw.position.y = P + HARP.axis;
+    root.add(yaw);
+    put(yaw, new T.CylinderGeometry(0.098, 0.102, 0.03, LOW ? 24 : 40), ironDark, 0, -TURN + 0.008, 0);
+    for (const s of [-1, 1]) {
+      put(yaw, new T.BoxGeometry(0.018, 0.15, 0.09), iron, s * 0.084, -0.075, 0);        // guancia
+      cylX(yaw, 0.045, 0.018, s * 0.084, 0, 0, iron, 28);                                // testa tonda della guancia
+      cylX(yaw, 0.026, 0.02, s * 0.1, 0, 0, ironDark, 6);                                // dado del perno
+    }
+
+    /* ---- CANNA (alzo attorno al perno): culatta chiusa dietro, davanti una
+       canna aperta sotto, dove sta infilato il fuso del rampino e da cui
+       scende la catena ---- */
+    const V = (x, y, z) => new T.Vector3(x, y, z);
+    const gun = new T.Group();
+    yaw.add(gun);
+    cylX(gun, 0.017, 0.19, 0, 0, 0, steel, 16);                                          // perno
+    cylZ(gun, 0.071, 0.071, 0.46, 0, 0, 0.11, iron, 36);                                 // culatta  0.34 .. −0.12
+    cylZ(gun, 0.076, 0.076, 0.035, 0, 0, 0.30, brass, 36);
+    cylZ(gun, 0.076, 0.076, 0.03, 0, 0, 0.085, ironDark, 36);
+    cylZ(gun, 0.078, 0.078, 0.045, 0, 0, -0.105, brass, 36);
+    cylZ(gun, 0.069, 0.030, 0.05, 0, 0, 0.363, iron, 36);                                // fondello
+    slotTube(gun, 0.053, 0.068, -0.665, -0.125, iron);                                   // canna  −0.665 .. −0.12
+    slotTube(gun, 0.066, 0.076, -0.45, -0.42, ironDark);                                 // cerchiature
+    slotTube(gun, 0.066, 0.079, -0.668, -0.625, brass);                                  // bocca
+    for (let i = 0; i < 8; i++) {                                                        // bulloni del fondello
+      const a = (i + 0.5) / 8 * Math.PI * 2;
+      cylZ(gun, 0.0065, 0.0065, 0.012, Math.cos(a) * 0.056, Math.sin(a) * 0.056, 0.345, ironDark, 6);
+    }
+    // otturatore: manetta a destra con pomello
+    const bolt = cylX(gun, 0.008, 0.075, 0.098, 0.03, 0.20, steel, 12); bolt.rotation.z = Math.PI / 2 - 0.35;
+    put(gun, new T.SphereGeometry(0.016, 16, 12), steel, 0.135, 0.044, 0.20);
+    // MIRA (2026-12-26, richiesta utente: "un mirino piccolo con la tacchetta"): lamella
+    // con la tacca dietro, lama sottile davanti. Bordo della tacca e cima della lama
+    // stanno sulla linea dell'occhio: il tiro va dove finisce la lama.
+    const RZS = 0.26, FZS = -0.60, ry = harpSightY(RZS), fy = harpSightY(FZS);
+    put(gun, new T.BoxGeometry(0.030, 0.012, 0.030), ironDark, 0, 0.074, RZS);
+    const leaf = new T.Shape(), LB = 0.076;
+    leaf.moveTo(-0.013, LB); leaf.lineTo(0.013, LB); leaf.lineTo(0.017, ry - 0.012); leaf.lineTo(0.017, ry);
+    leaf.lineTo(0.0055, ry); leaf.lineTo(0.0045, ry - 0.007);
+    leaf.absarc(0, ry - 0.007, 0.0045, 0, -Math.PI, true);
+    leaf.lineTo(-0.0055, ry); leaf.lineTo(-0.017, ry); leaf.lineTo(-0.017, ry - 0.012); leaf.closePath();
+    const leafG = new T.ExtrudeGeometry(leaf, { depth: 0.005, bevelEnabled: false, curveSegments: 10 });
+    leafG.translate(0, 0, -0.0025);
+    put(gun, seqIndex(leafG), ironDark, 0, 0, RZS);
+    put(gun, new T.BoxGeometry(0.016, 0.012, 0.034), ironDark, 0, 0.080, FZS);
+    put(gun, new T.BoxGeometry(0.0045, fy - 0.008 - 0.082, 0.014), ironDark, 0, (fy - 0.008 + 0.082) / 2, FZS);
+    put(gun, new T.BoxGeometry(0.0045, 0.008, 0.014), brass, 0, fy - 0.004, FZS);             // punta chiara
+    // gambo, traversa e due impugnature di legno; grilletto nel suo ponticello
+    cylZ(gun, 0.018, 0.018, 0.10, 0, 0, 0.425, ironDark, 16);
+    cylX(gun, 0.014, 0.30, 0, 0, 0.465, ironDark, 14);
+    for (const s of [-1, 1]) {
+      grip(gun, 0.021, 0.125, s * 0.145, -0.012, 0.465);
+      put(gun, new T.CylinderGeometry(0.0225, 0.0225, 0.008, 18), brass, s * 0.145, 0.034, 0.465);
+      put(gun, new T.CylinderGeometry(0.0195, 0.0195, 0.008, 18), brass, s * 0.145, -0.070, 0.465);
+      put(gun, new T.CylinderGeometry(0.016, 0.022, 0.012, 16), ironDark, s * 0.145, 0.055, 0.465);
+    }
+    put(gun, new T.BoxGeometry(0.010, 0.055, 0.010), steel, 0.05, -0.036, 0.44).rotation.x = 0.35;
+    put(gun, new T.TorusGeometry(0.036, 0.0036, 8, 24), ironDark, 0.05, -0.044, 0.445).rotation.y = Math.PI / 2;
+    // TAMBURO della catena sotto la canna, fra due staffe
+    const RY = HREEL.y, RZ = HREEL.z;
+    for (const s of [-1, 1]) {
+      const st = put(gun, new T.BoxGeometry(0.010, 0.20, 0.034), ironDark, s * 0.116, RY + 0.072, RZ);
+      st.updateMatrix();
+      cylX(gun, 0.028, 0.014, s * 0.118, RY, RZ, iron, 24);                              // cuscinetto
+      put(gun, new T.BoxGeometry(0.056, 0.010, 0.034), ironDark, s * 0.092, RY + 0.168, RZ);
+    }
+    // rullo guidacatena sotto la bocca
+    for (const s of [-1, 1]) put(gun, new T.BoxGeometry(0.008, 0.17, 0.024), ironDark, s * 0.066, -0.115, -0.615);
+    cylX(gun, 0.015, 0.14, 0, -0.186, -0.615, steel, 16);
+    const reel = new T.Group();
+    reel.position.set(0, RY, RZ);
+    gun.add(reel);
+    cylX(reel, 0.012, 0.26, 0, 0, 0, steel, 12);
+    cylX(reel, 0.046, 0.20, 0, 0, 0, ironDark, 24);
+    for (const s of [-1, 1]) {                                                           // flange coi fori di alleggerimento
+      const f = new T.Shape(); f.absarc(0, 0, 0.122, 0, Math.PI * 2, false);
+      for (let i = 0; i < 6; i++) {
+        const a = i / 6 * Math.PI * 2, h = new T.Path();
+        h.absarc(Math.cos(a) * 0.083, Math.sin(a) * 0.083, 0.021, 0, Math.PI * 2, true); f.holes.push(h);
+      }
+      const g = new T.ExtrudeGeometry(f, { depth: 0.006, curveSegments: 20, bevelEnabled: true, bevelThickness: 0.0015, bevelSize: 0.0015, bevelSegments: 1 });
+      g.rotateY(Math.PI / 2); g.translate(s * 0.101 - 0.003, 0, 0);
+      put(reel, seqIndex(g), iron, 0, 0, 0);
+    }
+    // manovella a destra
+    const arm = put(reel, new T.BoxGeometry(0.009, 0.11, 0.020), ironDark, 0.134, 0.045, 0); arm.updateMatrix();
+    cylX(reel, 0.012, 0.05, 0.162, 0.09, 0, matWoodLite, 14);
+    // catena avvolta: due giri affiancati, maglie alterne come quella vera
+    const links = [], lm = new T.Matrix4(), NL = 6;
+    const link = buildChainLinkGeo();
+    for (const [x, off] of [[-0.047, 0], [0.047, 0.5]]) for (let i = 0; i < NL; i++) {
+      const a = (i + off) / NL * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+      const Y = V(0, -sa, ca), rad = V(0, ca, sa), ax = V(1, 0, 0), X = i & 1 ? rad : ax;
+      lm.makeBasis(X, Y, V(0, 0, 0).crossVectors(X, Y)).setPosition(x, ca * HREEL.r, sa * HREEL.r);
+      links.push(link.clone().applyMatrix4(lm));
+    }
+    link.dispose();
+    put(reel, anchorMerge(links), anchor.mesh.material, 0, 0, 0);
+
+    for (const g of [root, yaw, gun, reel]) mergeCannonParts(g);
+    yaw.rotation.y = HARP.yaw;
+    gun.rotation.x = HARP.pitch;
+    boatGroup.add(root);
+    H.grp = root; H.yaw = yaw; H.gun = gun; H.reel = reel;
+
+    /* ---- forme solide per la palla ---- */
+    const cap = (o, a, b, r0, r1) => H.hits.push({ o, k: 1, a, b, r0, r1 });
+    H.hits.length = 0;
+    H.hits.push({ o: root, k: 2, c: V(0, P / 2, 0), hx: HARP.hw, hy: P / 2, hz: HARP.hl });
+    cap(root, V(0, P, 0), V(0, P + colH, 0), 0.09, 0.075);
+    cap(yaw, V(0, -TURN, 0), V(0, 0, 0), 0.095, 0.09);
+    cap(gun, V(0, 0, 0.36), V(0, 0, -0.62), 0.073, 0.070);
+    cap(gun, V(-0.145, -0.012, 0.465), V(0.145, -0.012, 0.465), 0.045, 0.045);
+    cap(gun, V(-0.03, RY, RZ), V(0.03, RY, RZ), 0.11, 0.11);
+    for (const h of H.hits) { h.e = hbEntry(); h.e.k = h.k; }
+    updateHarpoon(0);
+  }
+
+  // mira, comandi e forme solide nella posa di questo frame (dopo che la barca si è mossa: update, 15f)
+  function updateHarpoon(dt) {
+    const H = harpoon;
+    if (!H.grp) return;
+    updateHarpoonCtl(dt);
+    H.grp.updateWorldMatrix(true, true);
+    for (const h of H.hits) {
+      const e = h.e, m = h.o.matrixWorld;
+      if (h.k === 2) {
+        e.c.copy(h.c).applyMatrix4(m);
+        e.q.setFromRotationMatrix(m); e.qi.copy(e.q).invert();
+        e.ax = h.hx; e.ay = h.hy; e.az = h.hz;
+      } else {
+        e.a.copy(h.a).applyMatrix4(m); e.b.copy(h.b).applyMatrix4(m);
+        e.r0 = h.r0; e.r1 = h.r1;
+      }
+    }
+  }
+
+  // la palla rimbalza su pedana e spara arpioni (contatto più profondo)
+  const _hpP = new T.Vector3(), _hpC = new T.Vector3();
+  const _hpT = { pen: 0, nx: 0, ny: 0, nz: 0 }, _hpB = { pen: 0, nx: 0, ny: 0, nz: 0 };
+  function collideHarpoon() {
+    const H = harpoon;
+    if (!H.grp) return;
+    _hpP.set(ball.x, ball.y, -ball.z);
+    if (_hpP.distanceToSquared(_hpC.setFromMatrixPosition(H.grp.matrixWorld)) > 4) return;
+    _hpB.pen = 0;
+    for (const h of H.hits)
+      if (hbPrimPush(h.e, _hpP, ball.r, _hpT) > _hpB.pen) Object.assign(_hpB, _hpT);
+    if (_hpB.pen > 0) pushBall(_hpB.nx, _hpB.ny, -_hpB.nz, _hpB.pen, 0.45);
+  }
+
+/* ▲ seguito di 15e4-boat-harpoon.js (parte 2/2): stesso scope, non è un file a sé */
+  /* =========================================================
+     SPARA ARPIONI — VISUALE, MIRA E TIRO (2026-12-26, richiesta utente)
+     ---------------------------------------------------------
+     "L'arpione sostituisce la logica dell'ancora: cliccandolo si entra in
+     visuale fps, stessa meccanica di fuoco del cannone sul canestro ma senza
+     laser; ha la forma di un rampino e usa lo stesso codice per ancorarsi
+     alla base del canestro, sull'asta."
+     - TOCCO SECCO sul pezzo → visuale dietro la canna (tempi del cannone).
+       Trascini = miri, tocco secco = spari: tiro dritto a CANNONBALL_SPEED,
+       UN COLPO SOLO, il turno dura CANNON_TURN. Si mira con la
+       tacca e la lama sulla canna: niente laser né mirino sullo schermo.
+     - La canna parte rivolta al canestro, in orizzontale, e NON lo insegue.
+     - PRESO il palo (entro HGUN.TOL dall'asse): da lì è il codice dell'ancora
+       (ancLaunch → giro della catena → morso → ancHook, 15e2_3); la balena si
+       ferma o rimorchia la barca come prima, e si torna al tiro. Da agganciato
+       lo spara arpioni non si usa più, fino al reset del livello.
+     - TIRI INFINITI (utente, 2026-12-26): il rampino torna sempre in canna,
+       che abbia mancato o rotto il granchio.
+     - MANCATO: si esce SUBITO e si torna alla palla. Il rampino batte (acqua,
+       pelle, granchio...), cade e il verricello lo trascina a bordo strusciando
+       su tutto (15e6); per riprovare si tocca di nuovo lo spara arpioni.
+     - PRESO IL GRANCHIO con la chiave ancora da prendere (15e5): va in mille
+       pezzi e si resta un momento a guardare (crabBreak.watch).
+     Stato del rampino: anchor.gun ("load" / "shot" / "back" / "in" / null); fisica in 15e6.
+     ========================================================= */
+  const HGUN = {
+    TOL: 0.42,                 // il rampino prende il palo se la linea del tiro ci passa così vicino (m)
+    POLE_LO: 0.05, POLE_HI: 1.5,   // tratto del palo che vale (dal piede, m)
+    RANGE: 26,                 // catena sul tamburo (m)
+    PITCH_MIN: -0.35, PITCH_MAX: 0.6,   // alzo: più giù il tamburo toccherebbe la colonna
+    LOAD_Z: -0.72,             // baricentro del rampino in canna: i ganci stanno appena fuori dalla bocca
+    TAP_PX: 14,                // tocco secco: quanto può muoversi il dito
+    NEAR_PX: 34,               // tocco vicino a un suo punto (px)
+    HOOK_WAIT: 0.8             // dopo l'aggancio si resta a guardare così a lungo (s)
+  };
+  const harpCtl = {
+    phase: "off", blend: 0, timer: 0, doneT: 0,
+    yaw0: 0, aimYaw: 0, aimPitch: 0, aimYaw0: 0, aimPitch0: 0, dragX0: 0, dragY0: 0,
+    aiming: false, moved: false, press: null,
+    gy: HARP.yaw, gp: HARP.pitch,                 // posa vera della canna (senza rinculo)
+    s: 0, sv: 0, p: 0, pv: 0,                     // rinculo: corsa indietro e impennata
+    len: 0,                                       // catena fuori: fa girare il tamburo
+    shot: { o: new T.Vector3(), d: new T.Vector3(), q: new T.Quaternion(), s: 0, pole: -1 }
+  };
+  const _hgP = new T.Vector3(), _hgD = new T.Vector3(), _hgA = new T.Vector3(), _hgB = new T.Vector3();
+  const _hgQ = new T.Quaternion(), _hgQ2 = new T.Quaternion(), _hgPose = new T.Vector3(), _hgPoseQ = new T.Quaternion();
+  const _hgS = new T.Vector3();
+  // rampino in canna: occhiello verso la culatta, ganci a X (la mira ci guarda in mezzo)
+  const HARP_LOAD_Q = new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), Math.PI / 2)
+    .multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.PI / 4));
+  const harpActive = () => harpCtl.phase !== "off";
+
+  /* ---------- posa della canna ---------- */
+  // verso la direzione `d` (mondo); k = 1 subito, <1 inseguimento morbido
+  function harpPoint(d, k) {
+    harpoon.grp.getWorldQuaternion(_hgQ).invert();
+    _hgS.copy(d).applyQuaternion(_hgQ);
+    harpTurn(Math.atan2(-_hgS.x, -_hgS.z), Math.asin(Math.max(-1, Math.min(1, _hgS.y))), k);
+  }
+  function harpTurn(yaw, pitch, k) {
+    const C = harpCtl, dy = yaw - C.gy;
+    pitch = Math.max(HGUN.PITCH_MIN, Math.min(HGUN.PITCH_MAX, pitch));
+    C.gy += Math.atan2(Math.sin(dy), Math.cos(dy)) * k;
+    C.gp += (pitch - C.gp) * k;
+  }
+  // mira del giocatore (mondo): non rolla con la barca, come una visuale
+  function harpAim(out) {
+    const C = harpCtl, y = C.yaw0 + C.aimYaw, c = Math.cos(C.aimPitch);
+    return out.set(-Math.sin(y) * c, Math.sin(C.aimPitch), -Math.cos(y) * c);
+  }
+  // direzione vera della canna, senza il sussulto del rinculo (mondo)
+  function harpDir(out) {
+    const C = harpCtl, c = Math.cos(C.gp);
+    harpoon.grp.getWorldQuaternion(_hgQ);
+    return out.set(-Math.sin(C.gy) * c, Math.sin(C.gp), -Math.cos(C.gy) * c).applyQuaternion(_hgQ);
+  }
+  function harpGunLocal(x, y, z, out) { return out.set(x, y, z).applyMatrix4(harpoon.gun.matrixWorld); }
+  // da qui esce la catena: sotto la bocca, sopra il rullo
+  function harpFairWorld(out) { return harpGunLocal(0, -0.122, -0.60, out); }
+  function harpLoadPose(pos, q) {
+    harpGunLocal(0, 0, HGUN.LOAD_Z, pos);
+    return harpoon.gun.getWorldQuaternion(q).multiply(HARP_LOAD_Q);
+  }
+
+  /* ---------- per frame: tempi, rinculo, posa (da updateHarpoon) ---------- */
+  function updateHarpoonCtl(dt) {
+    const C = harpCtl, H = harpoon, A = anchor;
+    if (C.phase !== "off") {
+      // livello finito, barca che affonda, cannone: si lascia subito
+      if (level.transitioning || game.gameOver || finale.sinking || cannonCtl.phase !== "off" ||
+          (finale.active && finale.krakenHP <= 0)) harpQuit();
+      else if (ballMesh.visible) ballMesh.visible = blobShadow.visible = false;   // un potenziamento a tempo finito la rimette
+    }
+    if (C.phase === "on") {
+      const busy = A.gun === "shot" || A.toss.ph !== null;
+      C.timer -= dt;
+      if (A.hooked) { C.doneT += dt; if (C.doneT > HGUN.HOOK_WAIT) C.phase = "out"; }
+      else if (crabBreak.watch) { C.doneT += dt; if (C.doneT > CRAB_WATCH) C.phase = "out"; }   // il granchio in pezzi e la chiave
+      else if (C.timer <= 0 && !busy) C.phase = "out";
+      if (C.phase === "out") { C.aiming = false; crabBreak.watch = false; }
+    }
+
+    // rinculo: stesse molle del cannone (15d)
+    if (C.s || C.sv || C.p || C.pv) {
+      let n = Math.max(1, Math.min(24, Math.ceil(dt * 240)));
+      const h = Math.min(dt, 0.1) / n;
+      while (n-- > 0) {
+        let o = recSpring(C.s, C.sv, C.sv > 0 ? 24 : 9, C.sv > 0 ? 0.6 : 1, h); C.s = Math.max(0, o[0]); C.sv = o[1];
+        o = recSpring(C.p, C.pv, 13, 0.3, h); C.p = o[0]; C.pv = o[1];
+      }
+      if (Math.abs(C.s) + Math.abs(C.sv) + Math.abs(C.p) + Math.abs(C.pv) < 1e-4) C.s = C.sv = C.p = C.pv = 0;
+    }
+
+    // dove guarda la canna
+    H.grp.updateWorldMatrix(true, false);
+    if (A.toss.ph || A.hooked) {
+      // catena tesa: la canna la segue (verso il palo, o verso il rampino se il canestro è stato smontato)
+      if (A.hooked && !A.las.Kfull) _hgA.copy(A.pos); else hoopMount.localToWorld(_hgA.set(0, ANC.WRAP_Y0, 0));
+      harpPoint(_hgD.copy(_hgA).sub(H.yaw.getWorldPosition(_hgP)).normalize(), 1 - Math.exp(-5 * dt));
+    } else if (C.phase === "in" || C.phase === "on") harpPoint(harpAim(_hgD), C.phase === "on" ? 1 : 1 - Math.exp(-7 * dt));
+    else if (C.phase === "off") harpTurn(HARP.yaw, HARP.pitch, 1 - Math.exp(-3 * dt));
+    H.yaw.rotation.y = C.gy;
+    H.gun.rotation.x = C.gp + C.p;
+    H.gun.position.set(0, 0, 0);
+    if (C.s) H.gun.position.set(0, -Math.sin(C.gp) * C.s, Math.cos(C.gp) * C.s);
+
+    // il tamburo gira con la catena che esce e rientra
+    const len = !A.on || A.gun === "load" ? 0 : A.gun === "in" ? ANC.SEG * 1.3 * (1 - chain.slide) : chainTotal();
+    H.reel.rotation.x -= (len - C.len) / HREEL.r;
+    C.len = len;
+    if (!finale.active) updateSmoke(dt);          // (in boss fight lo muove il cannone)
+  }
+
+  /* ---------- entrata e uscita dalla visuale ---------- */
+  function harpUsable() {
+    const A = anchor;
+    return !!(harpoon.grp && world.visible && A.on && !A.hooked && !A.toss.ph && harpCtl.phase === "off" &&
+      cannonCtl.phase === "off" && !game.cannonMode && !game.minigunOn && !mineState.active && ball.state === "ready" &&
+      !finale.sinking && !(finale.active && finale.krakenHP <= 0) && !level.transitioning);
+  }
+  function harpEnter() {
+    const C = harpCtl;
+    if (!harpUsable()) return;
+    C.phase = "in"; C.blend = 0; C.timer = CANNON_TURN; C.doneT = 0; crabBreak.watch = false;
+    C.aimYaw = C.aimPitch = 0; C.aiming = C.moved = false;
+    // rivolta al canestro (o dritta davanti, se non è sulla balena)
+    harpoon.yaw.getWorldPosition(_hgP);
+    hoopGroup.getWorldPosition(_hgA).sub(_hgP);
+    C.yaw0 = Math.atan2(-_hgA.x, -_hgA.z);
+    game.cannonMode = true;                       // 09-input: il dito mira e spara
+    ball.state = "done"; game.resetTimer = 999;
+    ballMesh.visible = ballHandsGroup.visible = blobShadow.visible = false;
+    AudioFX.playBoard(0.35);
+  }
+  function harpQuit() {
+    if (harpCtl.phase === "off") return;
+    harpReset();
+    game.cannonMode = false;
+    ballMesh.visible = ballHandsGroup.visible = blobShadow.visible = true;
+    if (!level.transitioning) resetBall();
+  }
+  // solo lo stato dello spara arpioni (reset e uscita dal livello)
+  function harpReset() {
+    const C = harpCtl;
+    C.phase = "off"; C.blend = 0; C.aiming = C.moved = false; C.press = null;
+    C.s = C.sv = C.p = C.pv = 0;
+  }
+
+  /* ---------- tocco sullo spara arpioni (presa del livello, 15f) ---------- */
+  // direct = il dito è proprio sul pezzo; altrimenti basta che sia vicino
+  function harpPress(p, direct) {
+    if (!harpUsable()) return false;
+    const H = harpoon;
+    if (direct) {
+      const ray = ancPointerRay(p);
+      if (!ray.intersectObject(H.grp, true).length && !ray.intersectObject(anchor.mesh, false).length) return false;
+    } else {
+      const W = window.innerWidth, Hh = window.innerHeight;
+      let near = false;
+      for (const [o, y, z] of [[H.gun, 0, 0.42], [H.gun, 0, 0], [H.gun, 0, -0.35], [H.gun, 0, -0.70], [H.grp, 0.35, 0]]) {
+        _hgA.set(0, y, z).applyMatrix4(o.matrixWorld).project(camera);
+        if (_hgA.z < 1 && Math.hypot((_hgA.x * 0.5 + 0.5) * W - p.x, (-_hgA.y * 0.5 + 0.5) * Hh - p.y) < HGUN.NEAR_PX) near = true;
+      }
+      if (!near) return false;
+    }
+    harpCtl.press = { x: p.x, y: p.y, ok: true };
+    return true;
+  }
+  const harpPressed = () => harpCtl.press !== null;
+  function harpUnpress() { harpCtl.press = null; }
+  function harpPressMove(p) {
+    const c = harpCtl.press;
+    if (Math.hypot(p.x - c.x, p.y - c.y) > HGUN.TAP_PX) c.ok = false;
+  }
+  function harpPressUp() {
+    const ok = harpCtl.press.ok;
+    harpCtl.press = null;
+    if (ok) harpEnter();
+  }
+
+  /* ---------- mira e fuoco (stessi gesti del cannone) ---------- */
+  function harpDown(p) {
+    const C = harpCtl;
+    if (C.phase !== "on") return;
+    C.aiming = true; C.moved = false;
+    C.dragX0 = p.x; C.dragY0 = p.y;
+    C.aimYaw0 = C.aimYaw; C.aimPitch0 = C.aimPitch;
+  }
+  function harpMove(p) {
+    const C = harpCtl;
+    if (C.phase !== "on" || !C.aiming) return;
+    const dx = p.x - C.dragX0, dy = p.y - C.dragY0, k = CANNON_AIM_SENS / (window.innerHeight * 0.5);
+    if (Math.hypot(dx, dy) > 8) C.moved = true;
+    C.aimYaw = Math.max(-CANNON_AIM_YAW, Math.min(CANNON_AIM_YAW, C.aimYaw0 - dx * k));
+    C.aimPitch = Math.max(HGUN.PITCH_MIN, Math.min(HGUN.PITCH_MAX, C.aimPitch0 - dy * k));
+  }
+  function harpUp() {
+    const C = harpCtl;
+    if (!C.aiming) return;
+    C.aiming = false;
+    if (C.phase === "on" && !C.moved) harpFire();
+  }
+
+  function harpFire() {
+    const C = harpCtl, A = anchor, S = C.shot;
+    if (C.phase !== "on" || A.gun !== "load" || crabBreak.watch) return;
+    harpDir(S.d);
+    S.o.copy(A.pos); S.q.copy(A.q); S.s = 0; S.pole = -1;
+    // la linea del tiro passa sul palo? allora il rampino arriva lì e la catena gli gira attorno
+    if (ancTossOk()) {
+      let best = HGUN.TOL;
+      hoopMount.updateWorldMatrix(true, false);
+      for (let i = 0; i <= 30; i++) {
+        _hgA.set(0, HGUN.POLE_LO + (HGUN.POLE_HI - HGUN.POLE_LO) * i / 30, 0).applyMatrix4(hoopMount.matrixWorld).sub(S.o);
+        const t = _hgA.dot(S.d);
+        if (t < 0.5 || t > HGUN.RANGE) continue;
+        const d = _hgA.addScaledVector(S.d, -t).length();
+        if (d < best) { best = d; S.pole = t - ANC.WRAP_R0; }
+      }
+    }
+    A.gun = "shot";
+    chStart();
+    // botto: fumo e scintille alla bocca, rinculo, scossone (come il cannone, 15d)
+    harpGunLocal(0, 0, -0.68, _hgP);
+    spawnSparks(_hgP.x, _hgP.y, -_hgP.z, 10, false);
+    spawnMuzzleSmoke(_hgP.x, _hgP.y, _hgP.z, S.d.x, S.d.y, S.d.z);
+    C.sv += recoilV0(0.055, 24, 0.6);
+    C.pv += recoilV0(0.045, 13, 0.3);
+    game.shake = Math.max(game.shake, 0.45);
+    AudioFX.playBoard(0.95);
+    Haptics.cannonShot();
+  }
+
+  /* ---------- il rampino: in canna, sparato, riavvolto ---------- */
+  function harpLoad() {
+    const A = anchor;
+    if (!A.built) buildAnchor();
+    A.on = true; A.gun = "load";
+    A.held = A.flying = A.hauling = A.sleep = A.hooked = A.launched = A.homeOk = false;
+    A.boatContact = A.whaleContact = A.chainSleep = false;
+    A.ret.ph = null; A.toss.ph = null; A.las.K = 0; A.las.n = 0; A.las.Kfull = 0;
+    A.v.set(0, 0, 0); A.w.set(0, 0, 0); A.v0.set(0, 0, 0); A.w0.set(0, 0, 0);
+    A.grp.visible = A.chain.visible = true; A.fair.visible = false;
+  }
+  // mancato (o canestro sparito): si torna subito alla palla, il verricello lo trascina in canna (15e6)
+  function harpBack() {
+    const A = anchor, C = harpCtl;
+    if (C.phase !== "off" && !crabBreak.watch) { C.phase = "out"; C.aiming = false; }
+    A.gun = "back"; A.flying = A.launched = false; A.toss.ph = null;
+    A.las.K = 0; A.las.n = 0; A.las.Kfull = 0;
+    chBackStart();
+  }
+  // un frame del rampino guidato dallo spara arpioni (updateAnchor, 15e2_2).
+  // false = ha preso il palo: da qui continua il codice dell'ancora
+  function harpGun(dt) {
+    const A = anchor;
+    harpLoadPose(_hgPose, _hgPoseQ);
+    if (A.gun === "shot") {
+      const end = chShot(dt);
+      if (end === "pole") { ancLaunch(true); return false; }
+      if (end) harpBack();
+    } else if (A.gun === "back") {
+      if (chBack(dt)) { A.gun = "in"; chInsertStart(); }
+    } else if (A.gun === "in" && chInsert(dt)) {
+      AudioFX.playRim(0.3);
+      harpLoad();
+    }
+    if (A.gun === "load") {
+      A.pos.copy(_hgPose); A.q.copy(_hgPoseQ);
+      A.n = 2; A.firstLen = 0.05;
+      for (let i = 0; i < 2; i++) { chainSet(i, _aFair.x, _aFair.y, _aFair.z); A.C[i] = 0; }
+    }
+    A.pPrev.copy(A.pos); A.qPrev.copy(A.q);
+    A.prevY = A.pos.y;
+    A.grp.position.copy(A.pos); A.grp.quaternion.copy(A.q);
+    for (let i = 0; i < A.pts.length; i++) A.wpts[i].copy(A.pts[i].l).applyQuaternion(A.q).add(A.pos);
+    drawAnchorChain();
+    return true;
+  }
+
+  // ultimo tratto della catena disegnata, fino al tamburo (coord. della canna): fuori passa
+  // sul rullo sotto la bocca; col rampino in canna scende dalla feritoia. Mentre il ferro
+  // s'infila (chain.slide 0 → 1) si passa dall'uno all'altro.
+  const HARP_TAIL = [[0, HREEL.y + HREEL.r, HREEL.z]];
+  const HARP_TAIL_OUT = [[0, -0.122, -0.60], [0, -0.120, -0.53], [0, -0.118, -0.47], [0, -0.115, -0.40], [0, HREEL.y + HREEL.r, HREEL.z]];
+  const HARP_TAIL_LOAD = [[0, -0.045, -0.445], [0, -0.105, -0.478], [0, -0.170, -0.488], [0, -0.212, -0.462], [0, HREEL.y, HREEL.z - HREEL.r]];
+  function harpChainTail(B, m) {
+    const g = anchor.gun, inside = g === "load" || g === "in", k = g === "load" ? 1 : chain.slide;
+    const L = inside ? HARP_TAIL_LOAD : HARP_TAIL;
+    for (let i = 0; i < L.length; i++) {
+      const q = L[i], o = inside ? HARP_TAIL_OUT[i] : q;
+      harpGunLocal(0, o[1] + (q[1] - o[1]) * k, o[2] + (q[2] - o[2]) * k, _hgS);
+      B[m++] = _hgS.x; B[m++] = _hgS.y; B[m++] = _hgS.z;
+    }
+    return m;
+  }
+
+  /* ---------- visuale ---------- */
+  // true = la posa della camera l'ha messa lui (cameraOverride, 15f)
+  function harpCameraOverride(dt, t) {
+    const C = harpCtl;
+    if (C.phase === "off") return false;
+    if (C.phase === "in") { C.blend = Math.min(1, C.blend + dt / CANNON_ENTER); if (C.blend >= 1) C.phase = "on"; }
+    else if (C.phase === "out") { C.blend = Math.max(0, C.blend - dt / CANNON_EXIT); if (C.blend <= 0) { harpQuit(); return false; } }
+
+    // posa normale del tiro, dov'è adesso la barca e con lo sguardo del giocatore
+    _camPosA.set(playerSpot.x + 0.025 * Math.sin(t * 0.9), VIEW_EYE_Y + playerSpot.y + 0.018 * Math.sin(t * 1.3), -playerSpot.z);
+    camera.position.copy(_camPosA);
+    _lookM.lookAt(_camPosA, cameraNormalLook(_hgA), _cUp);
+    _qA.setFromRotationMatrix(_lookM);
+
+    // dietro la canna, sulla linea tacca → lama; del rinculo sente metà impennata
+    harpoon.yaw.getWorldPosition(_hgP);
+    harpDir(_hgD);
+    _hgB.crossVectors(_hgD, _cUp).normalize();                       // destra
+    _hgD.applyAxisAngle(_hgB, C.p * RECOIL.camShare);
+    _hgA.crossVectors(_hgB, _hgD);                                   // su, perpendicolare alla canna
+    _camPosB.copy(_hgP).addScaledVector(_hgD, -HSIGHT.EYE_B - C.s * 0.5).addScaledVector(_hgA, HSIGHT.EYE_H);
+    if (game.shake > 0.01) {
+      const k = game.shake * 0.03;
+      _camPosB.x += (Math.random() - 0.5) * k; _camPosB.y += (Math.random() - 0.5) * k; _camPosB.z += (Math.random() - 0.5) * k;
+    }
+    _lookM.lookAt(_camPosB, _hgP.addScaledVector(_hgD, HSIGHT.ZERO), _cUp);
+    _qB.setFromRotationMatrix(_lookM);
+
+    const e = C.blend * C.blend * (3 - 2 * C.blend);
+    camera.position.lerpVectors(_camPosA, _camPosB, e);
+    camera.quaternion.copy(_qA).slerp(_qB, e);
+    camera.fov = viewFov(camera.aspect) + game.fovKick * 4;
+    camera.updateProjectionMatrix();
+    return true;
+  }
+
+  /* =========================================================
+     GRANCHIO A PEZZI — CHIAVE DELLA PORTA OSCURA (2026-12-26)
+     ---------------------------------------------------------
+     Sparandogli con l'arpione il granchio si rompe e si ottiene la chiave.
+     - Il rampino (15e4_2) tocca il granchio → crabShatter(): il modello
+       sparisce e al suo posto partono i suoi PEZZI VERI, pochi e riconoscibili
+       come quelli del Kraken (utente, 2026-12-27: "vari pezzi come il kraken,
+       non centinaia"): zampe intere o spezzate al ginocchio, braccia, chele,
+       occhi e placche del guscio con la polpa dentro. Nascono dove stavano,
+       cadono, scivolano sulla balena e finiscono in mare.
+     - Chiave "crab" (11d9) salvata subito; si vede volare davanti (KeyShow).
+     - Lo spara arpioni si ricarica come dopo ogni tiro (tiri infiniti, utente,
+       2026-12-26: supera "l'unico tiro disponibile"). watch = si sta guardando
+       la rottura dalla visuale dell'arpione.
+     - Chiave già presa in questo salvataggio: il granchio è solido come prima,
+       il rampino ci batte e torna.
+     - Le scritte del cartellone restano sospese dov'erano (dicono i canestri).
+     I pezzi vivono nel riferimento della balena: la seguono da soli.
+     ========================================================= */
+  const SHARD_T = 6.5;                 // s: poi gli ultimi rimasti spariscono
+  const CRAB_WATCH = 3.4;              // s: si resta a guardare dalla visuale dell'arpione
+  // im = gruppo dei pezzi, S = un elemento per pezzo
+  const crabBreak = { on: false, watch: false, t: 0, meshes: null, im: null, S: null };
+  const _cbM = new T.Matrix4(), _cbI = new T.Matrix4(), _cbP = new T.Vector3(), _cbN = new T.Vector3();
+  const _cbQ = new T.Quaternion(), _cbS = new T.Vector3(), _cbC = new T.Vector3(), _cbD = new T.Vector3(), _cbW = new T.Vector3();
+  const _cbHit = { pen: 0, nx: 0, ny: 0, nz: 0 };
+
+  /* Placche del guscio: ogni punto (direzione dal centro del carapace, sfera
+     unitaria) appartiene al seme più vicino; la direzione è mossa da un'onda,
+     così le crepe vengono storte e non a spicchi regolari. */
+  const CRAB_PLATES = [
+    [-0.62, 0.45, 0.62], [0.55, 0.50, 0.66], [0.05, 1.00, -0.08], [-0.66, 0.42, -0.60], [0.70, 0.40, -0.55],
+    [-0.62, -0.68, 0.22], [0.60, -0.70, 0.30], [0.02, -0.60, -0.80]
+  ].map((v) => new T.Vector3(v[0], v[1], v[2]).normalize());
+  function crabPlateAt(x, y, z) {
+    const l = Math.hypot(x, y, z) || 1; x /= l; y /= l; z /= l;
+    const wx = x + 0.13 * Math.sin(y * 9 + z * 5), wy = y + 0.13 * Math.sin(z * 8 + x * 6 + 1), wz = z + 0.13 * Math.sin(x * 9 + y * 4 + 2);
+    let best = 0, bd = 9;
+    CRAB_PLATES.forEach((s, i) => {
+      const d = Math.hypot(wx - s.x, wy - s.y, wz - s.z);
+      if (d < bd) { bd = d; best = i; }
+    });
+    return best;
+  }
+
+  // triangoli di `geo` (già nello spazio del granchio) divisi fra le placche
+  function crabSplitTris(geo, car) {
+    const P = geo.attributes.position, I = geo.index, out = CRAB_PLATES.map(() => []);
+    const at = (k, q) => (P[q](I.getX(k)) + P[q](I.getX(k + 1)) + P[q](I.getX(k + 2))) / 3;
+    for (let i = 0; i < I.count; i += 3) {
+      const x = at(i, "getX") / car.scale.x, y = (at(i, "getY") - car.position.y) / car.scale.y, z = at(i, "getZ") / car.scale.z;
+      out[crabPlateAt(x, y, z)].push(I.getX(i), I.getX(i + 1), I.getX(i + 2));
+    }
+    return out;
+  }
+
+  // stessa geometria, solo i triangoli idx (vertici non usati buttati via)
+  function crabSubGeo(geo, idx) {
+    const map = new Map(), use = [];
+    const ni = idx.map((v) => { if (!map.has(v)) { map.set(v, use.length); use.push(v); } return map.get(v); });
+    const g = new T.BufferGeometry();
+    for (const name of ["position", "normal", "uv"]) {
+      const A = geo.attributes[name], n = A.itemSize, arr = new Float32Array(use.length * n);
+      use.forEach((v, i) => { for (let k = 0; k < n; k++) arr[i * n + k] = A.array[v * n + k]; });
+      g.setAttribute(name, new T.BufferAttribute(arr, n));
+    }
+    g.setIndex(ni);
+    return g;
+  }
+
+  // polpa sotto una placca: faccia interna bitorzoluta + spessore lungo la crepa
+  function crabPlateFlesh(shell, car) {
+    const P = shell.attributes.position, I = shell.index, cy = car.position.y;
+    const pos = [], idx = [], ids = new Map();
+    const key = (v) => P.getX(v).toFixed(4) + "," + P.getY(v).toFixed(4) + "," + P.getZ(v).toFixed(4);
+    // kind: "i" interno, "o"/"w" i due bordi della parete (vertici suoi: spigolo netto)
+    const vert = (v, kind) => {
+      const k = kind + key(v);
+      if (ids.has(k)) return ids.get(k);
+      const x = P.getX(v), y = P.getY(v) - cy, z = P.getZ(v);
+      const f = kind === "o" ? 0.995 : 0.76 + 0.07 * Math.sin(x * 31 + z * 23) * Math.sin(y * 37 + z * 29 + 1);
+      pos.push(x * f, cy + y * f, z * f);
+      ids.set(k, pos.length / 3 - 1);
+      return pos.length / 3 - 1;
+    };
+    const edges = new Map();
+    for (let i = 0; i < I.count; i += 3) {
+      const v = [I.getX(i), I.getX(i + 1), I.getX(i + 2)];
+      idx.push(vert(v[0], "i"), vert(v[2], "i"), vert(v[1], "i"));
+      for (let e = 0; e < 3; e++) {
+        const a = v[e], b = v[(e + 1) % 3], ka = key(a), kb = key(b);
+        if (ka === kb) continue;
+        if (!edges.delete(kb + "|" + ka)) edges.set(ka + "|" + kb, [a, b]);   // lato in comune = non è crepa
+      }
+    }
+    for (const [a, b] of edges.values()) {
+      const oa = vert(a, "o"), ob = vert(b, "o"), wa = vert(a, "w"), wb = vert(b, "w");
+      idx.push(oa, wa, wb, oa, wb, ob);
+    }
+    const g = new T.BufferGeometry();
+    g.setAttribute("position", new T.BufferAttribute(new Float32Array(pos), 3));
+    g.setAttribute("uv", new T.BufferAttribute(new Float32Array(pos.length / 3 * 2), 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  }
+
+  // moncone: polpa strappata che esce dall'arto in `at`, verso `dir`
+  function crabStump(at, dir, r) {
+    const g = new T.SphereGeometry(1, 14, 10), P = g.attributes.position;
+    for (let i = 0; i < P.count; i++) {
+      const x = P.getX(i), y = P.getY(i), z = P.getZ(i), k = 1 + 0.16 * Math.sin(x * 7 + z * 5) * Math.sin(z * 8 + y * 3);
+      P.setXYZ(i, x * k, y * k * (1 + 0.25 * Math.sin(x * 9 + z * 11)), z * k);
+    }
+    g.computeVertexNormals();
+    const d = dir.clone().normalize();
+    return g.applyMatrix4(_cbM.compose(_cbP.copy(at).addScaledVector(d, r * 0.75), _cbQ.setFromUnitVectors(_chUp, d), _cbS.set(r, r * 0.7, r)));
+  }
+
+  // costruzione del livello: pezzi pronti e nascosti (allo scoppio non nasce niente)
+  function buildCrabShards() {
+    const B = crabBreak, U = crab.userData;
+    // tutto il granchio, tranne le lettere del cartellone
+    B.meshes = [];
+    (function walk(o) {
+      if (bannerLabel && o === bannerLabel.group) return;
+      if (o.isMesh) B.meshes.push(o);
+      for (const c of o.children) walk(c);
+    })(crab);
+    B.S = [];
+    B.im = new T.Group();
+    B.im.name = "pezzi-granchio";
+    // polpa di granchio: bianco-rosata e bagnata
+    const flesh = new T.MeshPhysicalMaterial({ color: 0xf3dccb, roughness: 0.42, metalness: 0,
+      clearcoat: 1.0, clearcoatRoughness: 0.1, envMap: skyEnv, envMapIntensity: 1.0 });
+    const baked = (m) => { m.updateMatrix(); return m.geometry.clone().applyMatrix4(m.matrix); };
+
+    // un pezzo = una mesh sola; parts = [geometria nello spazio di `parent`, materiale]
+    const piece = (parent, parts) => {
+      const mats = [...new Set(parts.map((q) => q[1]))], g = new T.BufferGeometry(), at = { position: [], normal: [], uv: [] }, idx = [];
+      mats.forEach((mat, mi) => {
+        const from = idx.length;
+        for (const [q, qm] of parts) {
+          if (qm !== mat) continue;
+          const base = at.position.length / 3;
+          for (const name in at) for (const v of q.attributes[name].array) at[name].push(v);
+          for (const v of q.index.array) idx.push(v + base);
+          q.dispose();
+        }
+        g.addGroup(from, idx.length - from, mi);
+      });
+      for (const name in at) g.setAttribute(name, new T.BufferAttribute(new Float32Array(at[name]), name === "uv" ? 2 : 3));
+      g.setIndex(idx);
+      g.computeBoundingBox();
+      const c = g.boundingBox.getCenter(new T.Vector3()), d = g.boundingBox.getSize(_cbS).toArray().sort((x, y) => x - y);
+      g.translate(-c.x, -c.y, -c.z);                                  // gira attorno al suo centro
+      g.computeBoundingSphere();
+      const mesh = new T.Mesh(g, mats);
+      B.im.add(mesh);
+      B.S.push({ mesh, parent, c, r: d[1] * 0.4, v: new T.Vector3(), ax: new T.Vector3(), w: 0, on: false });
+    };
+
+    // zampe: figli [coxa, femore, ginocchio, tibia, caviglia, punta] (buildCrab); metà si spezzano al ginocchio
+    U.legs.forEach((leg, i) => {
+      const m = leg.children, knee = m[2].position, up = knee.clone(), down = m[4].position.clone().sub(knee);
+      const all = m.map((o) => [baked(o), o.material]), root = [crabStump(V(0, 0, 0), up.clone().negate(), 0.085), flesh];
+      if (i % 2 === (i < 4 ? 0 : 1)) {
+        piece(leg, [...all.slice(0, 3), root, [crabStump(knee, up, 0.05), flesh]]);
+        piece(leg, [...all.slice(3), [crabStump(knee, down.negate(), 0.052), flesh]]);
+      } else piece(leg, [...all, root]);
+    });
+    // braccia: per lato [spalla, braccio, gomito, avambraccio, palmo, 2 dita, 3 spine]
+    const arms = U.arms.children.filter((o) => o.isMesh), nArm = arms.length / 2;
+    for (let k = 0; k < 2; k++) {
+      const m = arms.slice(k * nArm, (k + 1) * nArm), all = m.map((o) => [baked(o), o.material]);
+      const sh = m[0].position, el = m[2].position, up = el.clone().sub(sh);
+      piece(U.arms, [...all.slice(0, 3), [crabStump(sh, up.clone().negate(), 0.085), flesh], [crabStump(el, up, 0.068), flesh]]);
+      piece(U.arms, [...all.slice(3), [crabStump(el, m[4].position.clone().sub(el).negate(), 0.07), flesh]]);
+    }
+    // occhi col peduncolo
+    for (const eye of U.eyes)
+      piece(eye, [...eye.children.map((o) => [baked(o), o.material]), [crabStump(V(0, 0, 0), V(0, -1, 0), 0.032), flesh]]);
+    // guscio: placche con la polpa sotto; solchi tagliati con lui, denti e bocca alla placca più vicina
+    const car = U.carapace, plates = CRAB_PLATES.map(() => []);
+    for (const o of crab.children) {
+      if (!o.isMesh || o === U.belly) continue;                       // il ventre è già coperto dal carapace
+      const g = baked(o);
+      if (o === car || o.geometry.type === "TorusGeometry") {
+        crabSplitTris(g, car).forEach((idx, i) => {
+          if (!idx.length) return;
+          const sub = crabSubGeo(g, idx);
+          plates[i].push([sub, o.material]);
+          if (o === car) plates[i].push([crabPlateFlesh(sub, car), flesh]);
+        });
+        g.dispose();
+      } else {
+        const q = o.position;
+        plates[crabPlateAt(q.x / car.scale.x, (q.y - car.position.y) / car.scale.y, q.z / car.scale.z)].push([g, o.material]);
+      }
+    }
+    for (const parts of plates) if (parts.length) piece(crab, parts);
+
+    B.im.visible = false;
+    whaleGroup.add(B.im);
+  }
+
+  // inizio livello: granchio intero
+  function resetCrab() {
+    const B = crabBreak;
+    B.on = B.watch = false; B.t = 0;
+    if (!B.im) return;
+    B.im.visible = false;
+    for (const m of B.meshes) m.visible = true;
+  }
+
+  // il rampino sta toccando il granchio, e la chiave è ancora da prendere?
+  function crabTouched(p) {
+    return !crabBreak.on && !!crabBreak.im && !SecretKeys.has("crab") && ancHbPush(p, 0.10, _cbHit, true) > 0;
+  }
+
+  // il volo del pezzo passa dentro o davanti alla scritta? (utente, 2026-12-27: la
+  // scritta resta esattamente com'è dall'inizio alla fine)
+  const _cbL = new T.Matrix4(), _cbT = new T.Vector3(), _cbF = new T.Vector3();                // _cbL: balena → scritta
+  function crabOverLabel(s) {
+    // le chele partono accanto alle lettere: il margine non supera la distanza che hanno già
+    _cbT.copy(s.p).applyMatrix4(_cbL);
+    const m = Math.min(s.mesh.geometry.boundingSphere.radius * 0.8, Math.max(0.02, Math.abs(_cbT.x) - 0.62, Math.abs(_cbT.y) - 0.37));
+    _cbS.copy(s.p); _cbF.copy(s.v);
+    for (let i = 0; i < 80; i++) {                                    // stesso volo di updateCrabShards
+      _cbF.y -= 9.81 / 60; _cbF.multiplyScalar(1 - 0.35 / 60);
+      _cbT.copy(_cbS.addScaledVector(_cbF, 1 / 60)).applyMatrix4(_cbL);
+      if (Math.abs(_cbT.x) < 0.6 + m && Math.abs(_cbT.y) < 0.35 + m && _cbT.z > -m) return true;
+    }
+    return false;
+  }
+
+  // p = dove ha colpito, d = direzione del tiro (mondo)
+  function crabShatter(p, d) {
+    const B = crabBreak;
+    B.on = B.watch = true; B.t = 0;
+    whaleGroup.updateMatrixWorld(true);
+    _cbI.copy(whaleGroup.matrixWorld).invert();
+    _cbC.copy(p).applyMatrix4(_cbI);                                  // punto colpito e tiro, rispetto alla balena
+    _cbD.copy(d).transformDirection(_cbI);
+    crab.getWorldPosition(_cbW); _cbW.y += 0.3;
+    _cbL.copy(bannerLabel.group.matrixWorld).invert().multiply(whaleGroup.matrixWorld);
+    const mid = _cbN.copy(_cbW).applyMatrix4(_cbI).clone();
+    for (const s of B.S) {
+      s.on = true; s.wet = false;
+      s.p = s.mesh.position; s.q = s.mesh.quaternion;                 // parte da dov'era sul granchio
+      _cbM.multiplyMatrices(_cbI, s.parent.matrixWorld).decompose(s.p, s.q, _cbS);
+      s.p.copy(s.c).applyMatrix4(_cbM);
+      s.mesh.scale.setScalar(1);
+      s.mesh.visible = true;
+      _cbP.copy(s.p).sub(mid);
+      const near = Math.exp(-s.p.distanceTo(_cbC) * 1.6);             // vicino al colpo partono più forte
+      _cbP.normalize();
+      for (let n = 0; n < 24; n++) {                                  // un lancio che non passi sulla scritta
+        s.v.copy(_cbP).multiplyScalar(1.2 + Math.random() * 2.6 + near * 2.5).addScaledVector(_cbD, 1.2 + near * 3.5);
+        s.v.y += (1.2 + Math.random() * 2.4) * (1 - n / 24);
+        if (!crabOverLabel(s)) break;
+        if (n === 23) s.v.copy(_cbP).setY(0);                         // nessun lancio buono: cade di lato
+      }
+      s.ax.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
+      s.w = 2 + Math.random() * 6;
+    }
+    for (const m of B.meshes) m.visible = false;                      // via anche le hitbox (hbUpdate guarda visible)
+    hbUpdate();
+    B.im.visible = true;
+    spawnSparks(p.x, p.y, -p.z, 40, false);
+    spawnSparks(_cbW.x, _cbW.y, -_cbW.z, 40, true);
+    game.shake = Math.max(game.shake, 0.9);
+    AudioFX.playShellBreak();
+    Haptics.pulse(260);
+    SecretKeys.add("crab");
+    KeyShow.show(_cbW, { size: 0.28, up: 0.64, drop: 0.25, side: -2.1, glow: 0.6 });
+    // (al centro in alto: l'arpione arriva a metà schermo, e la scritta del granchio non va mai coperta né attraversata)
+  }
+
+  function updateCrabShards(dt) {
+    const B = crabBreak;
+    if (!B.on || !B.im.visible) return;
+    B.t += dt;
+    if (B.t > SHARD_T) { B.im.visible = false; return; }
+    dt = Math.min(dt, 1 / 30);
+    // corpo della balena, nel suo riferimento (assi girati: vedi BODY_AX in 15b)
+    whaleGroup.worldToLocal(whaleMeshBody.getWorldPosition(_cbC));
+    const sea = -whaleGroup.position.y, end = Math.min(1, (SHARD_T - B.t) / 0.8);
+    for (const s of B.S) {
+      if (!s.on) continue;
+      s.v.y -= 9.81 * dt;
+      s.v.multiplyScalar(1 - 0.35 * dt);
+      s.p.addScaledVector(s.v, dt);
+      if (ancEllPush(s.p.x, s.p.y, s.p.z, _cbC.x, _cbC.y, _cbC.z, BODY_AZ, BODY_AY, BODY_AX, s.r, _cbHit) > 0) {
+        // pelle bagnata: rimbalza poco e scivola giù
+        s.p.x += _cbHit.nx * _cbHit.pen; s.p.y += _cbHit.ny * _cbHit.pen; s.p.z += _cbHit.nz * _cbHit.pen;
+        const vn = s.v.x * _cbHit.nx + s.v.y * _cbHit.ny + s.v.z * _cbHit.nz;
+        if (vn < 0) {
+          const k = vn < -0.6 ? 1.3 : 1;
+          s.v.x -= _cbHit.nx * vn * k; s.v.y -= _cbHit.ny * vn * k; s.v.z -= _cbHit.nz * vn * k;
+        }
+        s.v.multiplyScalar(1 - 1.1 * dt);
+        s.w *= 1 - 3 * dt;
+      }
+      s.q.premultiply(_cbQ.setFromAxisAngle(s.ax, s.w * dt));
+      if (end < 1) s.mesh.scale.setScalar(Math.max(0.001, end));      // gli ultimi rimasti si rimpiccioliscono
+      if (!s.wet && s.p.y < sea) {                                    // tocca l'acqua: spruzzo, e affonda piano
+        s.wet = true;
+        _cbP.copy(s.p).applyMatrix4(whaleGroup.matrixWorld);
+        spawnSparks(_cbP.x, 0.06, -_cbP.z, 6, true);
+        s.v.multiplyScalar(0.3);
+      }
+      if (s.p.y < sea - 0.5) { s.on = false; s.mesh.visible = false; }
+    }
+  }
+  /* =========================================================
+     CATENA E RAMPINO DELLO SPARA ARPIONI — FISICA (2026-12-26, richiesta utente)
+     ---------------------------------------------------------
+     "La fisica della catena dell'arpione è rotta, rifalla da capo e in modo
+     realistico con Unreal: quando viene riavvolta deve strusciare
+     realisticamente sulle superfici."
+     Prima, mancato il colpo, il rampino tornava in canna volando su una linea
+     retta e la catena toccava la barca solo in un nodo ogni 25 cm.
+     Ora è tutto simulato, dal colpo a vuoto fino alla bocca della canna:
+     - CATENA: un nodo ogni ANC.SEG (12 cm). Le trazioni
+       di TUTTI i tratti si risolvono insieme (sistema tridiagonale: esatto,
+       la catena non si allunga e tira il ferro come una catena vera), solo a
+       trazione; una maglia non si piega oltre un certo angolo.
+     - CONTATTI in ogni nodo e a metà di ogni tratto (6 cm) con la DISTANZA
+       vera dalle superfici: scafo, ponte, murata, capo di banda tondo, timone,
+       pedana (armBoatSDF, 15a3), balena, granchio, canestro (HB, 15e2_2),
+       barile, scoglio, Kraken. Attrito di Coulomb: la catena tesa contro il
+       capo di banda ci scorre sopra piegata e frena.
+     - RAMPINO: corpo rigido trascinato dall'anello, con attrito sui ganci.
+     - VERRICELLO: forza limitata. Se qualcosa oppone resistenza rallenta; se il
+       ferro si impunta (CH.STUCK_T) si libera scivolando senza attrito.
+     - Sotto-passi fissi (CH.H): stessa catena a 30, 60 o 120 fotogrammi.
+     CONFRONTO CON UNREAL: la stessa scena (stesso scafo, stesso istante di partenza)
+     con una maglia = un corpo rigido di Chaos, UE 5.8 (BasketVerse_Lab/Script/catena/).
+     Tiri 0, 1, 2 e 4 di prova-catena.cjs: la catena si scosta in media di 13-18 cm e
+     il rampino di 28-57 cm, su un percorso di 2-8 m. Pesi e attriti sono quelli.
+     Usa gli array di `anchor` (X posizioni, P posizioni prima del passo) e il
+     giro attorno al palo (las, 15e2_3). Sta PRIMA di 15f (che chiude la IIFE).
+     ========================================================= */
+  const CH = {
+    H: 1 / 480,                // sotto-passo (s)
+    LIN_M: 7,                  // peso della catena (kg/m)
+    M: 26,                     // peso del rampino (kg): pesa quanto 3-4 m di catena, non viene frustato via
+    I: [0.295, 0.170, 0.295],  // inerzia (stessa forma di ANC.I)
+    R: 0.028,                  // raggio di contatto della catena
+    MU: { boat: 0.42, whale: 0.26, rock: 0.55 },         // attrito catena
+    MU_B: { boat: 0.36, whale: 0.26, rock: 0.50 },       // attrito rampino
+    AIR: 0.25, WATER: 3.2,     // freno nell'aria e in acqua (1/s)
+    RUB: 14,                   // le maglie sfregano fra loro: smorza le ondine (1/s)
+    BEND: 1.5,                 // due nodi a distanza 2 stanno almeno a BEND·SEG
+    VNODE: 15,                 // dopo il colpo nessun tratto frusta più svelto di così (m/s)
+    VPOP: 1.2,                 // uscita da una compenetrazione: mai più svelta (m/s)
+    SLIP: 260,                 // finché il verricello non parte il tamburo è in folle: sopra questo tiro (N) fila
+    WAIT: 0.30,                // dopo il colpo a vuoto il ferro cade, poi parte il verricello (s)
+    V0: 3.4, VK: 0.35, VMAX: 10,    // velocità di recupero: V0, più VK per ogni metro fuori oltre i 4
+    ACC: 9,                    // il tamburo prende velocità (m/s²)
+    PULL: 4200, PULL_M: 220,   // tiro massimo del verricello (N), più il peso della catena ancora fuori (N/m oltre i 4)
+    VFIX: 1.6,                 // un tratto rimasto lungo si riaccorcia al massimo così svelto (m/s): niente fionda
+    STUCK_T: 0.7,              // fermo così a lungo contro qualcosa → si libera
+    IN_D: 0.10,                // anello a questa distanza dalla canna → infilata in canna
+    IN_T: 0.75,                // durata dell'infilata (s)
+    SAG: 1.008, TOW: 0.04      // agganciato: catena tesa, con la pancia del suo peso
+  };
+  const chain = {
+    V: null, gap: null, D: null, E: null, F: null, nrm: null, act: null, len: null, rest: null,
+    t: 0, v: 0, pull: 0, stuck: 0, free: 0, last: 0,
+    group: "", inT: 0, slide: 1, whPrev: new T.Matrix4(), whOk: false, whD: new T.Matrix4(), mul: 1
+  };
+  // Math.hypot è lentissimo: qui si fanno migliaia di lunghezze a fotogramma
+  const chMax = Math.max, chMin = Math.min, chAbs = Math.abs, chExp = Math.exp, chSqrt = Math.sqrt;
+  const chL2 = (x, y) => chSqrt(x * x + y * y), chL3 = (x, y, z) => chSqrt(x * x + y * y + z * z);
+  const _cp = new T.Vector3(), _cr = new T.Vector3(), _cn = new T.Vector3(), _ct = new T.Vector3(), _cs = new T.Vector3();
+  const _cw = new T.Vector3(), _cx = new T.Vector3(), _cq = new T.Quaternion(), _cImp = new T.Vector3();
+  const _cO = { d: 0, nx: 0, ny: 0, nz: 0, g: "" }, _cT = { d: 0, nx: 0, ny: 0, nz: 0 };
+  const _cf = new T.Vector3(), _cf0 = new T.Vector3();     // bocca della canna in questo sotto-passo, e a fine fotogramma prima
+  const _cBody = [];                                     // contatti del rampino in questo sotto-passo
+  for (let i = 0; i < 40; i++) _cBody.push({ r: new T.Vector3(), n: new T.Vector3(), lam: 0, mu: 0 });
+
+  function chainAlloc() {
+    const A = anchor, C = chain, N = A.maxN;
+    if (C.V && C.V.length === N * 3) return;
+    C.V = new Float32Array(N * 3);
+    C.gap = new Float32Array(N * 2);                     // distanza sicura: nodo i → 2i, metà tratto i…i+1 → 2i+1
+    C.D = new Float64Array(N + 1); C.E = new Float64Array(N + 1); C.F = new Float64Array(N + 1);
+    C.nrm = new Float32Array((N + 1) * 3); C.len = new Float32Array(N + 1); C.rest = new Float32Array(N + 1); C.act = new Uint8Array(N + 1);
+  }
+
+  /* ---------- distanza dalle superfici ---------- */
+  // ellissoide: distanza approssimata al primo ordine (esatta sulla pelle)
+  function chEll(px, py, pz, ax, ay, az, o) {
+    const x = px / ax, y = py / ay, z = pz / az, k0 = chL3(x, y, z) || 1e-6;
+    const gx = x / ax, gy = y / ay, gz = z / az, k1 = chL3(gx, gy, gz) || 1e-6;
+    o.d = k0 * (k0 - 1) / k1;
+    o.nx = gx / k1; o.ny = gy / k1; o.nz = gz / k1;
+  }
+  // un pezzo delle hitbox vere (HB, 15e2_2)
+  function chPrim(e, p, o) {
+    if (e.k === 1) {
+      const ax = e.b.x - e.a.x, ay = e.b.y - e.a.y, az = e.b.z - e.a.z;
+      let u = ((p.x - e.a.x) * ax + (p.y - e.a.y) * ay + (p.z - e.a.z) * az) / (ax * ax + ay * ay + az * az || 1e-9);
+      u = u < 0 ? 0 : u > 1 ? 1 : u;
+      const dx = p.x - e.a.x - ax * u, dy = p.y - e.a.y - ay * u, dz = p.z - e.a.z - az * u, d = chL3(dx, dy, dz) || 1e-6;
+      o.d = d - e.r0 - (e.r1 - e.r0) * u; o.nx = dx / d; o.ny = dy / d; o.nz = dz / d;
+      return;
+    }
+    _cx.copy(p).sub(e.c).applyQuaternion(e.qi);
+    if (e.k === 0) chEll(_cx.x, _cx.y, _cx.z, e.ax, e.ay, e.az, o);
+    else if (e.k === 2) {
+      const fx = chAbs(_cx.x) - e.ax, fy = chAbs(_cx.y) - e.ay, fz = chAbs(_cx.z) - e.az;
+      const sx = _cx.x < 0 ? -1 : 1, sy = _cx.y < 0 ? -1 : 1, sz = _cx.z < 0 ? -1 : 1;
+      if (fx > 0 || fy > 0 || fz > 0) {
+        const mx = chMax(fx, 0), my = chMax(fy, 0), mz = chMax(fz, 0), d = chL3(mx, my, mz) || 1e-6;
+        o.d = d; o.nx = sx * mx / d; o.ny = sy * my / d; o.nz = sz * mz / d;
+      } else if (fx >= fy && fx >= fz) { o.d = fx; o.nx = sx; o.ny = o.nz = 0; }
+      else if (fy >= fz) { o.d = fy; o.ny = sy; o.nx = o.nz = 0; }
+      else { o.d = fz; o.nz = sz; o.nx = o.ny = 0; }
+    } else {
+      const rho = chL2(_cx.x, _cx.y) || 1e-6, k = 1 - e.ax / rho;
+      const dx = _cx.x * k, dy = _cx.y * k, dz = _cx.z, d = chL3(dx, dy, dz) || 1e-6;
+      o.d = d - e.r0; o.nx = dx / d; o.ny = dy / d; o.nz = dz / d;
+    }
+    _cx.set(o.nx, o.ny, o.nz).applyQuaternion(e.q);
+    o.nx = _cx.x; o.ny = _cx.y; o.nz = _cx.z;
+  }
+  // corpo del Kraken nella boss: testa e gonna, due sfere come per le cannonate (n = normale)
+  function chKraken(p, n) {
+    if (!finale.active || finale.krakenHP <= 0 || !giantOcto || !giantOcto.visible) return 9;
+    const a = p.distanceTo(krakenTargetWorld(_cw)) - 2.3, b = p.distanceTo(giantOcto.localToWorld(_cs.set(0, 1.05, 0))) - 2.2;
+    n.copy(p).sub(a < b ? _cw : _cs).normalize();
+    return chMin(a, b);
+  }
+  // superficie più vicina al punto p (mondo): distanza, normale uscente, gruppo → _cO.
+  // body: il rampino vede la murata liscia (senza il labbro del capo di banda, dove
+  // i ganci resterebbero appesi per sempre)
+  function chDist(p, body) {
+    const O = _cO;
+    O.d = 9; O.g = "";
+    const take = (g) => { if (_cT.d < O.d) { O.d = _cT.d; O.nx = _cT.nx; O.ny = _cT.ny; O.nz = _cT.nz; O.g = g; } };
+    // barca, nel suo riferimento
+    _cx.copy(p).applyMatrix4(_bInv);
+    const bx = chMax(0, chAbs(_cx.x) - 2.3), by = chMax(0, _cx.y - 1.2, -1.05 - _cx.y), bz = chMax(0, _cx.z - 3.45, -3.8 - _cx.z);
+    const box = chL3(bx, by, bz);
+    if (box > 0.25) O.d = chMin(O.d, box);
+    else {
+      armBoatSDF(_cx.x, _cx.y, _cx.z);
+      _cT.d = _armG.d; _cn.set(_armG.x, _armG.y, _armG.z);
+      if (body) {
+        const sw = armPolySD(_armWallPoly, _cx.x, _cx.z), sg = sw < 0 ? -1 : 1;
+        armExtrude(chAbs(sw) - 0.075, _armPG.x * sg, _armPG.z * sg, _cx.y, 0.16, 0.62, _armG2);
+        if (_armG2.d < _cT.d) { _cT.d = _armG2.d; _cn.set(_armG2.x, _armG2.y, _armG2.z); }
+      }
+      _cn.applyQuaternion(_bq);
+      _cT.nx = _cn.x; _cT.ny = _cn.y; _cT.nz = _cn.z;
+      take("boat");
+    }
+    if (p.z > -1.2) { O.d = chMin(O.d, chMax(0.3, p.z + 1.6)); return O.d; }   // qui c'è solo la barca
+    if (ROCK.on) {
+      const dx = p.x - ROCK.x, dz = p.z + ROCK.z, r = chL2(dx, dz) || 1e-6, a = r - ROCK.rw, b = p.y - ROCK.y;
+      if (a > 0 && b > 0) { const d = chL2(a, b) || 1e-6; _cT.d = d; _cT.nx = dx / r * a / d; _cT.ny = b / d; _cT.nz = dz / r * a / d; }
+      else if (a > b) { _cT.d = a; _cT.nx = dx / r; _cT.ny = 0; _cT.nz = dz / r; }
+      else { _cT.d = b; _cT.nx = 0; _cT.ny = 1; _cT.nz = 0; }
+      take("rock");
+    }
+    if (whaleGroup && whaleGroup.visible) {
+      // pelle vera: corpo e testa col rollio della balena (ancSkinFrames, 15e2_3)
+      for (let i = 0; i < 2; i++) {
+        const s = _skS[i];
+        if (!s.x) continue;
+        _cx.copy(p).sub(_skC[i]).applyQuaternion(_skQ[i]);
+        chEll(_cx.x, _cx.y, _cx.z, s.x, s.y, s.z, _cT);
+        _cn.set(_cT.nx, _cT.ny, _cT.nz).applyQuaternion(_cq.copy(_skQ[i]).invert());
+        _cT.nx = _cn.x; _cT.ny = _cn.y; _cT.nz = _cn.z;
+        take("whale");
+      }
+      if (!finale.active && octoBarrel && octoBarrel.intact.visible) for (const top of [false, true]) {
+        barrelBodyWorld(_eW, top);
+        const k = top ? 0.28 : 0.27, h = top ? 0.28 : 0.34;
+        chEll(p.x - _eW.x, p.y - _eW.y, p.z - _eW.z, k, h, k, _cT);
+        take("whale");
+      }
+      if (HB.ok) for (const G of HB.groups) {
+        if (!G.on) continue;
+        const far = p.distanceTo(G.c) - G.R;
+        if (far > 0.3) { O.d = chMin(O.d, far); continue; }
+        const it = G.items;
+        let skip = 9;                                    // i pezzi scartati stanno almeno a questa distanza
+        for (let i = 0; i < it.length; i++) {
+          const e = it[i].e;
+          if (!e.on) continue;
+          const dx = p.x - e.c.x, dy = p.y - e.c.y, dz = p.z - e.c.z, m = chMin(O.d, 0.3), q = e.bound + m, d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 > q * q) { if (skip > m) skip = chMin(skip, chSqrt(d2) - e.bound); continue; }
+          chPrim(e, p, _cT);
+          take("whale");
+        }
+        O.d = chMin(O.d, skip);
+      }
+    }
+    _cT.d = chKraken(p, _cx);
+    if (_cT.d < O.d) { _cT.nx = _cx.x; _cT.ny = _cx.y; _cT.nz = _cx.z; take("rock"); }
+    return O.d;
+  }
+  // di quanto si è mossa la superficie sotto p in questo fotogramma (barca o balena)
+  function chSurf(p, g, k, out) {
+    if (g === "boat") return out.copy(p).applyMatrix4(_boD).sub(p).multiplyScalar(k);
+    if (g === "whale" && chain.whOk) return out.copy(p).applyMatrix4(chain.whD).sub(p).multiplyScalar(k);
+    return out.set(0, 0, 0);
+  }
+
+  /* ---------- lunghezza: la catena esce e rientra dalla canna ---------- */
+  function chShift(from, to, count) {
+    const A = anchor, C = chain;
+    A.X.copyWithin(to * 3, from * 3, (from + count) * 3);
+    A.P.copyWithin(to * 3, from * 3, (from + count) * 3);
+    C.V.copyWithin(to * 3, from * 3, (from + count) * 3);
+    C.gap.copyWithin(to * 2, from * 2, (from + count) * 2);
+  }
+  function chPay(amount) {
+    const A = anchor, X = A.X, V = chain.V, S = ANC.SEG;
+    A.firstLen += amount;
+    while (A.firstLen > S * 1.15 && A.n < A.maxN - 1) {
+      chShift(1, 2, A.n - 1);
+      A.n++;
+      A.firstLen -= S;
+      // il tratto nuovo esce dalla canna verso il resto della catena, con la sua velocità
+      const e = A.n > 2 ? 6 : 0;
+      if (A.n > 2) _cs.set(X[6] - X[0], X[7] - X[1], X[8] - X[2]); else ancRingWorld(_cs).sub(_cf);
+      _cs.normalize();
+      X[3] = X[0] + _cs.x * A.firstLen; X[4] = X[1] + _cs.y * A.firstLen; X[5] = X[2] + _cs.z * A.firstLen;
+      A.P[3] = X[3]; A.P[4] = X[4]; A.P[5] = X[5];
+      V[3] = V[e]; V[4] = V[e + 1]; V[5] = V[e + 2];
+      chain.gap[0] = chain.gap[1] = chain.gap[2] = chain.gap[3] = 0;
+    }
+  }
+  function chHaul(amount) {
+    const A = anchor, S = ANC.SEG;
+    A.firstLen -= amount;
+    while (A.firstLen < S * 0.15 && A.n > 2) {
+      chShift(2, 1, A.n - 2);
+      A.n--;
+      A.firstLen += S;
+      chain.gap[0] = chain.gap[1] = 0;
+    }
+    if (A.firstLen < 0.01) A.firstLen = 0.01;
+  }
+  // catena nuova, dritta fra la canna e l'anello (il colpo parte)
+  function chStart() {
+    const A = anchor, C = chain;
+    chainAlloc();
+    A.n = 2; A.firstLen = 0.02;
+    _cf.copy(_aFair); _cf0.copy(_aFair);
+    for (let i = 0; i < 2; i++) chainSet(i, _aFair.x, _aFair.y, _aFair.z);
+    C.V.fill(0); C.gap.fill(0);
+    C.t = C.v = C.pull = C.stuck = C.free = 0; C.mul = 1; C.slide = 0;
+  }
+
+  /* ---------- trazione: tutti i tratti insieme ---------- */
+  function chBodyW(r, n) {
+    const A = anchor;
+    _cw.crossVectors(r, n).applyQuaternion(_aqi.copy(A.q).invert());
+    return 1 / CH.M + _cw.x * _cw.x / CH.I[0] + _cw.y * _cw.y / CH.I[1] + _cw.z * _cw.z / CH.I[2];
+  }
+  function chBodyPush(imp, r) {
+    const A = anchor;
+    A.pos.addScaledVector(imp, 1 / CH.M);
+    _cw.crossVectors(r, imp).applyQuaternion(_aqi.copy(A.q).invert());
+    _cw.x /= CH.I[0]; _cw.y /= CH.I[1]; _cw.z /= CH.I[2];
+    _cw.applyQuaternion(A.q);
+    ancRot(A.q, _cw.x, _cw.y, _cw.z, 1);
+  }
+  // free = il rampino è libero (corpo rigido); pin0 = primo nodo inchiodato al palo.
+  // Ritorna la spinta sul primo tratto (÷h² = tiro alla canna, N)
+  function chTension(pin0, free, its) {
+    const A = anchor, C = chain, X = A.X, n = A.n, S = ANC.SEG, R = C.rest, D = C.D, E = C.E, F = C.F, N = C.nrm, act = C.act;
+    const wn = 1 / (CH.LIN_M * S), m = pin0 < n ? pin0 : n;        // tratto c: nodo c → nodo c+1 (c+1 = n: anello)
+    let first = 0;
+    for (let it = 0; it < its; it++) {
+      ancRingWorld(_cr);
+      for (let c = 0; c < m; c++) {
+        const a = c * 3, b = a + 3, ring = c + 1 === n;
+        const dx = (ring ? _cr.x : X[b]) - X[a], dy = (ring ? _cr.y : X[b + 1]) - X[a + 1], dz = (ring ? _cr.z : X[b + 2]) - X[a + 2];
+        const d = chL3(dx, dy, dz) || 1e-9;
+        N[a] = dx / d; N[a + 1] = dy / d; N[a + 2] = dz / d;
+        C.len[c] = d - R[c];
+        act[c] = C.len[c] > 0 ? 1 : 0;
+      }
+      let wr = 0;
+      if (m === n && free) {
+        _ar.copy(A.ring).applyQuaternion(A.q);
+        wr = chBodyW(_ar, _cn.set(N[(n - 1) * 3], N[(n - 1) * 3 + 1], N[(n - 1) * 3 + 2]));
+      }
+      const wAt = (i) => (i === 0 ? 0 : i === n ? wr : i >= pin0 ? 0 : wn);
+      // chi risulterebbe "spingere" si allenta e si risolve di nuovo
+      for (let pass = 0; pass < 6; pass++) {
+        let any = false;
+        for (let c = 0; c < m; c++) {
+          if (!act[c]) { D[c] = 1; E[c] = 0; F[c] = 0; continue; }
+          any = true;
+          let diag = wAt(c) + wAt(c + 1) + 1e-6, f = C.len[c];
+          if (c > 0 && act[c - 1]) {
+            const a = c * 3, off = -wAt(c) * (N[a] * N[a - 3] + N[a + 1] * N[a - 2] + N[a + 2] * N[a - 1]);
+            const k = off / D[c - 1];
+            diag -= k * off; f -= k * F[c - 1];
+            E[c - 1] = off;
+          } else if (c > 0) E[c - 1] = 0;
+          D[c] = diag; F[c] = f;
+        }
+        if (!any) return first;
+        let neg = false;
+        E[m - 1] = 0;
+        for (let c = m - 1; c >= 0; c--) {
+          if (!act[c]) continue;
+          F[c] = (F[c] - (c + 1 < m && act[c + 1] ? E[c] * F[c + 1] : 0)) / D[c];
+          if (F[c] < 0) { act[c] = 0; F[c] = 0; neg = true; }
+        }
+        if (!neg) break;
+      }
+      for (let c = 0; c < m; c++) {
+        if (!act[c]) continue;
+        const a = c * 3, l = F[c], wa = wAt(c) * l, wb = c + 1 === n ? 0 : wAt(c + 1) * l;
+        X[a] += N[a] * wa; X[a + 1] += N[a + 1] * wa; X[a + 2] += N[a + 2] * wa;
+        if (wb) { X[a + 3] -= N[a] * wb; X[a + 4] -= N[a + 1] * wb; X[a + 5] -= N[a + 2] * wb; }
+        else if (c + 1 === n && wr) chBodyPush(_cImp.set(-N[a] * l, -N[a + 1] * l, -N[a + 2] * l), _ar);
+      }
+      first += act[0] ? F[0] : 0;
+    }
+    // rifinitura: i tratti che erano laschi e si sono appena tesi (una passata avanti e una indietro)
+    if (m === n && !free) ancRingWorld(_cr);
+    for (let k = 0; k < 2 * m; k++) {
+      const c = k < m ? k : 2 * m - 1 - k, a = c * 3, ring = c + 1 === n;
+      if (ring && free) continue;
+      const dx = (ring ? _cr.x : X[a + 3]) - X[a], dy = (ring ? _cr.y : X[a + 4]) - X[a + 1], dz = (ring ? _cr.z : X[a + 5]) - X[a + 2];
+      const d = chL3(dx, dy, dz), e = d - R[c];
+      const wa = c > 0 && c < pin0 ? 1 : 0, wb = !ring && c + 1 < pin0 ? 1 : 0;
+      if (e <= 0 || wa + wb === 0) continue;
+      const f = e / (d * (wa + wb));
+      if (wa) { X[a] += dx * f; X[a + 1] += dy * f; X[a + 2] += dz * f; }
+      if (wb) { X[a + 3] -= dx * f; X[a + 4] -= dy * f; X[a + 5] -= dz * f; }
+    }
+    return first;
+  }
+
+  /* ---------- contatti della catena ---------- */
+  // campione k (nodo i, o metà fra i e i+1): spinto fuori e frenato dall'attrito
+  function chTouch(i, mid, pin0, sub) {
+    const A = anchor, C = chain, X = A.X, P = A.P, k = i * 3, gi = i * 2 + (mid ? 1 : 0);
+    const wa = i > 0 && i < pin0 ? 1 : 0, wb = mid && i + 1 < pin0 ? 1 : 0;
+    if (!wa && !wb) return;
+    if (mid) _cp.set((X[k] + X[k + 3]) / 2, (X[k + 1] + X[k + 4]) / 2, (X[k + 2] + X[k + 5]) / 2);
+    else _cp.set(X[k], X[k + 1], X[k + 2]);
+    const d = chDist(_cp, false) - CH.R;
+    if (d > 0) { C.gap[gi] = d; return; }
+    C.gap[gi] = 0;
+    const O = _cO, pen = -d, f = mid ? 2 / (wa + wb) : 1;          // metà tratto: si muovono i due capi
+    // spostamento rispetto alla superficie in questo sotto-passo
+    if (mid) _ct.set(_cp.x - (P[k] + P[k + 3]) / 2, _cp.y - (P[k + 1] + P[k + 4]) / 2, _cp.z - (P[k + 2] + P[k + 5]) / 2);
+    else _ct.set(_cp.x - P[k], _cp.y - P[k + 1], _cp.z - P[k + 2]);
+    _ct.sub(chSurf(_cp, O.g, sub, _cs));
+    const vn = _ct.x * O.nx + _ct.y * O.ny + _ct.z * O.nz;
+    _ct.x -= vn * O.nx; _ct.y -= vn * O.ny; _ct.z -= vn * O.nz;
+    const vt = _ct.length(), lim = (CH.MU[O.g] || 0.4) * pen * C.mul;
+    const fr = vt > 1e-9 ? chMin(1, lim / vt) : 0;
+    const dx = O.nx * pen - _ct.x * fr, dy = O.ny * pen - _ct.y * fr, dz = O.nz * pen - _ct.z * fr;
+    // uscita da una compenetrazione profonda: si sposta ma non prende velocità
+    const pop = chMax(0, pen - chMax(CH.VPOP * CH.H, -vn));
+    for (let e = 0; e < 2; e++) {
+      if (!(e ? wb : wa)) continue;
+      const j = k + e * 3;
+      X[j] += dx * f; X[j + 1] += dy * f; X[j + 2] += dz * f;
+      if (pop > 0) { P[j] += O.nx * pop * f; P[j + 1] += O.ny * pop * f; P[j + 2] += O.nz * pop * f; }
+    }
+  }
+
+  /* ---------- un sotto-passo ---------- */
+  // mode: free = rampino corpo libero; altrimenti è guidato (volo, giro del palo, agganciato)
+  function chStep(h, pin0, free, sub) {
+    const A = anchor, C = chain, X = A.X, P = A.P, V = C.V, n = A.n, S = ANC.SEG;
+    // --- previsione ---
+    X[0] = P[0] = _cf.x; X[1] = P[1] = _cf.y; X[2] = P[2] = _cf.z;
+    const air = chExp(-CH.AIR * h), wat = chExp(-CH.WATER * h);
+    for (let i = 1; i < chMin(n, pin0); i++) {
+      const k = i * 3, wet = X[k + 1] < 0, f = wet ? wat : air;
+      V[k] *= f; V[k + 1] = (V[k + 1] - ANC.G * (wet ? 0.87 : 1) * h) * f; V[k + 2] *= f;
+      P[k] = X[k]; P[k + 1] = X[k + 1]; P[k + 2] = X[k + 2];
+      X[k] += V[k] * h; X[k + 1] += V[k + 1] * h; X[k + 2] += V[k + 2] * h;
+    }
+    if (free) {
+      const wet = chMin(1, chMax(0, 0.5 - A.pos.y / 0.25)), f = chExp(-(0.1 + CH.WATER * wet) * h);
+      A.v.y -= ANC.G * (1 - wet / 7.8) * h;
+      A.v.multiplyScalar(f); A.w.multiplyScalar(chExp(-(0.6 + CH.WATER * wet) * h));
+      A.pPrev.copy(A.pos); A.qPrev.copy(A.q);
+      A.pos.addScaledVector(A.v, h);
+      ancRot(A.q, A.w.x, A.w.y, A.w.z, h);
+    }
+    // --- trazione ---
+    // un tratto tirato oltre misura da un contatto non scatta indietro come un elastico
+    for (let c = 0; c < n; c++) {
+      const k = c * 3, L = c ? S : A.firstLen, last = c + 1 === n;
+      if (last) _cr.copy(A.ring).applyQuaternion(free ? A.qPrev : A.q).add(free ? A.pPrev : A.pos);
+      const d = chL3((last ? _cr.x : P[k + 3]) - P[k], (last ? _cr.y : P[k + 4]) - P[k + 1], (last ? _cr.z : P[k + 5]) - P[k + 2]);
+      C.rest[c] = free ? chMax(L, chMin(d - (c ? 0 : C.v * h) - CH.VFIX * h, L * 1.25)) : L;
+    }
+    const pull = chTension(pin0, free, 2) / (h * h);
+    C.pull += (pull - C.pull) * chMin(1, h * 20);
+    // una catena non si ripiega su sé stessa oltre un certo angolo
+    const lo = CH.BEND * S;
+    for (let i = 1; i < chMin(n, pin0) - 1; i++) {
+      const a = (i - 1) * 3, b = (i + 1) * 3;
+      const dx = X[b] - X[a], dy = X[b + 1] - X[a + 1], dz = X[b + 2] - X[a + 2], d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 >= lo * lo || d2 < 1e-12 || i === 1) continue;
+      const d = chSqrt(d2);
+      const c = (lo - d) / d * 0.15;
+      X[a] -= dx * c; X[a + 1] -= dy * c; X[a + 2] -= dz * c;
+      X[b] += dx * c; X[b + 1] += dy * c; X[b + 2] += dz * c;
+    }
+    // --- contatti della catena: si guardano solo i punti che possono toccare ---
+    for (let i = 0; i < chMin(n, pin0); i++) {
+      const k = i * 3, g = i * 2, mv = chL3(X[k] - P[k], X[k + 1] - P[k + 1], X[k + 2] - P[k + 2]);
+      if (i > 0 && (C.gap[g] -= mv) <= 0) chTouch(i, false, pin0, sub);
+      if (i + 1 >= n) continue;
+      const mw = chL3(X[k + 3] - P[k + 3], X[k + 4] - P[k + 4], X[k + 5] - P[k + 5]);
+      if ((C.gap[g + 1] -= chMax(mv, mw)) > 0) continue;
+      const near = C.gap[g] - S * 0.52;            // il nodo accanto è lontano da tutto: lo è anche la metà tratto
+      if (i > 0 && near > 0.02) C.gap[g + 1] = near; else chTouch(i, true, pin0, sub);
+    }
+    // --- velocità, e sfregamento fra maglie vicine ---
+    const vmax = free ? CH.VNODE : 60, rub = chMin(0.45, CH.RUB * h);
+    for (let i = 1; i < chMin(n, pin0); i++) {
+      const k = i * 3;
+      let vx = (X[k] - P[k]) / h, vy = (X[k + 1] - P[k + 1]) / h, vz = (X[k + 2] - P[k + 2]) / h;
+      const s = chL3(vx, vy, vz);
+      if (s > vmax) { const f = vmax / s; vx *= f; vy *= f; vz *= f; }
+      V[k] = vx; V[k + 1] = vy; V[k + 2] = vz;
+    }
+    for (let i = 2; i < chMin(n, pin0) - 1; i++) {
+      const k = i * 3;
+      for (let e = 0; e < 3; e++) V[k + e] += ((V[k + e - 3] + V[k + e + 3]) / 2 - V[k + e]) * rub;
+    }
+    if (free) chBodyStep(h, sub);
+  }
+
+  /* ---------- rampino: contatti e velocità ---------- */
+  function chBodyStep(h, sub) {
+    const A = anchor, C = chain;
+    let nc = 0;
+    if (C.free < 2 && chDist(A.pos, true) < 0.36) {
+      for (const pt of A.pts) {
+        _ar.copy(pt.l).applyQuaternion(A.q);
+        _cp.copy(A.pos).add(_ar);
+        const d = chDist(_cp, true) - pt.r;
+        if (d >= 0 || nc >= _cBody.length) continue;
+        const O = _cO, c = _cBody[nc++], pen = -d;
+        c.n.set(O.nx, O.ny, O.nz);
+        c.r.copy(_ar).addScaledVector(c.n, -pt.r);
+        // velocità d'urto (suono) prima di fermarlo
+        _cs.copy(pt.l).applyQuaternion(A.qPrev).add(A.pPrev);
+        _ct.copy(_cp).sub(_cs).sub(chSurf(_cp, O.g, sub, _cs));
+        const vn = _ct.dot(c.n);
+        if (-vn / h > A.impact) { A.impact = -vn / h; C.group = O.g; }
+        const lam = pen / chBodyW(c.r, c.n);
+        chBodyPush(_cImp.copy(c.n).multiplyScalar(lam), c.r);
+        const pop = chMax(0, pen - chMax(CH.VPOP * h, -vn));
+        if (pop > 0) A.pPrev.addScaledVector(c.n, pop);
+        // attrito
+        _ct.addScaledVector(c.n, -vn);
+        const vt = _ct.length(), mu = (CH.MU_B[O.g] || 0.4) * C.mul;
+        if (vt > 1e-8 && mu > 0) {
+          _ct.multiplyScalar(1 / vt);
+          chBodyPush(_ct.multiplyScalar(-chMin(mu * lam, vt / chBodyW(c.r, _ct))), c.r);
+        }
+      }
+    }
+    A.v.copy(A.pos).sub(A.pPrev).multiplyScalar(1 / h);
+    _aq.copy(A.qPrev).invert().premultiply(A.q);
+    const sg = _aq.w < 0 ? -2 / h : 2 / h;
+    A.w.set(_aq.x * sg, _aq.y * sg, _aq.z * sg);
+    if (nc) { A.v.multiplyScalar(chExp(-0.6 * h)); A.w.multiplyScalar(chExp(-5 * h)); }
+    if (A.v.lengthSq() > 900) A.v.setLength(30);
+    if (A.w.lengthSq() > 400) A.w.setLength(20);
+  }
+
+/* ▼ continua in 15e6-boat-chain_2.js */
+/* ▲ seguito di 15e6-boat-chain.js (parte 2/2): stesso scope, non è un file a sé */
+  /* =========================================================
+     COLPO, RIAVVOLGIMENTO, INFILATA IN CANNA, CATENA AGGANCIATA
+     ---------------------------------------------------------
+     Un fotogramma per ogni stato del rampino (anchor.gun, 15e4_2):
+       "shot"  chShot   il ferro vola dritto, la catena gli corre dietro dal tamburo
+       "back"  chBack   a vuoto: cade, poi il verricello lo trascina (tutto fisica)
+       "in"    chInsert arrivato alla bocca: l'anello rientra nella canna, il fuso
+                        si raddrizza e scivola in posa di riposo
+       null    chTow    giro attorno al palo e poi agganciato: la catena resta tesa
+     ========================================================= */
+  const _boD = new T.Matrix4(), _chMt = new T.Matrix4(), _chA = new T.Vector3(), _chB = new T.Vector3();
+  const _chR0 = new T.Vector3(), _chV0 = new T.Vector3(), _chQ0 = new T.Quaternion(), _chQ1 = new T.Quaternion();
+
+  // inizio fotogramma: di quanto si sono mosse barca e balena, forme pronte (updateAnchor, 15e2_2)
+  function chFrame(boatMoved) {
+    const C = chain;
+    chainAlloc();
+    armBoatPolys();
+    if (boatMoved) _boD.copy(_bD); else _boD.identity();
+    let shift = _chA.set(2, 0.5, -3.5).applyMatrix4(_bM).distanceTo(_chB.copy(_chA).applyMatrix4(_chMt.copy(_boD).invert()));
+    if (whaleGroup && whaleGroup.visible) {
+      whaleGroup.updateMatrixWorld(true);
+      ancSkinFrames();
+      if (C.whOk) {
+        C.whD.copy(C.whPrev).invert().premultiply(whaleGroup.matrixWorld);
+        _chA.set(2, 1, 1).applyMatrix4(whaleGroup.matrixWorld);
+        shift += _chA.distanceTo(_chB.set(2, 1, 1).applyMatrix4(C.whPrev));
+      }
+      C.whPrev.copy(whaleGroup.matrixWorld);
+      C.whOk = true;
+    } else C.whOk = false;
+    // le superfici si sono avvicinate al massimo di tanto: i punti lontani restano da non guardare
+    for (let i = 0; i < anchor.n * 2; i++) C.gap[i] -= shift + 0.004;
+  }
+  const chSubs = (dt) => chMax(1, Math.ceil(dt / CH.H - 1e-6));
+
+  // la canna si sposta (rinculo, mira, onde) un pezzetto per sotto-passo: a scatti darebbe strattoni finti
+  function chMouth(k, n) {
+    _cf.lerpVectors(_cf0, _aFair, (k + 1) / n);
+    if (k + 1 >= n) _cf0.copy(_aFair);
+  }
+
+  /* ---------- il colpo ---------- */
+  // ritorna "pole" (preso il palo), "miss" (a vuoto) o "" (ancora in volo)
+  function chShot(dt) {
+    const A = anchor, C = chain, S = harpCtl.shot, n = chSubs(dt), h = dt / n;
+    let end = "";
+    A.q.copy(S.q);
+    C.mul = 0;                                         // a quella velocità l'attrito strapperebbe la catena
+    for (let k = 0; k < n && !end; k++) {
+      chMouth(k, n);
+      S.s += CANNONBALL_SPEED * h;
+      if (S.pole >= 0 && S.s >= S.pole) { S.s = S.pole; end = "pole"; }
+      A.pos.copy(S.o).addScaledVector(S.d, S.s);
+      if (S.pole < 0) end = chHit(S);
+      A.pPrev.copy(A.pos); A.qPrev.copy(A.q);
+      ancRingWorld(_chA);
+      const need = _cf.distanceTo(_chA) * 1.003 + 0.02 - chainTotal();
+      if (need > 0) chPay(need);
+      chStep(h, A.n, false, 1 / n);
+    }
+    _cf0.copy(_cf);
+    return end;
+  }
+  // il ferro in volo tocca qualcosa? Gli dà il rimbalzo e ritorna "miss"
+  function chHit(S) {
+    const A = anchor, sp = CANNONBALL_SPEED;
+    if (A.pos.y < 0.03) {
+      // in acqua: si pianta e affonda
+      A.v.copy(S.d).multiplyScalar(sp * 0.10); A.v.y = chMax(A.v.y, -2.5);
+      A.w.set(2.5, 0.8, -1.5);
+      spawnSparks(A.pos.x, 0.05, -A.pos.z, 30, true);
+      return "miss";
+    }
+    if (crabTouched(A.pos)) {
+      // granchio a pezzi (15e5): il ferro gli passa attraverso e ricade
+      crabShatter(A.pos, S.d);
+      A.v.copy(S.d).multiplyScalar(4); A.v.y += 1.2;
+      A.w.set(-4, 1.5, 2);
+      return "miss";
+    }
+    // (il timone è fuori: la canna ci spara sopra di un palmo)
+    const env = S.s > 0.3 && ancEnv(A.pos, 0.06, true) > 0;
+    if (env) _chA.set(_env.nx, _env.ny, _env.nz);
+    if (env || chKraken(A.pos, _chA) < 0.06) {
+      const dn = S.d.dot(_chA);
+      A.v.copy(S.d).addScaledVector(_chA, -dn).multiplyScalar(sp * 0.08).addScaledVector(_chA, 2.4);
+      A.w.crossVectors(_chA, S.d).multiplyScalar(7);
+      spawnSparks(A.pos.x, A.pos.y, -A.pos.z, 12, false);
+      AudioFX.playRim(0.55);
+      return "miss";
+    }
+    if (S.s >= HGUN.RANGE) {
+      // finita la catena sul tamburo: strattone, e cade
+      A.v.copy(S.d).multiplyScalar(-1.5);
+      A.w.set(3, 0, 1);
+      return "miss";
+    }
+    return "";
+  }
+
+  /* ---------- riavvolto dal verricello ---------- */
+  // comincia (A.v e A.w: con che velocità è rimasto)
+  function chBackStart() {
+    const A = anchor, C = chain;
+    if (!C.V || A.n < 2) chStart();
+    C.t = C.v = C.pull = C.stuck = C.free = 0; C.mul = 1; C.slide = 0;
+    C.last = chainTotal();
+    C.gap.fill(0);
+    // i ganci entrati nella superficie all'istante dell'urto tornano fuori
+    for (let k = 0; k < 4; k++) {
+      let pen = 0;
+      for (const pt of A.pts) {
+        const d = chDist(_chA.copy(pt.l).applyQuaternion(A.q).add(A.pos), true) - pt.r;
+        if (-d > pen) { pen = -d; _chB.set(_cO.nx, _cO.ny, _cO.nz); }
+      }
+      if (pen < 0.002) break;
+      A.pos.addScaledVector(_chB, chMin(pen, 0.12));
+    }
+    A.pPrev.copy(A.pos); A.qPrev.copy(A.q);
+    // il tamburo si frena: la catena in corsa perde quasi tutta la velocità
+    for (let i = 0; i < A.n * 3; i++) C.V[i] *= 0.08;
+  }
+  // true = l'anello è arrivato alla canna
+  function chBack(dt) {
+    const A = anchor, C = chain, n = chSubs(dt), h = dt / n;
+    C.t += dt;
+    A.impact = 0;
+    const tot = chainTotal();
+    const want = C.t < CH.WAIT ? 0 : chMin(CH.VMAX, CH.V0 + CH.VK * chMax(0, tot - 4));
+    const top = CH.PULL + CH.PULL_M * chMax(0, tot - 4);
+    for (let k = 0; k < n; k++) {
+      chMouth(k, n);
+      if (!want && C.pull > CH.SLIP) chPay(chMin(3, (C.pull - CH.SLIP) / 300) * h);
+      // tiro oltre metà del massimo: il tamburo rallenta fino a fermarsi
+      const v = want * chMin(1, chMax(0, 2 * (1 - C.pull / top)));
+      C.v += chMax(-60 * h, chMin(CH.ACC * h, v - C.v));
+      if (C.v > 0) chHaul(C.v * h);
+      chStep(h, A.n, true, 1 / n);
+    }
+    // impuntato? prima scivola senza attrito, poi si stacca da ciò che lo trattiene
+    if (want > 0) {
+      const prog = (tot - chainTotal()) / dt;
+      if (prog < want * 0.2) {
+        C.stuck += dt;
+        if (C.stuck > CH.STUCK_T) { C.free = chMin(2, C.free + 1); C.stuck = 0; C.mul = 0; }
+      } else {
+        C.stuck = 0;
+        if (C.free && (C.last -= dt) < -0.6) { C.free = 0; C.mul = 1; }
+      }
+      if (C.stuck) C.last = 0;
+    }
+    // tonfi del ferro su legno e pelle
+    A.sndCD = chMax(0, A.sndCD - dt);
+    if (A.impact > 1.0 && A.sndCD <= 0) {
+      if (C.group === "boat") AudioFX.playBoard(chMin(1, A.impact / 6) * 0.7); else AudioFX.playRim(chMin(0.4, A.impact / 10));
+      A.sndCD = 0.16;
+    }
+    return (A.n <= 2 && A.firstLen < ANC.SEG * 0.35) || C.t > 20;
+  }
+
+  /* ---------- dalla bocca alla posa di riposo ---------- */
+  function chInsertStart() {
+    const A = anchor, C = chain;
+    C.inT = 0; C.slide = 0;
+    harpoon.gun.updateWorldMatrix(true, false);
+    _chMt.copy(harpoon.gun.matrixWorld).invert();
+    ancRingWorld(_chR0);
+    _ar.copy(A.ring).applyQuaternion(A.q);
+    _chV0.crossVectors(A.w, _ar).add(A.v).transformDirection(_chMt).multiplyScalar(chMin(1.5, A.v.length()));
+    _chR0.applyMatrix4(_chMt);
+    harpoon.gun.getWorldQuaternion(_chQ0).invert().multiply(A.q);
+  }
+  // true = in canna
+  function chInsert(dt) {
+    const A = anchor, C = chain;
+    C.inT += dt;
+    const s = chMin(1, C.inT / CH.IN_T), K = 0.58, zL = HGUN.LOAD_Z + A.ring.length(), zM = -0.80;
+    harpoon.gun.updateWorldMatrix(true, false);
+    if (s < K) {
+      // l'anello esce da sotto, sale sull'asse davanti alla bocca; il fuso si raddrizza
+      const f = s / K, e = f * f * (3 - 2 * f), g = 1 - e;
+      _chA.set(0, -0.15, zM + 0.02);
+      _chB.copy(_chR0).multiplyScalar(g * g).addScaledVector(_chA, 2 * g * e);
+      _chB.z += zM * e * e;
+      _chB.addScaledVector(_chV0, C.inT * Math.exp(-9 * C.inT) * g);
+      _chQ1.copy(_chQ0).slerp(HARP_LOAD_Q, e);
+    } else {
+      const f = (s - K) / (1 - K);
+      C.slide = f * f * (3 - 2 * f);
+      _chB.set(0, 0, zM + (zL - zM) * C.slide);
+      _chQ1.copy(HARP_LOAD_Q);
+    }
+    harpoon.gun.getWorldQuaternion(A.q).multiply(_chQ1);
+    A.pos.copy(_chB.applyMatrix4(harpoon.gun.matrixWorld)).sub(_chA.copy(A.ring).applyQuaternion(A.q));
+    A.v.set(0, 0, 0); A.w.set(0, 0, 0);
+    chainSet(0, _aFair.x, _aFair.y, _aFair.z);
+    return s >= 1;
+  }
+
+  /* ---------- giro attorno al palo, poi agganciato ---------- */
+  function chTow(dt) {
+    const A = anchor, C = chain, toss = A.toss.ph !== null, K0 = A.las.Kfull;
+    if (!C.V || A.n < 2) chStart();
+    // tratto libero: dalla canna al primo nodo inchiodato sul palo (o all'anello)
+    const K = K0 ? chMax(1, chMin(K0, A.n - 2)) : 0;
+    if (K) lasPointWorld(ANC_LAS_D0 + (K - 1) * ANC.SEG, _chA); else ancRingWorld(_chA);
+    const free = _aFair.distanceTo(_chA), want = free * (toss ? 1.02 : CH.SAG) + CH.TOW + chMax(0, K - 1) * ANC.SEG;
+    C.mul = toss ? 0 : 1;
+    const n = chSubs(dt), h = dt / n;
+    let d = want - chainTotal();
+    if (d > 0) chPay(d); else d = chMax(d, -(toss ? 7 : 1.8) * dt);
+    lasPin();
+    const pin0 = A.n - A.las.K;
+    for (let i = pin0 * 3; i < A.n * 3; i++) C.V[i] = 0;
+    for (let k = 0; k < n; k++) {
+      chMouth(k, n);
+      if (d < -0.02 * dt) chHaul(-d / n);
+      chStep(h, A.n - A.las.K, false, 1 / n);
+    }
+  }
+  /* =========================================================
      REGIA & CHIUSURA DEL LIVELLO
      ---------------------------------------------------------
      Coda del modulo boatLevel: reset dello stato (resetFinale), il
@@ -53678,6 +55795,7 @@ const boatLevel = (function () {
     cannonCtl.phase = "off"; cannonCtl.blend = 0;
     cannonCtl.timer = 0; cannonCtl.reload = 0;
     cannonCtl.aimYaw = 0; cannonCtl.aimPitch = 0; cannonCtl.aiming = false; cannonCtl.moved = false;
+    harpReset();                       // spara arpioni a riposo (il rampino lo ricarica resetAnchor)
     resetCannonRecoil();               // canna, affusto e vampa a riposo
     game.cannonMode = false;
     if (ballMesh) ballMesh.visible = true;
@@ -53694,7 +55812,8 @@ const boatLevel = (function () {
       krakenUI.flashMesh.material.opacity = 0;
       drawKrakenBar();
     }
-    resetAnchor();                     // ancora e catena: via, ricadono sul ponte al prossimo update (inizio livello)
+    resetCrab();                       // granchio di nuovo intero (15e5)
+    resetAnchor();                     // ancora e catena: via, di nuovo in canna al prossimo update (inizio livello)
     tow.on = false; tow.k = 0;         // niente più rimorchio
     resetSwim();                       // balena di nuovo al largo, libera di nuotare
     clearKrakenDamage();               // ferite, monconi ed emolinfa: via tutto
@@ -53787,11 +55906,11 @@ const boatLevel = (function () {
   }
 
   function grabDown(p) {
-    // l'ANCORA (15e2) ha la precedenza sul timone
-    if (anchorGrabDown(p)) return true;
+    // tocco secco proprio sullo SPARA ARPIONI (15e4_2): ha la precedenza sul timone
+    if (harpPress(p, true)) return true;
     if (!helmWheel || !world.visible || cannonCtl.phase !== "off" || game.cannonMode) return false;
     const c = helmScreen();
-    if (!c.front || Math.hypot(p.x - c.x, p.y - c.y) > Math.max(HELM.GRAB_PX, c.r * HELM.GRAB_K)) return false;
+    if (!c.front || Math.hypot(p.x - c.x, p.y - c.y) > Math.max(HELM.GRAB_PX, c.r * HELM.GRAB_K)) return harpPress(p, false);
     sail.held = true; sail.w = 0;
     sail.target0 = sail.target; sail.wheel0 = sail.wheel;
     sail.lastA = angAt(c, p);
@@ -53799,7 +55918,7 @@ const boatLevel = (function () {
     return true;
   }
   function grabMove(p) {
-    if (anchorHeld()) { anchorGrabMove(p); return; }
+    if (harpPressed()) { harpPressMove(p); return; }
     if (!sail.held) return;
     const c = helmScreen();
     const a = angAt(c, p);
@@ -53812,12 +55931,13 @@ const boatLevel = (function () {
   }
   // il dito non voleva il timone ma la ruota delle palle (due dita, 09b2): torna com'era alla presa
   function grabUndo() {
+    harpUnpress();
     if (!sail.held) return;
     sail.held = false; sail.w = 0;
     sail.target = sail.target0; sail.wheel = sail.wheel0;
   }
-  function grabUp() {
-    if (anchorHeld()) { anchorGrabUp(); return; }
+  function grabUp(p) {
+    if (harpPressed()) { harpPressUp(p); return; }
     if (!sail.held) return;
     sail.held = false;
     wheelHist();
@@ -54004,6 +56124,7 @@ const boatLevel = (function () {
       // hitbox VERE di granchio e canestro nella posa di questo frame (15e2):
       // le usano la palla (collideBall, 15c) e ancora + catena
       hbUpdate();
+      updateCrabShards(dt);
     }
 
     // ---- polpo nel barile: respiro del mantello, sguardo, braccia molli ----
@@ -54026,7 +56147,10 @@ const boatLevel = (function () {
     // ---- barca danneggiata: scivola verso la posa (sbandamento/affondamento) ----
     updateBoatDamage(dt);
 
-    // ---- ancora con catena, da inizio livello (dopo la barca: ne segue la posa) ----
+    // ---- spara arpioni: mira, comandi e forme solide nella posa della barca (15e4) ----
+    updateHarpoon(dt);
+
+    // ---- rampino e catena dello spara arpioni, da inizio livello (dopo la barca: ne segue la posa) ----
     updateAnchor(dt);
 
     // ---- scoglio di Stakanov: schiuma al bordo, lampeggio rosso (15e3) ----
@@ -54125,14 +56249,18 @@ const boatLevel = (function () {
     // zoom della visuale ridotto del 15% (viewFov, 04-scene): campo più largo
     viewZoom: 0.85,
     // movimento: niente binario, la BARCA si guida col TIMONE (navigazione, sopra), anche nella boss fight
-    // + l'ANCORA, che si afferra e si lancia col dito (15e2)
-    grabDown, grabMove, grabUp, grabUndo, grabHeld: () => sail.held || anchorHeld(), helmHeld: () => sail.held,
+    // + lo SPARA ARPIONI, che si tocca per entrare nella sua visuale (15e4_2)
+    grabDown, grabMove, grabUp, grabUndo, grabHeld: () => sail.held || harpPressed(), helmHeld: () => sail.held,
     // potenziamenti volanti (10b): restano anche nella boss fight del Kraken;
     // si ritirano solo a Kraken morto (esplosione + premio: mazzafionda)
     powerupsBlocked: () => finale.active && finale.krakenHP <= 0,
     // camera + input della modalità cannone (usati dal loop e da 09-input)
     get kitDock() { return kitDockNow(); },   // STAKANOV (10d3): canestro dalla balena allo scoglio (15e3)
-    cameraOverride: cannonCameraOverride, cannonActive, cannonDown, cannonMove, cannonUp,
+    cameraOverride: (dt, t) => harpCameraOverride(dt, t) || cannonCameraOverride(dt, t),
+    cannonActive: () => harpActive() || cannonActive(),
+    cannonDown: (p) => (harpActive() ? harpDown(p) : cannonDown(p)),
+    cannonMove: (p) => (harpActive() ? harpMove(p) : cannonMove(p)),
+    cannonUp: (p) => (harpActive() ? harpUp(p) : cannonUp(p)),
     // mina del Kraken riusata dal garage (17-level-garage.js)
     buildKrakenMine, updateKrakenMines };
 })();
@@ -55922,6 +58050,41 @@ const shopLevel = (function () {
     DialogCam.release("carny");
   }
 
+  /* ---- ARRIVO DAL PORTALE FINALE DELLO SPAZIO (2026-12-26, richiesta utente) ----
+     Preso il portale celeste si arriva qui da soli (18-level-space_2) e il
+     giostraio attacca discorso senza che lo si tocchi: due battute, una alla
+     volta, ognuna si salta toccandola; primo piano su di lui fino all'ultima.
+     shopLevel.armEndTalk() un attimo prima di entrare; vale per quell'ingresso. */
+  const END_LINES = [
+    "You made it all the way to the end? You!?",
+    "Anyway, if you want to grab something, this is your last chance, kid. Make the most of it now."
+  ];
+  const END_DUR = END_LINES.map((s) => Math.max(4, s.split(/\s+/).length * 0.26 + 1.5));   // tempo di lettura (come 21-hub-9d)
+  const END_DELAY = 1.0;                      // s di negozio prima della prima battuta
+  const endTalk = { armed: false, line: -1, t: 0 };
+  function armEndTalk() { endTalk.armed = true; endTalk.line = -1; endTalk.t = 0; }
+  function nextEndLine() {
+    const E = endTalk, i = ++E.line;
+    E.t = 0;
+    if (i >= END_LINES.length) { E.armed = false; endCarnyTalk(); return; }
+    DialogCam.focus("carny", (out) => out.set(shopStall.cx, 1.65, shopStall.cashierZ), DialogCam.NPC);
+    Subtitles.say("carny", END_LINES[i], nextEndLine);
+    carnyManSay(END_LINES[i]);
+    Haptics.pulse(80);
+  }
+  function updateEndTalk(dt) {
+    const E = endTalk;
+    if (!E.armed || level.transitioning || game.menuOpen) return;
+    // finché non ha cominciato aspetta che schermo-inventario e altri dialoghi siano chiusi
+    if (E.line < 0 && (game.invOpen || fitHidden() || Subtitles.active())) return;
+    E.t += dt;
+    if (E.t >= (E.line < 0 ? END_DELAY : END_DUR[E.line])) nextEndLine();
+  }
+  function resetEndTalk() {
+    if (endTalk.armed && endTalk.line >= 0) endCarnyTalk();
+    endTalk.armed = false; endTalk.line = -1; endTalk.t = 0;
+  }
+
   /* PAGAMENTO del tentativo: la palla del contatore SHOTS AVAILABLE si stacca
      dallo schermo (un tiro in meno), vola dal giostraio, gli gira un attimo
      davanti al petto e viene risucchiata dentro. Poi parte la sfida. */
@@ -57539,10 +59702,11 @@ function buildShopkeeper() {
      in `secretDoor`; quante chiavi ci sono dentro lo dice SecretKeys (11d9),
      che vale per il SOLO salvataggio in corso, come la minigun. Qui:
        - resetDoorKeys() (ingresso nel negozio): tante chiavi quante ne sono state
-         vinte, già girate nelle serrature; minigun già presa = porta chiusa per
+         prese, ruota o livelli (11d9), già girate nelle serrature; minigun già presa = porta chiusa per
          sempre in questo salvataggio, col lucchetto a terra;
-       - startDoorKey(eye, from) (fine del giro di ruota): la chiave vinta vola
-         dalla ruota alla prima serratura libera, entra e gira. Con la QUARTA il
+       - liftDoorKey() + startDoorKey(eye, from) (fine del giro di ruota): la chiave
+         vinta si stacca dallo spicchio, resta davanti alla ruota mentre lo spicchio
+         brucia, poi vola alla prima serratura libera, entra e gira. Con la QUARTA il
          lucchetto cade e le ante si spalancano (2026-12-26, richiesta utente: non
          si va più in un altro livello): dietro FLUTTUA LA MINIGUN, compare la
          schermata "NEW ITEM UNLOCKED, MINIGUN!", poi le ante si richiudono;
@@ -57575,34 +59739,6 @@ function buildShopkeeper() {
   const doorKeysBusy = () => doorKeys.phase !== "off";
   const doorDone = () => SecretKeys.full() && !!game.hasMinigun;   // aperta, minigun presa: non si riapre più
 
-  /* CHIAVE d'oro come quella dipinta sulla ruota: testa a trifoglio, collarino,
-     canna, due dentini. Asse = z, la punta va verso −z; z = 0 è il filo della serratura. */
-  function dkKeyGeometry() {
-    const parts = [];
-    const put = (g, x, y, z) => { g.translate(x, y, z); parts.push(g.index ? g.toNonIndexed() : g); };
-    const rod = (r, z0, z1) => { const g = new T.CylinderGeometry(r, r, z1 - z0, 20); g.rotateX(Math.PI / 2); put(g, 0, 0, (z0 + z1) / 2); };
-    for (const [y, z] of [[0, 8.4], [2.25, 4.8], [-2.25, 4.8]]) {
-      const g = new T.TorusGeometry(1.72, 0.63, 12, 28); g.rotateY(Math.PI / 2); put(g, 0, y, z);
-    }
-    put(new T.SphereGeometry(1.15, 16, 12), 0, 0, 5.9);
-    rod(0.82, -9.3, 6);                                    // girata nella serratura non esce dal retro del lucchetto
-    rod(1.7, 0.4, 1.5); rod(1.3, 2.1, 2.8);
-    put(new T.BoxGeometry(0.8, 2.7, 1.4), 0, -1.35, -6.0);
-    put(new T.BoxGeometry(0.8, 2.2, 1.4), 0, -1.1, -8.4);
-    let n = 0;
-    for (const g of parts) n += g.attributes.position.count;
-    const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3);
-    let o = 0;
-    for (const g of parts) {
-      pos.set(g.attributes.position.array, o); nor.set(g.attributes.normal.array, o);
-      o += g.attributes.position.array.length; g.dispose();
-    }
-    const out = new T.BufferGeometry();
-    out.setAttribute("position", new T.BufferAttribute(pos, 3));
-    out.setAttribute("normal", new T.BufferAttribute(nor, 3));
-    return out;
-  }
-
   // una volta sola, al primo ingresso: chiavi nelle serrature, misure, vano toccabile
   function buildDoorKeys() {
     const D = secretDoor, K = doorKeys;
@@ -57616,7 +59752,7 @@ function buildShopkeeper() {
     K.lockRot = D.padlock.rotation.clone();
     K.lockBox = new T.Box3().setFromObject(D.padlock);
     K.lockC = K.lockBox.getCenter(new T.Vector3());
-    const geo = dkKeyGeometry();
+    const geo = KeyShow.geometry();                       // la stessa chiave che si prende nei livelli (11d9b)
     const mat = new T.MeshStandardMaterial({ color: 0xe3a52e, metalness: 1, roughness: 0.27, emissive: 0x2a1600 });
     mat.name = "shpDoorKey";                              // non è nel glb della luce cotta (05h3)
     D.locks.forEach((l) => {
@@ -57848,6 +59984,23 @@ function buildShopkeeper() {
   }
   const dkFocus = () => DialogCam.focus("doorkey", (out) => out.copy(dkLook), { eye: dkCamEye, lookY: 0, fov: 0 });
   function dkPhase(p) { doorKeys.phase = p; doorKeys.t = 0; doorKeys.step = 0; }
+
+  /* Chiave appena vinta (già salvata) che si stacca dallo spicchio (from) e si ferma
+     davanti al centro della ruota (to), da dove poi parte startDoorKey: k = 0 … 1;
+     left = secondi che ci resta ancora (alla fine è nella posa di partenza del volo). */
+  function liftDoorKey(from, to, k, left) {
+    const K = doorKeys;
+    if (!K.ready || SecretKeys.count() < 1) return;
+    const i = SecretKeys.count() - 1, m = K.meshes[i], e = dkEase(k);
+    dkSeat(i, true);
+    secretDoor.locks[i].getWorldPosition(dkMid);             // (matrici della serratura aggiornate)
+    dkMid.lerpVectors(from, to, e);
+    dkMid.z += 0.35 * e + 0.08;
+    if (k >= 1) dkMid.z -= 0.08 * dkEase(1 - left / 0.6);
+    m.position.copy(secretDoor.locks[i].worldToLocal(dkMid));
+    m.rotation.set(0, Math.PI * (0.5 + 2 * e) + Math.sin(left * 1.7) * 0.4 * Math.min(1, Math.max(0, left)) * e, 0);
+    m.scale.setScalar(K.size * (0.5 + 0.9 * e));
+  }
 
   /* Chiave appena vinta (già salvata): parte dalla ruota. eye(out) = dove sta ora
      la camera, from = punto della scena da cui vola. false = la porta non c'è. */
@@ -59320,14 +61473,19 @@ function buildShopkeeper() {
      i premi alti escono meno. La chiave è un solo spicchio ma pesa quanto TUTTI
      quelli delle basketgems insieme: vincere l'una o le altre è ugualmente
      probabile (utente, 2026-12-23). Vedi pickWheelSlice().
+     LA CHIAVE SI PRENDE UNA VOLTA SOLA (utente, 2026-12-26): è una delle quattro
+     (11d9, "wheel"). Presa, il suo spicchio BRUCIA come un fazzoletto di carta,
+     piano piano, e sotto c'è uno spicchio delle basketgems come gli altri, che
+     da lì in poi vale come loro (buildKeySlice).
      Canestro nella sfida (oneShot, 16-shop-carnival) → startWheelSpin():
        1. il giostraio alza il braccio, prende un piolo e TIRA giù: la ruota parte;
        2. rallenta da sola (frenata cubica) e si ferma sullo spicchio estratto;
           la lancetta scatta su ogni piolo (tic);
        3. i punti dello spicchio vanno nei punti della sessione (game.score);
           le basketgems nel loro conto (Gems.win, 11d8); la chiave è salvata
-          subito (SecretKeys, 11d9) e, finito il premio, la visuale passa alla
-          porta oscura dove si infila da sola (16-shop-door-keys).
+          subito (SecretKeys, 11d9), si stacca dallo spicchio, lo spicchio
+          brucia, poi la visuale passa alla porta oscura dove la chiave si
+          infila da sola (16-shop-door-keys).
      Per tutto il giro la visuale è in PRIMO PIANO frontale sulla ruota
      (DialogCam, 05p2) e torna al giocatore quando la parete si richiude.
      ========================================================= */
@@ -59343,7 +61501,13 @@ function buildShopkeeper() {
   const WH_YANK     = { x: -0.04, z: 1.35, el: 0.30 };   // mano giù, a "ore 8"
   const WH_CAM_FIT  = 1.12;      // primo piano: aria attorno alla ruota (1 = tocca i bordi)
   const WH_FLAP_K   = 260, WH_FLAP_C = 9;                // molla e smorzamento della lancetta
+  const WH_TAKE_T   = 1.0;       // s: la chiave si stacca dallo spicchio e va davanti alla ruota
+  const WH_BURN_T   = 4.4;       // s: lo spicchio brucia
+  const WH_ASH_T    = 1.0;       // s: si guarda lo spicchio nuovo, poi la chiave parte
   let whGroup = null, whSpin = null, whFlap = null, whInfo = null;
+  // spicchio della chiave: k = quale, paper = quello che brucia, gems = quello che c'è sotto
+  const whKey = { k: -1, paper: null, gems: null, burn: { value: -1 }, again: false };
+  // phase: off | reach | spin | show | take | burn | ash (le ultime tre solo con la chiave)
   const wheel = { phase: "off", t: 0, th: 0, th0: 0, dth: 0, prize: 0, flap: 0, flapV: 0, touching: false };
 
   function buildFortuneWheel(parent) {
@@ -59357,6 +61521,7 @@ function buildShopkeeper() {
     whGroup.add(new T.Mesh(G.fermo, mat));
     whSpin = new T.Mesh(G.ruota, mat);
     whGroup.add(whSpin);
+    buildKeySlice(mat);
     // lancetta: perno = origine del suo gruppo
     const pv = whInfo.perno;
     const flapPivot = new T.Group();
@@ -59390,10 +61555,10 @@ function buildShopkeeper() {
   }
 
   // spicchio estratto: tutti uguali, tranne la chiave (peso = numero di spicchi di
-  // basketgems). Con le 4 chiavi già nella porta non esce più: non servirebbe a niente.
+  // basketgems). Presa la chiave è uno spicchio di basketgems come gli altri.
   function pickWheelSlice() {
     const S = whInfo.spicchi, gems = S.filter((v) => v.gemme).length;
-    const w = S.map((v) => v.chiave ? (SecretKeys.full() ? 0 : gems) : 1);
+    const w = S.map((v) => v.chiave && !SecretKeys.has("wheel") ? gems : 1);
     let r = Math.random() * w.reduce((a, b) => a + b, 0);
     for (let k = 0; k < w.length; k++) if ((r -= w[k]) < 0) return k;
     return 0;
@@ -59405,6 +61570,8 @@ function buildShopkeeper() {
     const n = whInfo.spicchi.length, A = 2 * Math.PI / n;
     const k = slice >= 0 ? slice : pickWheelSlice();      // slice: solo DEV
     wheel.prize = whInfo.spicchi[k];
+    // chiave già presa: lì sotto adesso c'è uno spicchio di basketgems
+    if (k === whKey.k && SecretKeys.has("wheel") && !whKey.again) wheel.prize = whInfo.spicchi.find((v) => v.gemme);
     // spicchio k in cima quando l'angolo vale k·A (+ un po' a caso, lontano dai pioli)
     const target = k * A + (Math.random() - 0.5) * A * 0.55;
     const TAU = 2 * Math.PI;
@@ -59422,8 +61589,12 @@ function buildShopkeeper() {
     if (level.current !== shopLevel || level.transitioning || oneShot.phase !== "off" || wheelBusy() || doorKeysBusy()) return;
     if (taunt.phase !== "off" || game.invOpen || fitHidden()) return;
     endCarnyTalk();                                       // domanda YES/NO aperta: si chiude
-    if (key && SecretKeys.full()) { SecretKeys.reset(); resetDoorKeys(); }   // DEV chiave: porta di nuovo chiusa e vuota
-    startWheelSpin(key ? whInfo.spicchi.findIndex((v) => v.chiave) : -1);
+    if (key) {
+      if (SecretKeys.full()) { SecretKeys.reset(); resetDoorKeys(); }   // DEV chiave: porta di nuovo chiusa e vuota
+      whKey.again = true;                                 // spicchio di nuovo intero: si rivede bruciare
+      showKeySlice(true);
+    }
+    startWheelSpin(key ? whKey.k : -1);
   }
 
   const whStep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -59460,11 +61631,10 @@ function buildShopkeeper() {
         }
       } else if (wheel.phase === "show") {
         if (wheel.t >= WH_SHOW_T) {
-          wheel.phase = "off"; wheel.t = 0;
-          // vinta la chiave: la visuale passa dalla ruota alla porta oscura
-          if (!(wheel.prize.chiave && startDoorKey(whCamEye, whGroup.position))) DialogCam.release("wheel");
+          if (wheel.prize.chiave) { wheel.phase = "take"; wheel.t = 0; AudioFX.playMagicPoof(false); }
+          else { wheel.phase = "off"; wheel.t = 0; DialogCam.release("wheel"); }
         }
-      }
+      } else updateKeySlice();
     }
     whSpin.rotation.z = wheel.th;
     updateWheelFlap(dt);
@@ -59496,10 +61666,154 @@ function buildShopkeeper() {
     whFlap.rotation.z = wheel.flap;
   }
 
+  /* ---- SPICCHIO DELLA CHIAVE: brucia e scopre le basketgems (2026-12-26) ----
+     Nella mesh della ruota ogni spicchio è un pezzo a sé e sono tutti uguali,
+     girati attorno al centro. Qui si toglie dalla ruota quello della chiave e se
+     ne fanno due: `paper`, lui, con un materiale che sa bruciare; `gems`, la
+     copia di uno spicchio di basketgems girata al suo posto. */
+  const WH_S = { r0: 0.136, r1: 0.556, gap: 0.0088 };      // spicchi in modella.py (m): dal mozzo al bordo, stacco dal divisorio
+  function buildKeySlice(mat) {
+    const S = whInfo.spicchi, A = 2 * Math.PI / S.length, k = S.findIndex((v) => v.chiave), g = S.findIndex((v) => v.gemme);
+    if (k < 0 || g < 0) return;
+    const geo = whSpin.geometry, P = geo.attributes.position, I = geo.index.array, tan = Math.tan(A / 2);
+    // pezzi staccati della mesh: vertici uniti per posizione (gli spigoli duri li sdoppiano)
+    const ids = new Map(), up = [], of = [];
+    for (let v = 0; v < P.count; v++) {
+      const key = Math.round(P.getX(v) * 2e4) + "," + Math.round(P.getY(v) * 2e4) + "," + Math.round(P.getZ(v) * 2e4);
+      if (!ids.has(key)) { ids.set(key, up.length); up.push(up.length); }
+      of.push(ids.get(key));
+    }
+    const root = (x) => { while (up[x] !== x) x = up[x] = up[up[x]]; return x; };
+    for (let i = 0; i < I.length; i += 3) for (const q of [1, 2]) up[root(of[I[i]])] = root(of[I[i + q]]);
+    const parts = new Map();
+    for (let i = 0; i < I.length; i += 3) {
+      const r = root(of[I[i]]);
+      if (!parts.has(r)) parts.set(r, []);
+      parts.get(r).push(I[i], I[i + 1], I[i + 2]);
+    }
+    // lo spicchio j è il pezzo che sta tutto fra mozzo e bordo e fra i suoi due divisori
+    const slice = (j) => {
+      const a = Math.PI / 2 - j * A;
+      const inside = (v) => {
+        const x = P.getX(v), y = P.getY(v), r = x * Math.cos(a) + y * Math.sin(a);
+        return r > WH_S.r0 - 0.003 && r < WH_S.r1 + 0.005 && Math.abs(y * Math.cos(a) - x * Math.sin(a)) < r * tan - WH_S.gap;
+      };
+      for (const [r, ix] of parts) if (ix.length > 120 && ix.every(inside)) return r;
+      return -1;
+    };
+    const kr = slice(k), gr = slice(g), mine = parts.get(kr) || [], gem = parts.get(gr) || [], rest = [];
+    for (const [r, ix] of parts) if (r !== kr) for (const v of ix) rest.push(v);
+    if (!mine.length || mine.length !== gem.length) return;   // modello cambiato: la ruota resta com'è
+    // solo i vertici usati, stessi attributi
+    const pick = (idx) => {
+      const map = new Map(), out = new T.BufferGeometry();
+      const ix = idx.map((v) => { if (!map.has(v)) map.set(v, map.size); return map.get(v); });
+      for (const n of Object.keys(geo.attributes)) {
+        const s = geo.attributes[n], w = s.itemSize, arr = new s.array.constructor(map.size * w);
+        for (const [from, to] of map) for (let c = 0; c < w; c++) arr[to * w + c] = s.array[from * w + c];
+        out.setAttribute(n, new T.BufferAttribute(arr, w, s.normalized));
+      }
+      out.setIndex(ix);
+      return out;
+    };
+    const a = Math.PI / 2 - k * A;
+    whKey.k = k;
+    whKey.paper = new T.Mesh(pick(mine), burnMaterial(mat, a, tan));
+    whKey.gems = new T.Mesh(pick(gem), mat);
+    whKey.gems.rotation.z = (g - k) * A;
+    geo.setIndex(rest);
+    whSpin.add(whKey.gems, whKey.paper);
+    showKeySlice(!SecretKeys.has("wheel"));
+  }
+  // intero (chiave ancora da prendere) oppure già bruciato
+  function showKeySlice(whole) {
+    if (!whKey.paper) return;
+    whKey.burn.value = -1;
+    whKey.paper.visible = whole;
+    whKey.gems.visible = !whole;
+  }
+
+  /* CARTA CHE BRUCIA: uBurn sale da sotto 0 a oltre 1. Ogni punto ha la sua
+     soglia (dal mozzo verso il bordo, prima gli orli, a chiazze irregolari):
+     davanti al fuoco la carta ingiallisce, annerisce e si arriccia, sul filo c'è
+     la brace, dietro non c'è più niente. Con uBurn = -1 è il materiale di sempre. */
+  function burnMaterial(mat, a, tan) {
+    const m = mat.clone(), f = (x) => x.toFixed(5);
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.uBurn = whKey.burn;
+      const at = `vec2( dot( position.xy, vec2( ${f(Math.cos(a))}, ${f(Math.sin(a))} ) ), dot( position.xy, vec2( ${f(-Math.sin(a))}, ${f(Math.cos(a))} ) ) )`;
+      sh.vertexShader = sh.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec2 vBurn;\nuniform float uBurn;")
+        .replace("#include <begin_vertex>", `#include <begin_vertex>
+  vBurn = ${at};
+  if ( uBurn > -0.5 ) {
+    float bnA = ( vBurn.x - ${f(WH_S.r0)} ) / ${f(WH_S.r1 - WH_S.r0)};
+    transformed.z += 0.0015 + 0.010 * ( 1.0 - smoothstep( 0.0, 0.30, bnA * 0.62 + 0.16 - uBurn ) );
+  }`);
+      sh.fragmentShader = sh.fragmentShader
+        .replace("#include <common>", `#include <common>
+varying vec2 vBurn;
+uniform float uBurn;
+float bnE = 9.0;
+float bnHash( vec2 p ) { p = fract( p * vec2( 0.3183, 0.3678 ) ); p += dot( p, p.yx + 19.19 ); return fract( ( p.x + p.y ) * p.x * 7.13 ); }
+float bnNoise( vec2 p ) {
+  vec2 i = floor( p ), q = fract( p ); q = q * q * ( 3.0 - 2.0 * q );
+  return mix( mix( bnHash( i ), bnHash( i + vec2( 1.0, 0.0 ) ), q.x ), mix( bnHash( i + vec2( 0.0, 1.0 ) ), bnHash( i + vec2( 1.0 ) ), q.x ), q.y );
+}`)
+        .replace("#include <map_fragment>", `#include <map_fragment>
+  if ( uBurn > -0.5 ) {
+    float bnA = ( vBurn.x - ${f(WH_S.r0)} ) / ${f(WH_S.r1 - WH_S.r0)};
+    float bnS = abs( vBurn.y ) / max( 0.004, vBurn.x * ${f(tan)} );
+    vec2 bnP = vBurn + 7.0;
+    float bnN = 0.55 * bnNoise( bnP * 38.0 ) + 0.28 * bnNoise( bnP * 95.0 ) + 0.17 * bnNoise( bnP * 260.0 );
+    bnE = 0.62 * clamp( bnA, 0.0, 1.0 ) + 0.10 * ( 1.0 - bnS ) + 0.28 * bnN - uBurn;
+    if ( bnE < 0.0 ) discard;
+    diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.20, 0.085, 0.022 ), 0.85 * ( 1.0 - smoothstep( 0.05, 0.17, bnE ) ) );
+    diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.006, 0.005, 0.005 ), 1.0 - smoothstep( 0.022, 0.075, bnE ) );
+  }`)
+        .replace("#include <metalnessmap_fragment>", `#include <metalnessmap_fragment>
+  { float bnK = 1.0 - smoothstep( 0.05, 0.17, bnE ); roughnessFactor = mix( roughnessFactor, 1.0, bnK ); metalnessFactor *= 1.0 - bnK; }`)
+        .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+  { float bnG = 1.0 - smoothstep( 0.0, 0.020, bnE );
+    totalEmissiveRadiance += mix( vec3( 1.6, 0.16, 0.01 ), vec3( 5.0, 2.0, 0.35 ), bnG ) * bnG * ( 0.7 + 0.6 * bnNoise( vBurn * 120.0 + uBurn * 60.0 ) ); }`);
+    };
+    m.customProgramCacheKey = () => "ruotaBrucia" + a.toFixed(3);
+    return m;
+  }
+
+  const whSliceAt = new T.Vector3();
+  // la chiave si stacca, lo spicchio brucia, si vede quello nuovo, poi la porta oscura
+  function updateKeySlice() {
+    const a = Math.PI / 2 - whKey.k * 2 * Math.PI / whInfo.spicchi.length + wheel.th, r = 0.36;
+    whSliceAt.set(whGroup.position.x + r * Math.cos(a), whGroup.position.y + r * Math.sin(a), whGroup.position.z + 0.04);
+    const left = wheel.phase === "take" ? WH_BURN_T + WH_ASH_T
+      : wheel.phase === "burn" ? WH_BURN_T + WH_ASH_T - wheel.t : WH_ASH_T - wheel.t;
+    liftDoorKey(whSliceAt, whGroup.position, wheel.phase === "take" ? wheel.t / WH_TAKE_T : 1, left);
+    if (wheel.phase === "take") {
+      if (wheel.t < WH_TAKE_T) return;
+      wheel.phase = "burn"; wheel.t = 0;
+      whKey.burn.value = -0.02;                             // da subito un filo sopra a quello delle gemme
+      if (whKey.paper) whKey.gems.visible = true;           // già lì sotto: la carta che manca la scopre
+      AudioFX.playPaperBurn(WH_BURN_T);
+      Haptics.pulse(80);
+    } else if (wheel.phase === "burn") {
+      whKey.burn.value = -0.02 + 1.04 * Math.min(1, wheel.t / WH_BURN_T);
+      if (wheel.t < WH_BURN_T) return;
+      whKey.again = false;
+      showKeySlice(false);
+      AudioFX.playCollect();
+      wheel.phase = "ash"; wheel.t = 0;
+    } else if (wheel.t >= WH_ASH_T) {
+      wheel.phase = "off"; wheel.t = 0;
+      // la visuale passa dalla ruota alla porta oscura
+      if (!startDoorKey(whCamEye, whGroup.position)) DialogCam.release("wheel");
+    }
+  }
+
   function awardWheelPrize() {
     const v = wheel.prize;
     if (v.chiave) {                                       // chiave della porta oscura: salvata subito
-      SecretKeys.add();
+      if (!SecretKeys.add("wheel")) SecretKeys.addNext();   // (la seconda solo dal tasto DEV, per provare la porta)
       spawnConfetti();
       AudioFX.playCheer(1);
       game.shake = Math.max(game.shake, 0.6);
@@ -59525,6 +61839,8 @@ function buildShopkeeper() {
     DialogCam.release("wheel");
     if (shopStall) whArm(0, 0, 0);
     if (whFlap) whFlap.rotation.z = 0;
+    whKey.again = false;
+    showKeySlice(!SecretKeys.has("wheel"));                // com'è in questo salvataggio (e uscita a metà del fuoco)
   }
   /* =========================================================
      FISICA DEL CANESTRO-PREMIO (chiamata da collideBall)
@@ -60067,6 +62383,7 @@ function buildShopkeeper() {
 
   function exit() {
     paintingExit();                          // palloni del quadro ancora in volo → tiri regalati
+    resetEndTalk();                          // discorso di fine viaggio a metà: non riprende
     resetOneShot();                          // sfida ONE SHOT a metà: parete chiusa, poteri liberi
     if (doorKeysBusy()) resetDoorKeys();     // scena della porta oscura a metà: schermata premio via, ante chiuse
     world.visible = false;
@@ -60091,6 +62408,7 @@ function buildShopkeeper() {
     updateDoor(dt);
     refreshInventoryScreen();
     updateSpinHoop(dt);
+    updateEndTalk(dt);            // il giostraio a chi arriva dal portale finale dello spazio (16-shop-carnival)
     updateOneShot(dt);            // parete girevole + sfida ONE SHOT (16-shop-carnival)
     updateWheel(dt);              // ruota della fortuna del giostraio (16-shop-prize-wheel)
     updateDoorKeys(dt);           // chiavi nella porta oscura e sua apertura (16-shop-door-keys)
@@ -60252,6 +62570,7 @@ function buildShopkeeper() {
     noFlyingPowerups: true,       // negozio: niente canestro vero, niente pickup volanti (10b)
     cameraOverride: inventoryCameraOverride,
     tapScreen,
+    armEndTalk,                                   // il prossimo ingresso è l'arrivo dal finale dello spazio
     devSpinWheel,                                 // DEV: gira subito la ruota della fortuna
     groundAt, collideBall,
     // goalMakes non usato (lo shop non è un livello di gioco)
@@ -61451,6 +63770,112 @@ const SpaceGfx = (function () {
 
 yield;
 /* ============================================================
+   SPAZIO — ASTEROIDE DELLA CHIAVE (2026-12-26, richiesta utente)
+   ------------------------------------------------------------
+   "Uno specifico asteroide abbastanza piccolo, nero e a chiazze leggermente
+   rosse: se il giocatore lo prende si rompe" e dà la chiave "asteroid" della
+   porta oscura (11d9). C'è solo durante il volo finale e solo finché la chiave
+   non è presa in questo salvataggio; sta sempre nello stesso posto, al
+   centro del percorso degli asteroidi (2026-12-27, richiesta utente: prima era
+   troppo di lato; anche +30% di grandezza, 0,6 → 0,78 m). Si prende coi pugni o col corpo: non fa rimbalzare, non toglie
+   velocità né tiri. Rotto, le schegge si allontanano a gravità zero.
+     const K = SpaceKeyRock.create(world)   costruito nascosto, col livello
+     K.show() / K.hide()                    volo iniziato / reset
+     K.update(dt)                           giro lento, schegge
+     K.mesh, K.r, K.on()                    per il contatto (18-level-space_3)
+     K.smash(from)                          rottura + chiave
+   ============================================================ */
+const SpaceKeyRock = (function () {
+  const R = 0.6 * 1.3;                             // m
+  const POS = [0, 4.7, -76];                       // scena; sulla retta delle rocce (farSpots, 18-level-space_4), lontano dai portali rossi
+  const N = LOW ? 60 : 130, LIFE = 4.5;
+
+  function create(parent) {
+    const geo = new T.IcosahedronGeometry(R, LOW ? 5 : 8), p = geo.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i) / R, y = p.getY(i) / R, z = p.getZ(i) / R;
+      const f = 1 + 0.15 * Math.sin(x * 2.3 + 0.7) * Math.cos(z * 1.9 - 1.1) + 0.09 * Math.sin(y * 3.7 + x * 1.6 + 2.0)
+                  + 0.04 * Math.sin(z * 7.1 + y * 5.3);
+      p.setXYZ(i, x * R * f, y * R * f * 0.88, z * R * f);
+    }
+    SpaceGfx.smoothNormals(geo);
+    SpaceGfx.setOctahedralUV(geo);
+    const tex = SpaceGfx.rockyTextures({ pal: ["#060607", "#101012", "#1c1a1c", "#5e1612", "#2a2426"],
+      seed: [4.7, 1.9, 8.3], craterF: 3, size: LOW ? 512 : 1024, normK: 1.2 });
+    // le chiazze rosse si intuiscono anche in ombra: la mappa, appena accesa
+    const mat = new T.MeshStandardMaterial({ map: tex.map, normalMap: tex.normal, roughness: 0.82, metalness: 0.05,
+      emissive: 0xffffff, emissiveMap: tex.map, emissiveIntensity: 0.55 });
+    const mesh = new T.Mesh(geo, mat);
+    mesh.name = "asteroide-chiave";
+    mesh.position.fromArray(POS);
+    mesh.visible = false;
+    parent.add(mesh);
+
+    const sg = new T.IcosahedronGeometry(1, 0), sp = sg.attributes.position;
+    for (let i = 0; i < sp.count; i++) {
+      const x = sp.getX(i), y = sp.getY(i), z = sp.getZ(i);
+      sp.setXYZ(i, x * (1 + 0.3 * Math.sin(y * 5 + z * 3)), y * (0.75 + 0.2 * Math.sin(x * 4)), z * 0.7);
+    }
+    sg.computeVertexNormals();
+    const im = new T.InstancedMesh(sg, mat, N);
+    im.frustumCulled = false;
+    im.visible = false;
+    parent.add(im);
+    const S = [], M = new T.Matrix4(), Q = new T.Quaternion(), V = new T.Vector3(), away = new T.Vector3();
+    for (let i = 0; i < N; i++) {
+      S.push({ p: new T.Vector3(), v: new T.Vector3(), q: new T.Quaternion(), ax: new T.Vector3(), w: 0, r: 0 });
+      im.setMatrixAt(i, M.makeScale(0, 0, 0));
+    }
+    let t = -1;
+
+    function hide() { mesh.visible = im.visible = false; t = -1; }
+    function show() { hide(); mesh.visible = !SecretKeys.has("asteroid"); }
+    function smash(from) {
+      if (!mesh.visible) return;
+      mesh.visible = false;
+      im.visible = true;
+      t = 0;
+      away.subVectors(mesh.position, from).normalize();
+      for (const s of S) {
+        V.set(Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random() * 2 - 1).normalize();
+        s.p.copy(mesh.position).addScaledVector(V, R * Math.cbrt(Math.random()) * 0.95);
+        // via dal giocatore, che ci sta volando dentro
+        s.v.copy(V).multiplyScalar(1.2 + Math.random() * 3.2).addScaledVector(away, 3 + Math.random() * 3);
+        s.ax.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
+        s.w = 1 + Math.random() * 7;
+        s.r = R * (0.05 + 0.17 * Math.random() * Math.random());
+        s.q.setFromAxisAngle(s.ax, Math.random() * 6.28);
+      }
+      spawnSparks(mesh.position.x, mesh.position.y, -mesh.position.z, 26, true);
+      game.shake = Math.max(game.shake, 0.6);
+      AudioFX.playBoard(1);
+      AudioFX.playShellBreak();
+      Haptics.pulse(200);
+      SecretKeys.add("asteroid");
+      // più piccola e in alto: si continua a volare e a schivare
+      KeyShow.show(mesh.position, { size: 0.22, up: 0.5 });
+    }
+    function update(dt) {
+      if (mesh.visible) { mesh.rotation.y += dt * 0.35; mesh.rotation.x += dt * 0.13; }
+      if (t < 0) return;
+      t += dt;
+      if (t > LIFE) { im.visible = false; t = -1; return; }
+      const k = Math.min(1, (LIFE - t) / 1.2);
+      S.forEach((s, i) => {
+        s.v.multiplyScalar(1 - 0.5 * dt);
+        s.p.addScaledVector(s.v, dt);
+        s.q.premultiply(Q.setFromAxisAngle(s.ax, s.w * dt));
+        im.setMatrixAt(i, M.compose(s.p, s.q, V.setScalar(s.r * k)));
+      });
+      im.instanceMatrix.needsUpdate = true;
+    }
+    return { mesh, r: R, on: () => mesh.visible, show, hide, smash, update };
+  }
+  return { create, POS };
+})();
+
+yield;
+/* ============================================================
    FISICA DEL LIVELLO SPAZIO — mondo di collisione dei corpi solidi
    ------------------------------------------------------------
    Ogni oggetto del livello (asteroide, massi, pianeti con anelli, sole,
@@ -62300,6 +64725,7 @@ const spaceLevel = (function () {
     { key: "ice", c: new T.Vector3().fromArray(PL_ICE), r: 4.6 },
     { key: "red", c: new T.Vector3().fromArray(PL_RED), r: 1.8 + 1.6 }   // basta sfiorarlo
   ];
+  let keyRock = null;                            // asteroide nero e rosso con la chiave (18-level-space-keyrock)
   let shatter = null;                            // SpaceShatter (rocce e detriti)
   let asteroidGone = false;                      // niente più appoggio: groundAt = vuoto
   let starsFree = null;                          // stelle anche dove c'erano i pianeti (dopo la spazzata)
@@ -62985,6 +65411,7 @@ const spaceLevel = (function () {
     if (portal) { portal.setTear(0, 0, 0, 0, 0); portal.setReveal(0, 0); }
     // pianeti e asteroide di nuovo interi, niente rocce in giro
     if (shatter) shatter.reset();
+    if (keyRock) keyRock.hide();
     asteroidGone = false;
     swapStars(false);
     // portali: rossi e celeste chiusi, far della camera com'era
@@ -63176,6 +65603,7 @@ const spaceLevel = (function () {
     redT = 0;
     swarm.active = true;
     swarm.timer = 2.5;                 // il primo alieno quando i portali rossi sono aperti
+    keyRock.show();                    // l'asteroide della chiave, se è ancora da prendere
   }
 
   // il punto degli occhi del giocatore (coord. scena), anche in volo
@@ -63253,7 +65681,7 @@ const spaceLevel = (function () {
   /* ---------- fine della boss: nel portale celeste si vince; al 7° colpo i guanti si rompono ---------- */
   // Il giocatore entra nello specchio del portale celeste (sul suo piano, dentro
   // il cerchio): vittoria vera dello spazio (markLevelCompleted: il livello non
-  // riappare nel portale) e ritorno all'hub.
+  // riappare nel portale) e si va nel negozio (dialogo del giostraio, 16-shop-carnival).
   function checkPortalEntry() {
     if (boss.state !== "fight" || !cyanOpen) return;
     eyePos(_eye);
@@ -63263,7 +65691,9 @@ const spaceLevel = (function () {
     swarm.active = false;
     markLevelCompleted("space");
     AudioFX.playSwish();
-    runTransition(exitLevel, "VITTORIA!");
+    // (2026-12-26, richiesta utente) dritti nel negozio, dove il giostraio attacca
+    // discorso; senza ritorno in sospeso: da lì si esce nella palestra, come prima
+    runTransition(() => { shopLevel.armEndTalk(); switchLevel(shopLevel); }, "");
   }
   // 7° colpo (GLOVE_BREAK): i guantini si ROMPONO (come la barca che si spacca
   // sotto il Kraken). Comandi morti, scritta, e dopo BREAK_WAIT s la boss
@@ -63808,6 +66238,18 @@ const spaceLevel = (function () {
     Haptics.pulse(90);
   }
 
+  // ASTEROIDE DELLA CHIAVE (18-level-space-keyrock): basta toccarlo, coi pugni
+  // o col corpo (stessa sfera di volo dei detriti), e si rompe
+  function updateKeyRock(dt) {
+    if (!keyRock) return;
+    if (keyRock.on() && boss.state === "fight") {
+      eyePos(_eye);
+      const d = _eye.distanceTo(keyRock.mesh.position);
+      if (d < keyRock.r + 0.75 || (d < 4 && fistInRock(keyRock.mesh))) keyRock.smash(_eye);
+    }
+    keyRock.update(dt);
+  }
+
   // colpo di un alieno (come una frustata del Kraken sulla barca): la
   // visuale trema (più forte a ogni colpo), le mani lampeggiano di rosso, i
   // guantini passano alla fase di danno successiva (08l: ammaccature, fumo dal
@@ -64280,6 +66722,7 @@ const spaceLevel = (function () {
     // --- i corpi che la spazzata della boss manda in frantumi: pezzi pronti
     //     (nascosti) già adesso, a schermo coperto (18-level-space-shatter.js) ---
     shatter = SpaceShatter.create(world, physWorld);
+    keyRock = SpaceKeyRock.create(world);
     const LQ = LOW ? 0.55 : 1;                     // meno pezzi sui telefoni
     const cnt = (k) => Math.max(2, Math.round(k * LQ));
     const ringOf = (p, r, tint) => ({ mesh: p.ring, rIn: r * 1.35, rOut: r * 2.25, tint, n: cnt(150) });
@@ -64293,6 +66736,7 @@ const spaceLevel = (function () {
       // fine = vecchio punto del portale celeste: il tratto nuovo (+60%) resta libero
       const A = new T.Vector3(0, 1.7, -8), B = new T.Vector3(CYAN_C.x, CYAN_C.y, PATH_OLD_Z + 10);
       const red = RED_SPOTS.map((r) => new T.Vector3().fromArray(r));
+      red.push(new T.Vector3().fromArray(SpaceKeyRock.POS));     // né addosso all'asteroide della chiave
       const out = [];
       for (let i = 0; i < n; i++) {
         const p = new T.Vector3();
@@ -64470,6 +66914,7 @@ const spaceLevel = (function () {
   function enter() {
     build();
     scene.add(world);
+    KeyShow.attach(world);             // chiave dell'asteroide: pronta e nascosta
 
     // nero cosmico dietro alla skydome + nessuna nebbia (lo spazio è limpido)
     scene.background = new T.Color(0x03040c);
@@ -64637,6 +67082,7 @@ const spaceLevel = (function () {
     // alieni: escono senza fine dai portali rossi e si lanciano sul giocatore
     updateAliens(dt, t);
     updateDebrisHits(dt);
+    updateKeyRock(dt);
     // dentro il portale celeste = vittoria; guanti rotti = fra poco si riparte
     checkPortalEntry();
     updateBreak(dt);
@@ -66287,6 +68733,7 @@ const medievalLevel = (function () {
     );
     sky.renderOrder = -1;
     world.add(sky);
+    scenery.oldSky = sky;                          // nella boss fight c'è lo scenario di 20b1
     envTex = Remaster.skyEnvironment(skyTex, SUN_DIR, 0xe2e8ee, 6);
 
     /* ---------- prato ---------- */
@@ -66468,7 +68915,8 @@ const medievalLevel = (function () {
     }
 
     /* ---------- merli: un'InstancedMesh per la cinta e una per il corpo ---------- */
-    castle.add(merlonMesh(merlons, stoneMat));
+    scenery.oldFront = castle.children.filter((o) => o.isMesh && o.material === stoneMat);
+    castle.add(scenery.oldMerlons = merlonMesh(merlons, stoneMat));
     keepGroup.add(merlonMesh(keepMerlons, stoneMat));
 
     /* ---------- alberi scuri ai lati + filare lontano ---------- */
@@ -66508,9 +68956,10 @@ const medievalLevel = (function () {
       trunks.castShadow = true;
       trunks.receiveShadow = true;
       const leafTex = Remaster.leafTexture(["#22401a", "#36561f", "#6e8a48", "#3a2e20"], 5);
-      world.add(trunks,
+      scenery.oldTrees = [trunks,
         Remaster.leafMesh(near, Remaster.leafMaterial(leafTex, "medievalNear"), true),
-        Remaster.leafMesh(far, Remaster.leafMaterial(leafTex, "medievalFar"), false));
+        Remaster.leafMesh(far, Remaster.leafMaterial(leafTex, "medievalFar"), false)];
+      world.add(...scenery.oldTrees);
     }
 
     /* ---------- luce: cielo coperto, sole velato alle spalle a sinistra ---------- */
@@ -68160,18 +70609,17 @@ const medievalLevel = (function () {
 
   // cinta del cortile (x, z three): parte dalla cinta frontale a sinistra della
   // galleria del portone, gira dietro e torna sulla cinta frontale a destra.
-  // Allargata (era fino a x 36 / z −91): dietro resta entro le montagne (R 108)
+  // Allargata (era fino a x 36 / z −91)
   const ARENA_POLY = [[-3.4, -38], [-3.4, -58], [-7, -78], [-2, -92], [14, -98], [31, -93],
                       [43, -81], [47, -64], [44, -49], [36, -40], [27, -38]];
   const ARENA_WALL_H = 7;              // più alta della cinta frontale (5,5)
   const ARENA_WALL_D = 2.4;            // spessa: merli sul bordo esterno, cammino di ronda dentro
-  const ARENA_TOWERS = [];             // [x, z, raggio, quota della cima] delle torri (niente soldati addosso, il drago le scansa)
+  const ARENA_TOWERS = [];             // [x, z, raggio, quota della cima] delle torri (il drago le scansa)
   // cittadini nel cortile: pochi e TUTTI ben visibili dalla feritoia, così il numero di
   // CITIZENS è quello che si conta a occhio (54 fino in fondo al cortile: non si vedevano)
   const TROOP_N = 15;
   const TROOP_D = [16, 34];            // m dalla feritoia
   const TROOP_AZ = [0.2, 0.42];        // rad dal centro della visuale, a destra e a sinistra: al centro li coprirebbe la balestra
-  const WALL_TROOP_STEP = LOW ? 6 : 2.9;   // m fra un soldato e l'altro sul cammino di ronda
 
   // VOLO LIBERO: fascia attorno al giocatore (az rad a destra del dritto, distanza m),
   // alta sopra il cortile (le ali passano sopra mura e torri rotonde) ma a tiro di balestra
@@ -68279,88 +70727,10 @@ const medievalLevel = (function () {
     g.visible = false;
     world.add(g);
 
-    /* ---------- cinta del cortile, torri ---------- */
-    const castle = new T.Group();
-    castle.position.y = CASTLE_Y;
-    g.add(castle);
-    const merl = [];
-    const darkMat = new T.MeshStandardMaterial({ color: 0x15130f, roughness: 1 });
-    const put = (geo, x, y, z, ry, mat) => {
-      const m = new T.Mesh(geo, mat || castleStone);
-      m.position.set(x, y, z);
-      if (ry) m.rotation.y = ry;
-      m.castShadow = m.receiveShadow = true;
-      castle.add(m);
-      return m;
-    };
-    const stoneBox = (w, h, d) => scaleUV(new T.BoxGeometry(w, h, d), w / STONE_TILE, h / STONE_TILE);
-
-    // torri prima dei muri: i soldati del cammino di ronda le scansano
-    ARENA_TOWERS.length = 0;
-    const top = (h) => CASTLE_Y + h + 2.2;            // ballatoio e merli sopra il fusto
-    ARENA_TOWERS.push([-3.4, -50, 3.6, top(17)], [-7, -78, 3.2, top(15)], [47, -64, 3.2, top(11.5)],
-                      [31, -93, 3.0, top(10.5)], [-2, -92, 2.8, top(10)], [44, -49, 2.9, top(10.5)]);
-    const wallSpots = B.wallSpots = [];
-    for (let i = 0; i + 1 < ARENA_POLY.length; i++) {
-      const [x0, z0] = ARENA_POLY[i], [x1, z1] = ARENA_POLY[i + 1];
-      const len = Math.hypot(x1 - x0, z1 - z0), ry = -Math.atan2(z1 - z0, x1 - x0), H = ARENA_WALL_H, base = 2, D = ARENA_WALL_D;
-      // allungato di uno spessore: i tratti si sovrappongono negli angoli
-      put(stoneBox(len + D, H + base, D), (x0 + x1) / 2, (H - base) / 2, (z0 + z1) / 2, ry);
-      // normale verso FUORI dal cortile: i merli stanno sul bordo esterno
-      let nx = (z1 - z0) / len, nz = -(x1 - x0) / len;
-      if (insideArena((x0 + x1) / 2 + nx * 1.5, (z0 + z1) / 2 + nz * 1.5, 0)) { nx = -nx; nz = -nz; }
-      const mo = D / 2 - 0.43;
-      const cnt = Math.floor(len / 1.6);
-      for (let k = 0; k < cnt; k++) {
-        const f = (k + 0.5) / cnt;
-        merl.push([x0 + (x1 - x0) * f + nx * mo, H + 0.45, z0 + (z1 - z0) * f + nz * mo, ry]);
-      }
-      // posti dei soldati sul cammino di ronda (lato cortile), lontani dalle torri
-      const wn = Math.floor(len / WALL_TROOP_STEP), wi = D / 2 - 0.5;
-      for (let k = 0; k < wn; k++) {
-        const f = (k + 0.3 + Math.random() * 0.4) / wn;
-        const x = x0 + (x1 - x0) * f - nx * wi, z = z0 + (z1 - z0) * f - nz * wi;
-        if (ARENA_TOWERS.some(([tx, tz, tr]) => Math.hypot(tx - x, tz - z) < tr + 1.2)) continue;
-        wallSpots.push([x, z]);
-      }
-    }
-
-    // torre quadrata merlata, con feritoie scure sulle facce che si vedono dalle mura
-    function squareTower(x, z, s, h) {
-      put(stoneBox(s, h + 2, s), x, (h - 2) / 2, z);
-      const c = s + 0.5, e = c / 2 - 0.35, n = Math.max(3, Math.round(c / 1.3));
-      put(stoneBox(c, 0.8, c), x, h + 0.4, z);                    // ballatoio sporgente
-      for (let k = 0; k < n - 1; k++) {
-        const u = -e + 2 * e * k / (n - 1);
-        merl.push([x + u, h + 1.25, z + e, 0], [x + e, h + 1.25, z - u, 0],
-                  [x - u, h + 1.25, z - e, 0], [x - e, h + 1.25, z + u, 0]);
-      }
-      const f = s / 2 + 0.02;
-      for (const fy of [h * 0.35, h * 0.62, h * 0.85]) {
-        put(new T.BoxGeometry(0.28, 1.1, 0.06), x, fy, z + f, 0, darkMat);                 // verso il giocatore
-        put(new T.BoxGeometry(0.28, 1.1, 0.06), x + f, fy, z, Math.PI / 2, darkMat);       // verso il cortile
-        put(new T.BoxGeometry(0.28, 1.1, 0.06), x - f, fy - 1.5, z, Math.PI / 2, darkMat); // verso la valle
-      }
-    }
-    // torre rotonda col ballatoio e i merli ad anello (come quelle del castello)
-    function roundTower(x, z, r, h) {
-      const seg = LOW ? 16 : 24, rr = r + 0.35;
-      put(scaleUV(new T.CylinderGeometry(r, r * 1.04, h + 2, seg, 1, true), 2 * Math.PI * r / STONE_TILE, (h + 2) / STONE_TILE),
-          x, (h - 2) / 2, z);
-      put(scaleUV(new T.CylinderGeometry(rr, r, 1.0, seg), 2 * Math.PI * rr / STONE_TILE, 0.25), x, h + 0.5, z);
-      const cnt = Math.max(8, Math.round(2 * Math.PI * rr / 1.5));
-      for (let i = 0; i < cnt; i++) {
-        const a = (i / cnt) * Math.PI * 2;
-        merl.push([x + Math.cos(a) * (rr - 0.3), h + 1.45, z + Math.sin(a) * (rr - 0.3), -a]);
-      }
-    }
-    squareTower(-3.4, -50, 5.4, 17);   // la torre alta a sinistra dell'immagine
-    squareTower(-7, -78, 4.8, 15);     // la torre quadrata più in là, sempre a sinistra
-    roundTower(47, -64, 3.0, 11.5);    // mura che girano a destra
-    roundTower(44, -49, 2.7, 10.5);
-    roundTower(31, -93, 2.8, 10.5);
-    roundTower(-2, -92, 2.6, 10);
-    castle.add(merlonMesh(merl, castleStone));
+    /* ---------- cielo, monti, alberi, cinta e torri: 20b1-medieval-scenery.js ---------- */
+    buildBossDome(g);
+    buildBossTrees(g);
+    buildBossCastle(g);
 
     /* ---------- erba alta nel cortile ---------- */
     g.add(makeTufts(LOW ? 420 : 1400, (p) => {
@@ -68369,10 +70739,8 @@ const medievalLevel = (function () {
       return p.set(x, hill(x, -z) - 0.02, z);
     }));
 
-    buildBossLandscape(g);
     const crowd = bossArena.crowd = VillagerModel.crowd(TROOP_N);   // i cittadini (05w)
     g.add(crowd.group);
-    buildWallGuards(g);
 
     /* ---------- fuoco del drago, luce del fuoco, barra della vita ---------- */
     B.flame = DragonFire.make(FLAME_N);
@@ -68384,123 +70752,6 @@ const medievalLevel = (function () {
       world.add(B.light);
     }
     buildBossUI(g);
-  }
-
-  /* ---------- oltre le mura: fiume, collina con le rovine, montagne ---------- */
-  function buildBossLandscape(g) {
-    const p = new T.Vector3(), tg = new T.Vector3();
-
-    // fiume a sinistra che scende nella valle e si allarga in lontananza
-    {
-      const path = new T.CatmullRomCurve3([[-23, -30], [-19, -52], [-24, -76], [-22, -98], [-36, -116],
-                                           [-70, -127], [-112, -124]].map(([x, z]) => new T.Vector3(x, 0, z)));
-      const N = 90, verts = [], idx = [];
-      for (let i = 0; i <= N; i++) {
-        const u = i / N, w = 2.4 + 3.4 * u;
-        path.getPointAt(u, p); path.getTangentAt(u, tg);
-        for (const s of [-1, 1]) {
-          const x = p.x - tg.z * w * s, z = p.z + tg.x * w * s;
-          verts.push(x, hill(x, -z) + 0.25, z);
-        }
-        if (i) { const a = (i - 1) * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-      }
-      const geo = new T.BufferGeometry();
-      geo.setAttribute("position", new T.Float32BufferAttribute(verts, 3));
-      geo.setIndex(idx);
-      geo.computeVertexNormals();
-      g.add(new T.Mesh(geo, new T.MeshStandardMaterial({
-        color: 0x7d97a3, emissive: 0x1c262c, roughness: 0.18, metalness: 0.5, side: T.DoubleSide,
-        polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1
-      })));
-    }
-
-    // collina con le rovine di un castello, lontano a sinistra del centro
-    {
-      const cx = -8, cz = -122, base = hill(cx, -cz) - 0.6, n = makeNoise(21);
-      const geo = new T.SphereGeometry(1, LOW ? 20 : 32, LOW ? 8 : 12, 0, Math.PI * 2, 0, Math.PI / 2);
-      const pos = geo.attributes.position;
-      for (let i = 0; i < pos.count; i++) {
-        const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-        const k = 0.85 + 0.3 * n(x * 3 + 10, z * 3 + 10);
-        pos.setXYZ(i, x * 26 * k, y * 12 * k, z * 17 * k);
-      }
-      geo.computeVertexNormals();
-      const mound = new T.Mesh(geo, new T.MeshStandardMaterial({ color: 0x4f6a35, roughness: 1, flatShading: true }));
-      mound.position.set(cx, base, cz);
-      g.add(mound);
-      const top = base + 11.2;
-      const ruin = (geo2, x, y, z, ry) => {
-        const m = new T.Mesh(geo2, castleStone);
-        m.position.set(x, y, z);
-        if (ry) m.rotation.y = ry;
-        g.add(m);
-      };
-      const sb = (w, h, d) => scaleUV(new T.BoxGeometry(w, h, d), w / STONE_TILE, h / STONE_TILE);
-      ruin(sb(5, 7, 5), cx, top + 2.5, cz);                                   // mastio
-      ruin(sb(2.5, 2.4, 5), cx - 1.2, top + 7.1, cz);                         // il suo spigolo rimasto in piedi
-      ruin(sb(9, 2.6, 0.9), cx + 6, top - 0.4, cz + 2, 0.3);                  // mura crollate
-      ruin(sb(6, 3.6, 0.9), cx - 5.5, top + 0.2, cz + 3, -0.4);
-      ruin(scaleUV(new T.CylinderGeometry(1.4, 1.5, 6, 12), 2, 1.5), cx + 4.5, top + 1.6, cz - 4);
-      ruin(scaleUV(new T.CylinderGeometry(1.1, 1.2, 9, 12), 2, 2.2), cx - 4, top + 3.2, cz - 3);
-    }
-
-    // montagne: due creste ad anello (lontane bluastre, vicine verdi), più basse dietro le rovine
-    const ridge = (R, a0, a1, hFn, cTop, cBot) => {
-      const N = LOW ? 80 : 140, pos = [], col = [], idx = [];
-      for (let i = 0; i <= N; i++) {
-        const a = a0 + (a1 - a0) * i / N, s = Math.sin(a), c = Math.cos(a), top = hFn(a);
-        pos.push(s * R, top, -c * R,  s * (R + 3), top * 0.55, -c * (R + 3),  s * (R + 6), -6, -c * (R + 6));
-        col.push(...cTop, ...cBot.map((v, k) => (v + cTop[k]) / 2), ...cBot);
-        if (i) {
-          const k = (i - 1) * 3;
-          idx.push(k, k + 1, k + 3, k + 1, k + 4, k + 3, k + 1, k + 2, k + 4, k + 2, k + 5, k + 4);
-        }
-      }
-      const geo = new T.BufferGeometry();
-      geo.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
-      geo.setAttribute("color", new T.Float32BufferAttribute(col, 3));
-      geo.setIndex(idx);
-      geo.computeVertexNormals();
-      g.add(new T.Mesh(geo, new T.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: T.DoubleSide })));
-    };
-    const wave = (a, f, ph) => 0.5 + 0.5 * (0.55 * Math.sin(a * f + ph) + 0.3 * Math.sin(a * f * 2.2 + ph * 3) + 0.15 * Math.sin(a * f * 4.6 + 0.4));
-    ridge(128, -1.95, 1.95, (a) => 5 + 24 * Math.pow(wave(a, 5.1, 0.7), 1.6), [0.42, 0.47, 0.53], [0.25, 0.3, 0.27]);
-    ridge(108, -1.9, 1.9, (a) => (2 + 9 * wave(a, 8.3, 2.0)) * (0.4 + 0.6 * Math.min(1, Math.abs(a + 0.07) / 0.45)),
-          [0.3, 0.38, 0.23], [0.22, 0.3, 0.18]);
-  }
-
-  /* ---------- soldati di guardia sulla cinta (stessi colori di 05o, un draw call) ---------- */
-  function buildWallGuards(g) {
-    const C = { mail: 0x6d7174, mailDk: 0x4a4e52, steel: 0xa3a8ad, steelDk: 0x55595d, leather: 0x5b3d25,
-                boot: 0x3a2a1c, skin: 0xc79a7c, wood: 0x6b4a2c, shield: 0x6f5b43 };
-    const P = [];
-    for (const s of [-1, 1]) {
-      P.push({ g: new T.CylinderGeometry(0.075, 0.06, 0.9, 6).translate(s * 0.1, 0.45, 0), c: C.boot });
-      P.push({ g: new T.SphereGeometry(0.1, 8, 6).translate(s * 0.215, 1.45, 0), c: C.steelDk });   // spallacci
-    }
-    P.push({ g: new T.CylinderGeometry(0.18, 0.25, 0.44, 8).translate(0, 0.77, 0), c: C.mailDk });     // gonna di maglia
-    P.push({ g: new T.CylinderGeometry(0.205, 0.17, 0.56, 8).translate(0, 1.25, 0), c: C.leather });   // corsetto
-    P.push({ g: new T.SphereGeometry(0.12, 8, 6).translate(0, 1.67, 0), c: C.mail });                   // cappuccio
-    P.push({ g: new T.SphereGeometry(0.085, 8, 6).translate(0, 1.665, 0.06), c: C.skin });
-    P.push({ g: new T.ConeGeometry(0.135, 0.26, 8).translate(0, 1.83, 0), c: C.steel });                // elmo a punta
-    P.push({ g: new T.CylinderGeometry(0.33, 0.33, 0.04, 12).rotateX(Math.PI / 2).scale(1, 1.35, 1)
-             .translate(0.12, 1.2, 0.33), c: C.shield });                                               // scudo alzato
-    P.push({ g: new T.CylinderGeometry(0.018, 0.018, 2.5, 5).translate(-0.27, 1.45, 0.12), c: C.wood }); // lancia
-    P.push({ g: new T.ConeGeometry(0.035, 0.22, 5).translate(-0.27, 2.8, 0.12), c: C.steel });
-    const geo = HumanKit.mergeParts(P), mat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.15 });
-    const c = new T.Color();
-    // sul cammino di ronda, fermi al loro posto: seguono il drago con lo sguardo
-    // ed esultano coi cittadini del cortile
-    const spots = bossArena.wallSpots, wm = new T.InstancedMesh(geo, mat, Math.max(1, spots.length));
-    wm.count = spots.length;
-    wm.frustumCulled = false;
-    bossArena.wallTroops = spots.map(([x, z], i) => {
-      wm.setColorAt(i, c.setScalar(0.8 + Math.random() * 0.25));
-      return { i, x, z, y: CASTLE_Y + ARENA_WALL_H, yaw: Math.atan2(BOSS_EYE.x - x, BOSS_EYE.z - z),
-               ph: Math.random() * 6, cheer: 0 };
-    });
-    g.add(wm);
-    bossArena.wallMesh = wm;
   }
 
   /* ---------- barra della vita sopra il drago (come quella del Kraken) ---------- */
@@ -68634,6 +70885,7 @@ const medievalLevel = (function () {
     B.on = true;
     keepGroup.visible = false;
     B.group.visible = true;
+    syncScenery();                                 // cielo, monti, alberi e mura della boss fight (20b1)
     // dei soldati delle mura resta solo il capitano, accanto al giocatore: è lui che dà
     // la balestra (col salto DEV può mancare ancora: si costruisce)
     while (!wallByGap[CAPTAIN_GAP]) buildWallSoldier();
@@ -68755,7 +71007,6 @@ const medievalLevel = (function () {
 
   function troopsCheer(frac) {
     for (const u of bossArena.troops) if (u.mode === 0 && Math.random() < frac) u.cheer = 1.2 + Math.random() * 0.6;
-    for (const u of bossArena.wallTroops) if (Math.random() < frac) u.cheer = 1.2 + Math.random() * 0.6;
   }
 
   // preso dal getto: corre in fiamme agitando le braccia, poi crolla carbonizzato
@@ -68846,17 +71097,6 @@ const medievalLevel = (function () {
       V.anim(u.i, u.ph, u.walk, u.raise, u.mode === 3 ? 0.85 * (1 - Math.max(0, u.mt) / BURN_T) : 0);
     }
     V.commit();
-
-    // di guardia sulle mura: girati verso il drago, saltellano quando si esulta
-    const W = B.wallMesh;
-    for (const u of B.wallTroops) {
-      u.cheer = Math.max(0, u.cheer - dt);
-      u.yaw = angLerp(u.yaw, Math.atan2(D.pos.x - u.x, D.pos.z - u.z), 1 - Math.exp(-3 * dt));
-      const hop = party || u.cheer > 0 ? 0.12 * Math.max(0, Math.sin(t * 9 + u.ph)) : 0.01 * Math.sin(t * 1.7 + u.ph);
-      _bq.setFromAxisAngle(_UP, u.yaw);
-      W.setMatrixAt(u.i, _bm4.compose(_bv4.set(u.x, u.y + hop, u.z), _bq, _bv5));
-    }
-    W.instanceMatrix.needsUpdate = true;
   }
 
   /* =========================================================
@@ -69858,7 +72098,7 @@ const medievalLevel = (function () {
     gift.t = Math.max(gift.t, i + 1 < GIFT_SPEECH.length ? GIFT_SPEECH[i + 1][1] : GIFT.give);
   }
 
-  // il capitano: durante il dono porge la balestra, poi guarda il drago con gli altri
+  // il capitano: porge la balestra e guarda comparire lo stregone
   function poseCaptain(dt, t) {
     const cap = gift.cap, g = cap.g, r = g.userData.rig;
     SoldierModel.walk(g, 0, 0);
@@ -69881,7 +72121,10 @@ const medievalLevel = (function () {
 
   function updateGift(dt, t) {
     if (!gift.cap) return;
-    poseCaptain(dt, t);
+    // dato il dono se ne va, mentre la visuale è girata sullo stregone: niente soldati
+    // sulle mura durante la battaglia (utente, 2026-12-26)
+    if (gift.t >= WIZ_T0 + WIZ.turn[1]) gift.cap.g.visible = false;
+    if (gift.cap.g.visible) poseCaptain(dt, t);
     updateAimRig();
     if (gift.on) {
       gift.t += dt;
@@ -70530,14 +72773,14 @@ const medievalLevel = (function () {
     else runTransition(exitLevel, "SCONFITTA…");
   }
 
-  /* PREMIO DEL LIVELLO: il NINJA (capelli, sopracciglia e barba da maestro, 08k4). Stessa schermata
+  /* PREMIO DEL LIVELLO: il NINJA (passamontagna, 08k4). Stessa schermata
      della mazzafionda del mare; finita, il livello è vinto e si va alla catena di montaggio (20d). */
   function startPrize() {
     bossArena.prizeT = 0;
     level.transitioning = true;        // niente tiri, portali o game over sotto la schermata
     if (!game.hasTrunk) window.grantTrunk({ silent: true });   // l'unica scritta è quella della schermata
     AudioFX.playCheer(1);
-    ItemShowcase.open("NINJA!", MasterGear.buildDisplay());
+    ItemShowcase.open("NINJA!", NinjaMask.buildDisplay());
   }
   function updatePrize(dt) {
     const B = bossArena;
@@ -70596,6 +72839,7 @@ const medievalLevel = (function () {
     B.phase = "off";
     B.group.visible = false;
     keepGroup.visible = true;
+    syncScenery();                     // di nuovo cielo, alberi e mura della fase 1
     if (B.ui) B.ui.visible = false;
     if (B.glow) B.glow.visible = false;
     if (B.light) B.light.intensity = 0;
@@ -70637,6 +72881,461 @@ const medievalLevel = (function () {
       zapAt(bow.shots.length);         // effetti pronti subito, come dopo il fulmine (20b2)
     }
   };
+  /* =========================================================
+     SCENARIO DELLA BOSS FIGHT DEL MEDIOEVO: cielo, monti, alberi, mura
+     ---------------------------------------------------------
+     Stesso scope di 20-level-medieval.js (IIFE chiusa da 20c). Fatto il
+     2026-12-26 su BOSSFIGHT MEDIOEVO.jpg: dalle mura si vede una valle
+     col fiume, le rovine sulla rupe, i monti, un cielo di temporale.
+
+     Le immagini (assets/medioevo) sono CALCOLATE una volta sola da
+     tools/sfondo-medioevo (terreno eroso, nuvole volumetriche, alberi e
+     conci veri): nel gioco costano solo una lettura di texture. Il build le
+     incorpora (PC) o le serve come file (web): tools/build.mjs, MEDIOEVO.
+       cielo    azimut × elevazione SKY_EL       monti  idem, BAND_EL, trasparente
+       alberi   atlante 4×2 (sopra conifere, sotto latifoglie)
+       pietra   conci delle mura, 4 m, con la sua normal map
+     Il giocatore sta fermo nella feritoia: lo sfondo è una cupola attorno
+     alla camera e gli alberi sono cartelli girati verso i suoi occhi.
+     Finché cielo e monti non sono caricati resta il cielo del prato.
+
+     Le mura (cinta, torri, parapetto davanti al giocatore) sono UNA mesh
+     sola: contrafforti, beccatelli, cordoli, merli scheggiati, feritoie.
+     Colori per vertice = umido alla base, colature sotto il cornicione.
+     Misure della cinta e ARENA_TOWERS come prima: il volo del drago non cambia.
+     ========================================================= */
+  const ART_SRC = {
+    cielo: "medioevo/cielo.jpg?h=e832a48d81", monti: "medioevo/monti.webp?h=74894fddb9", alberi: "medioevo/alberi.webp?h=8bcbc36b29",
+    pietra: "medioevo/pietra.webp?h=ffb868015e", pietra_n: "medioevo/pietra_n.webp?h=6483a168cf"
+  };
+  const ART_HOLD = { cielo: "#8b98a4", monti: "rgba(0,0,0,0)", alberi: "rgba(0,0,0,0)", pietra: "#827c70", pietra_n: "#8080ff" };
+  const SKY_EL = [-3, 90], BAND_EL = [-7, 17];      // gradi: come SKY e BAND in tools/sfondo-medioevo/comune.py
+  const TREE_N = LOW ? 150 : 300;
+  const art = {};                       // nome → { tex, ready }
+  const scenery = { dome: null, trees: null, oldSky: null, oldTrees: [], oldFront: [], oldMerlons: null, stone: null };
+
+  function artTexture(name) {
+    if (art[name]) return art[name].tex;
+    const c = makeCanvas(1, 1), g = c.getContext("2d");
+    g.fillStyle = ART_HOLD[name]; g.fillRect(0, 0, 1, 1);
+    const tex = new T.Texture(c), a = art[name] = { tex, ready: false };
+    const stone = name === "pietra" || name === "pietra_n";
+    tex.colorSpace = name !== "pietra_n" && renderer.capabilities.isWebGL2 ? T.SRGBColorSpace : T.NoColorSpace;
+    tex.wrapS = stone || name === "cielo" || name === "monti" ? T.RepeatWrapping : T.ClampToEdgeWrapping;
+    tex.wrapT = stone ? T.RepeatWrapping : T.ClampToEdgeWrapping;
+    tex.minFilter = T.LinearMipmapLinearFilter;
+    tex.magFilter = T.LinearFilter;
+    tex.anisotropy = GpuBake.MAX_ANISO;
+    tex.needsUpdate = true;
+    const src = ART_SRC[name];
+    if (src.charAt(0) !== "_") {        // segnaposto non sostituito (sorgenti senza build): resta la tinta
+      const img = new Image();
+      // memoria video: conci a metà su telefono e LOW; il resto solo se la scheda non ci arriva
+      const max = Math.min(renderer.capabilities.maxTextureSize || 4096, stone && (LOW || Quality.mobile) ? 1024 : LOW ? 4096 : 8192);
+      img.onload = () => {
+        let im = img;
+        if (img.width > max) {
+          im = makeCanvas(max, Math.round(img.height * max / img.width));
+          im.getContext("2d").drawImage(img, 0, 0, im.width, im.height);
+        }
+        tex.dispose();                  // il segnaposto 1×1 può essere già in GPU (vedi PortalPhotos, 05h3)
+        tex.image = im; tex.needsUpdate = true;
+        a.ready = true;
+        syncScenery();
+      };
+      img.onerror = () => console.error("Sfondo del medioevo non caricato:", name);
+      img.src = src;
+    }
+    return tex;
+  }
+
+  // cosa si vede: nella boss fight lo scenario nuovo, sul prato quello della fase 1
+  function syncScenery() {
+    const S = scenery, on = bossArena.on, sky = on && !!(art.cielo && art.cielo.ready && art.monti.ready);
+    if (S.dome) S.dome.visible = sky;
+    if (S.oldSky) S.oldSky.visible = !sky;
+    if (S.trees) S.trees.visible = !!(art.alberi && art.alberi.ready);
+    for (const o of S.oldTrees) o.visible = !on;
+    if (S.oldMerlons) S.oldMerlons.visible = !on;
+    // del portone resta il muro ad arco; il guscio della galleria lo rifà gateHouse
+    if (S.stone) for (const m of S.oldFront) { m.material = on ? S.stone : castleStone; m.visible = !(on && m.geometry.type === "BoxGeometry"); }
+  }
+
+  /* ---------- cupola: cielo + fascia dei monti, un solo disegno ---------- */
+  function buildBossDome(g) {
+    const NU = 96, EL = [];
+    for (let e = -30; e < 18; e += 4) EL.push(e);
+    for (let e = 18; e <= 90; e += 6) EL.push(e);
+    const pos = [], uv = [], idx = [], R = 140;
+    EL.forEach((e, j) => {
+      const el = e * Math.PI / 180;
+      for (let i = 0; i <= NU; i++) {
+        const a = (i / NU) * Math.PI * 2 - Math.PI;                  // 0 = verso il cortile (−z), cresce a destra
+        pos.push(Math.sin(a) * Math.cos(el) * R, Math.sin(el) * R, -Math.cos(a) * Math.cos(el) * R);
+        uv.push(i / NU, e);
+        if (j && i) { const k = j * (NU + 1) + i, b = k - NU - 1; idx.push(b - 1, b, k, b - 1, k, k - 1); }
+      }
+    });
+    const geo = new T.BufferGeometry();
+    geo.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+    geo.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    const mat = new T.ShaderMaterial({
+      uniforms: { tSky: { value: artTexture("cielo") }, tMon: { value: artTexture("monti") } },
+      vertexShader: "varying vec2 vP; void main() { vP = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+      fragmentShader: `
+        uniform sampler2D tSky, tMon;
+        varying vec2 vP;
+        void main() {
+          vec3 c = texture2D(tSky, vec2(vP.x, (vP.y - (${SKY_EL[0].toFixed(1)})) / ${(SKY_EL[1] - SKY_EL[0]).toFixed(1)})).rgb;
+          vec4 m = texture2D(tMon, vec2(vP.x, (vP.y - (${BAND_EL[0].toFixed(1)})) / ${(BAND_EL[1] - BAND_EL[0]).toFixed(1)}));
+          gl_FragColor = vec4(mix(c, m.rgb, m.a * step(vP.y, ${BAND_EL[1].toFixed(1)})), 1.0);
+          #include <colorspace_fragment>
+        }`,
+      side: T.DoubleSide, depthWrite: false, fog: false, toneMapped: false
+    });
+    const dome = scenery.dome = new T.Mesh(geo, mat);
+    dome.renderOrder = -1;
+    dome.frustumCulled = false;
+    dome.onBeforeRender = function (r, s, cam) {                     // segue la camera: niente parallasse
+      this.position.setFromMatrixPosition(cam.matrixWorld);
+      this.updateMatrixWorld();
+      this.modelViewMatrix.multiplyMatrices(cam.matrixWorldInverse, this.matrixWorld);
+    };
+    g.add(dome);
+  }
+
+  /* ---------- alberi oltre le mura: cartelli verso gli occhi del giocatore ---------- */
+  function buildBossTrees(g) {
+    const rnd = seeded(41), n = makeNoise(17), spots = [];
+    for (let tries = 0; tries < 9000 && spots.length < TREE_N; tries++) {
+      const az = -2.0 + rnd() * 4.5, d = 24 + Math.pow(rnd(), 0.7) * 74;
+      const x = BOSS_EYE.x + d * Math.sin(az), z = BOSS_EYE.z - d * Math.cos(az);
+      if (z > -36 || nearArena(x, z, 4.5) || Math.abs(x) > 118 || z < -122) continue;
+      if (n(x * 0.055 + 30, z * 0.055 + 30) < 0.36 + 0.3 * rnd()) continue;             // a boschetti
+      if (spots.some((s) => (s.x - x) ** 2 + (s.z - z) ** 2 < 7)) continue;
+      // davanti alla valle, al fiume e alle rovine: pochi e bassi, la vista resta aperta
+      const open = _ss(0.36, 0.14, Math.abs(az - 0.2));
+      if (rnd() < open * 0.72) continue;
+      const con = n(x * 0.03 + 7, z * 0.03 + 50) + (rnd() - 0.5) * 0.5 > 0.45;          // macchie di conifere e di latifoglie
+      const h = (con ? 9.5 + rnd() * 5.5 : 7.5 + rnd() * 4) * (1 - 0.34 * open);
+      spots.push({ x, z, d, h, cell: (con ? 0 : 4) + Math.floor(rnd() * 4), flip: rnd() < 0.5 ? -1 : 1, k: 0.8 + rnd() * 0.32 });
+    }
+    spots.sort((a, b) => a.d - b.d);                                  // dai vicini: meno pixel disegnati due volte
+    const geo = new T.PlaneGeometry(1, 1, 1, 4).translate(0, 0.5, 0);
+    const cell = new Float32Array(spots.length * 3);
+    const mat = new T.MeshBasicMaterial({ map: artTexture("alberi"), alphaTest: 0.4, side: T.DoubleSide });
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.uT = Remaster.wind;
+      sh.vertexShader = "uniform float uT;\nattribute vec3 aCell;\n" + sh.vertexShader
+        .replace("#include <uv_vertex>", `#include <uv_vertex>
+          vMapUv = vec2((aCell.x + mix(0.5, uv.x, aCell.z)) / 4.0, (aCell.y + uv.y) / 2.0);`)
+        .replace("#include <begin_vertex>", `#include <begin_vertex>
+          float ph = instanceMatrix[3].x * 0.31 + instanceMatrix[3].z * 0.17;
+          transformed.x += (sin(uT * 0.9 + ph) + 0.4 * sin(uT * 2.3 + ph * 2.0)) * 0.012 * position.y * position.y;`);
+    };
+    mat.customProgramCacheKey = () => "medievalBossTrees";
+    const im = scenery.trees = new T.InstancedMesh(geo, mat, Math.max(1, spots.length));
+    im.count = spots.length;
+    im.frustumCulled = false;
+    const m = new T.Matrix4(), q = new T.Quaternion(), up = new T.Vector3(0, 1, 0), p = new T.Vector3(), s = new T.Vector3(), c = new T.Color();
+    spots.forEach((t, i) => {
+      q.setFromAxisAngle(up, Math.atan2(BOSS_EYE.x - t.x, BOSS_EYE.z - t.z));
+      im.setMatrixAt(i, m.compose(p.set(t.x, hill(t.x, -t.z) - 0.15, t.z), q, s.set(t.h, t.h, 1)));
+      im.setColorAt(i, c.setRGB(t.k * (0.94 + 0.1 * rnd()), t.k, t.k * (0.9 + 0.12 * rnd())));
+      cell[i * 3] = t.cell % 4; cell[i * 3 + 1] = t.cell < 4 ? 1 : 0; cell[i * 3 + 2] = t.flip;
+    });
+    geo.setAttribute("aCell", new T.InstancedBufferAttribute(cell, 3));
+    g.add(im);
+  }
+
+  function seeded(s) { return () => { s = (s * 16807) % 2147483647; return s / 2147483647; }; }
+
+  /* =========================================================
+     MURATURA: tutto in una mesh (posizioni, normali, UV, colori)
+     Coordinate del gruppo del castello (y = 0 al piede delle mura).
+     ========================================================= */
+  function masonry() {
+    const P = [], N = [], U = [], C = [], I = [];
+    const rnd = seeded(77), vn = makeNoise(29), TILE = STONE_TILE;
+    const n3 = (x, y, z, f) => vn((x + z * 0.71) * f + 200, (y * 1.03 + z * 0.33 - x * 0.21) * f + 200, 64) - 0.5;
+    const a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3();
+
+    // griglia (nu × nv): at(u, v) → [x, y, z]; tx(u, v) → UV in metri; tint(p, u, v) → luce o [r, g, b].
+    // Il davanti è dalla parte di ∂u × ∂v
+    function grid(nu, nv, at, tx, tint) {
+      const base = P.length / 3, pts = [];
+      for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) pts.push(at(i / nu, j / nv));
+      const w = nu + 1;
+      for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+        const k = j * w + i, p = pts[k];
+        a.fromArray(pts[j * w + Math.min(nu, i + 1)]).sub(b.fromArray(pts[j * w + Math.max(0, i - 1)]));
+        c.fromArray(pts[Math.min(nv, j + 1) * w + i]).sub(b.fromArray(pts[Math.max(0, j - 1) * w + i]));
+        a.cross(c).normalize();
+        const t = tx(i / nu, j / nv), l = tint(p, i / nu, j / nv);
+        P.push(p[0], p[1], p[2]); N.push(a.x, a.y, a.z); U.push(t[0] / TILE, t[1] / TILE);
+        if (typeof l === "number") C.push(l, l, l); else C.push(l[0], l[1], l[2]);
+        if (i < nu && j < nv) { const q = base + k; I.push(q, q + 1, q + w + 1, q, q + w + 1, q + w); }
+      }
+    }
+    // luce della pietra in un punto: macchie larghe, umido e muschio in basso, colature sotto quota top
+    function weather(p, top) {
+      const big = 0.97 + 0.62 * n3(p[0], p[1], p[2], 0.17) + 0.3 * n3(p[0], p[1], p[2], 0.9);
+      const wet = _ss(2.6, 0, p[1]) * (0.75 + 0.7 * n3(p[0], 0, p[2], 0.5));
+      const s = top === undefined ? 0 : _ss(3.4, 0, top - p[1]) * _ss(-0.05, 0.3, vn((p[0] - p[2]) * 1.1 + 90, 5) - 0.45 + 0.1 * n3(p[0], p[1], p[2], 1));
+      const k = Math.max(0.3, big * (1 - 0.42 * wet) * (1 - 0.36 * s));
+      return [k * (1 - 0.07 * wet), k, k * (1 - 0.2 * wet)];
+    }
+
+    /* Blocco di pietra (senza fondo): centro (x, z), base y0, misure w × h × d, girato di ry.
+       chip = quanto è scheggiato (m); slant = cima spezzata di traverso; tint = moltiplicatore. */
+    function block(x, y0, z, w, h, d, ry, o) {
+      o = o || {};
+      const seg = o.seg || 1, chip = o.chip === undefined ? 0.03 : o.chip, tint = o.tint || 1, sl = o.slant || 0;
+      const cs = Math.cos(ry || 0), sn = Math.sin(ry || 0), ou = rnd() * TILE, ov = rnd() * TILE, sd = rnd() * 50;
+      const put = (lx, ly, lz) => {
+        // spigoli mangiati: più ci si avvicina a due bordi insieme, più si rientra
+        const ex = Math.abs(lx) / (w / 2), ey = (ly / h) * 2 - 1, ez = Math.abs(lz) / (d / 2);
+        const edge = (ex > 0.99 ? 1 : 0) + (ey > 0.99 ? 1 : 0) + (ez > 0.99 ? 1 : 0);
+        const r = edge > 1 ? 1 - chip * (0.5 + 1.6 * Math.max(0, n3(lx + sd, ly, lz, 2.3) + 0.35)) / Math.min(w, d) * 2 : 1;
+        let yy = ly;
+        if (ly > h * 0.5) yy += sl * (lx / w) * h + (sl ? 0.25 * h * n3(lx + sd, 0, lz, 3) : 0) - (edge > 1 ? chip * 0.6 : 0);
+        const qx = lx * r + chip * 0.8 * n3(lx + sd, ly, lz, 1.7), qz = lz * r + chip * 0.8 * n3(lx, ly + sd, lz, 1.7);
+        return [x + qx * cs + qz * sn, y0 + yy, z - qx * sn + qz * cs];
+      };
+      const lum = (p, k) => { const q = weather([p[0], p[1] + 3, p[2]]); return [q[0] * k * tint, q[1] * k * tint, q[2] * k * tint]; };
+      const nx = Math.max(1, Math.round(w / 0.3) * (seg > 1 ? 1 : 0)) || 1, ny = seg > 1 ? Math.max(2, Math.round(h / 0.25)) : (sl ? 2 : 1), nz = seg > 1 ? Math.max(2, Math.round(d / 0.3)) : 1;
+      const side = (u, v) => 0.82 + 0.18 * v;
+      grid(nx, ny, (u, v) => put((u - 0.5) * w, v * h, d / 2), (u, v) => [ou + u * w, ov + v * h], (p, u, v) => lum(p, side(u, v)));
+      grid(nx, ny, (u, v) => put((0.5 - u) * w, v * h, -d / 2), (u, v) => [ou + 1.7 + u * w, ov + v * h], (p, u, v) => lum(p, side(u, v)));
+      grid(nz, ny, (u, v) => put(w / 2, v * h, (0.5 - u) * d), (u, v) => [ou + w + u * d, ov + v * h], (p, u, v) => lum(p, side(u, v)));
+      grid(nz, ny, (u, v) => put(-w / 2, v * h, (u - 0.5) * d), (u, v) => [ou - d + u * d, ov + v * h], (p, u, v) => lum(p, side(u, v)));
+      grid(nx, nz, (u, v) => put((u - 0.5) * w, h, (0.5 - v) * d), (u, v) => [ou + u * w, ov + 2.2 + v * d], (p) => lum(p, 1.08));
+      if (o.under) grid(1, 1, (u, v) => put((u - 0.5) * w, 0, (v - 0.5) * d), (u, v) => [ou + u * w, ov + v * d], () => 0.35);
+    }
+    // merlo: corpo e pietra di copertura che sporge; ogni tanto uno è spezzato
+    function merlon(x, y, z, w, h, d, ry, broken) {
+      if (rnd() < broken) { block(x, y, z, w, h * (0.35 + 0.35 * rnd()), d, ry, { chip: 0.09, slant: (rnd() - 0.5) * 0.9 }); return; }
+      const hh = h * (0.94 + 0.1 * rnd());
+      block(x, y, z, w, hh - 0.13, d, ry, { chip: 0.035 });
+      block(x, y + hh - 0.13, z, w + 0.13, 0.15, d + 0.13, ry + (rnd() - 0.5) * 0.04, { chip: 0.03, tint: 1.06, under: true });
+    }
+    // buio di una feritoia (rettangolo o arco) appoggiato a una faccia: f(l, y, fuori) → punto
+    function slit(f, l, y, w, h, arch) {
+      grid(arch ? 8 : 1, 1, (u, v) => {
+        const lx = (u - 0.5) * w, top = arch ? h - w / 2 + Math.sqrt(Math.max(0, w * w / 4 - lx * lx)) : h;
+        return f(l + lx, y + v * top, 0.06);
+      }, () => [0, 0], () => 0.045);
+    }
+    // cornice di conci attorno a un'apertura ad arco (stipiti + chiave), sporgente di o
+    function archFrame(f, ry, l, y, w, h, o) {
+      const r = w / 2 + 0.13, jam = h - w / 2, nj = Math.max(1, Math.round(jam / 0.42));
+      const stone = (px, py, sw, sh, roll) => {
+        const s = Math.sin(roll), k = Math.cos(roll), q = (u, v, d) => f(px + u * k - v * s, py + u * s + v * k, d);
+        const ou = rnd() * TILE, ov = rnd() * TILE, lt = 0.8 + 0.3 * rnd();
+        const e = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => [i * sw / 2, j * sh / 2]);
+        grid(1, 1, (u, v) => q((u - 0.5) * sw, (v - 0.5) * sh, o), (u, v) => [ou + u * sw, ov + v * sh], () => lt);
+        for (let i = 0; i < 4; i++) {
+          const A = e[i], B = e[(i + 1) % 4];
+          grid(1, 1, (u, v) => q(A[0] + (B[0] - A[0]) * u, A[1] + (B[1] - A[1]) * u, o * v), (u, v) => [ou + u * 0.4, ov + v * o], () => lt * 0.72);
+        }
+      };
+      for (const s of [-1, 1]) for (let i = 0; i < nj; i++) stone(l + s * r, y + (i + 0.5) * jam / nj, 0.27 + 0.1 * (i % 2), jam / nj - 0.03, 0);
+      const na = Math.max(5, Math.round(Math.PI * r / 0.34));
+      for (let i = 0; i < na; i++) { const t = Math.PI * (i + 0.5) / na; stone(l + Math.cos(t) * r, y + jam + Math.sin(t) * r, Math.PI * r / na - 0.03, 0.3, t - Math.PI / 2); }
+    }
+
+    function mesh(mat) {
+      const g = new T.BufferGeometry();
+      g.setAttribute("position", new T.Float32BufferAttribute(P, 3));
+      g.setAttribute("normal", new T.Float32BufferAttribute(N, 3));
+      g.setAttribute("uv", new T.Float32BufferAttribute(U, 2));
+      g.setAttribute("color", new T.Float32BufferAttribute(C, 3));
+      g.setIndex(I);
+      const m = new T.Mesh(g, mat);
+      m.castShadow = m.receiveShadow = true;
+      return m;
+    }
+    return { grid, block, merlon, slit, archFrame, weather, n3, rnd, mesh };
+  }
+
+  /* ---------- tratto della cinta del cortile: (x0, z0) → (x1, z1), faccia lavorata verso l'interno ---------- */
+  function arenaWall(M, x0, z0, x1, z1) {
+    const H = ARENA_WALL_H, D = ARENA_WALL_D, h2 = D / 2, len0 = Math.hypot(x1 - x0, z1 - z0);
+    const tx = (x1 - x0) / len0, tz = (z1 - z0) / len0;
+    let nx = -tz, nz = tx;                                             // verso il cortile
+    const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
+    if (!insideArena(mx + nx * 1.5, mz + nz * 1.5, 0)) { nx = -nx; nz = -nz; }
+    const ry = -Math.atan2(tz, tx), e = h2, L = len0 + 2 * e;          // i tratti si sovrappongono negli angoli
+    const at = (l, y, d) => [x0 + tx * l + nx * d, y, z0 + tz * l + nz * d];
+    // chi guarda dal cortile vede l crescere verso destra o verso sinistra?
+    const hand = tx * nz - tz * nx > 0 ? 1 : -1;                       // segno perché ∂u × ∂v guardi il cortile
+    const lu = (u) => (hand > 0 ? -e + u * L : -e + (1 - u) * L);
+    const face = (l, y) => h2 + 0.32 * Math.pow(_ss(2.6, -0.4, y), 1.2) + 0.11 * M.n3(x0 + tx * l, y, z0 + tz * l, 0.55) + 0.05 * M.n3(x0 + tx * l, y, z0 + tz * l, 1.9);
+    const off = M.rnd() * STONE_TILE, nu = Math.max(4, Math.round(L / (LOW ? 1.1 : 0.6)));
+    const nb = Math.max(1, Math.round(len0 / 6.2));                    // contrafforti
+    // faccia interna (con la scarpa alla base), cammino di ronda, faccia esterna
+    M.grid(nu, LOW ? 6 : 11, (u, v) => { const l = lu(u), y = -1 + v * (H + 1); return at(l, y, face(l, y)); },
+      (u, v) => [off + lu(u) * hand, v * (H + 1)], (p, u) => {
+        const w = M.weather(p, H - 0.5), l = lu(u);
+        let k = 1;                                                     // ombra di contatto ai lati dei contrafforti
+        for (let b = 0; b < nb; b++) { const q = Math.abs(l - (b + 0.5) * len0 / nb); if (q < 1.6) k = Math.min(k, 1 - 0.34 * _ss(1.6, 0.4, q) * _ss(5.4, 3.6, p[1])); }
+        k *= 1 - 0.42 * _ss(H - 1.5, H - 0.75, p[1]);                  // e sotto il cordolo
+        return [w[0] * k, w[1] * k, w[2] * k];
+      });
+    M.grid(nu, 3, (u, v) => { const l = lu(u); return at(l, H + 0.05 * M.n3(l, 0, v * 2 + x0, 1.3), h2 + 0.3 - v * (D + 0.3)); },
+      (u, v) => [off + lu(u) * hand, 1.3 + v * D], (p) => { const w = M.weather([p[0], 5, p[2]]); return [w[0] * 0.92, w[1] * 0.92, w[2] * 0.86]; });
+    M.grid(Math.max(2, nu >> 2), 1, (u, v) => at(-e + (hand > 0 ? 1 - u : u) * L, -2 + v * (H + 2), -h2), (u, v) => [off + u * L, v * (H + 2)], (p) => M.weather(p, H));
+
+    const clear = (l, m) => { const [x, , z] = at(l, 0, 0); return !ARENA_TOWERS.some(([a, b, r]) => Math.hypot(a - x, b - z) < r + m); };
+    const each = (step, m, fn) => { const n = Math.floor(len0 / step); for (let k = 0; k < n; k++) { const l = (k + 0.5) * len0 / n; if (clear(l, m)) fn(l, k); } };
+    // beccatelli e cordolo sotto il cammino di ronda
+    each(LOW ? 1.6 : 0.95, 0, (l) => { const [x, , z] = at(l, 0, h2 + 0.17); M.block(x, H - 0.78, z, 0.3, 0.48, 0.52, ry, { chip: 0.02, tint: 0.8, under: true }); });
+    each(1.5, -0.6, (l) => { const [x, , z] = at(l, 0, h2 + 0.14); M.block(x, H - 0.31, z, len0 / Math.floor(len0 / 1.5) - 0.015, 0.3, 0.68, ry, { chip: 0.03, tint: 0.98, under: true }); });
+    // bordo basso e consumato verso il cortile, merli sul bordo esterno
+    each(0.8, -0.2, (l) => { if (M.rnd() < 0.8) { const [x, , z] = at(l, 0, h2 + 0.22); M.block(x, H - 0.02, z, 0.76, 0.14 + 0.15 * M.rnd(), 0.36, ry, { chip: 0.05, tint: 1.02 }); } });
+    each(1.75, 0.1, (l) => { const [x, , z] = at(l, 0, -h2 + 0.42); M.merlon(x, H, z, 1.08, 1.22, 0.74, ry, 0.13); });
+    each(1.75, 0.1, (l) => { const [x, , z] = at(l + len0 / Math.floor(len0 / 1.75) / 2, 0, -h2 + 0.42); M.block(x, H, z, len0 / Math.floor(len0 / 1.75), 0.36, 0.66, ry, { chip: 0.03 }); });
+    // contrafforti a scarpa e, fra l'uno e l'altro, un arco cieco o una feritoia
+    const f = (l, y, d) => at(l, y, face(l, y) + d), fh = (l, y, d) => f(l * hand, y, d);
+    for (let k = 0; k < nb; k++) {
+      const l = (k + 0.5) * len0 / nb;
+      if (clear(l, 1.4)) {
+        const w = 1.05, Hb = 4.7 + 0.8 * M.rnd(), dp = (y) => 0.42 * _ss(Hb + 0.1, Hb - 1.3, y) + 0.02, o = M.rnd() * 4;
+        const q = (lx, y, d) => at(l + lx * hand, y, h2 + d), s = (y) => 0.3 * _ss(2.4, -0.4, y) + 0.02;
+        const lit = (k2) => (p) => M.weather(p, Hb).map((v) => v * k2);
+        M.grid(2, 8, (u, v) => { const y = -1 + v * (Hb + 1); return q((u - 0.5) * w, y, Math.min(0.46, s(y) * 0.4 + dp(y)) + 0.03 * M.n3(l + u, y, z0, 1.6)); }, (u, v) => [o + u * w, v * (Hb + 1)], lit(1.04));
+        for (const sd of [-1, 1]) M.grid(1, 8, (u, v) => { const y = -1 + v * (Hb + 1); return q(sd * w / 2, y, (sd > 0 ? 1 - u : u) * Math.min(0.46, s(y) * 0.4 + dp(y))); }, (u, v) => [o + 2 + u * 0.5, v * (Hb + 1)], lit(0.78));
+      }
+      const l2 = (k + 1) * len0 / nb;
+      if (k < nb - 1 && clear(l2, 1.6)) {
+        if (M.rnd() < 0.42) { M.archFrame(fh, ry, l2 * hand, 0.0, 1.5, 2.5, 0.12); M.slit(fh, l2 * hand, 0.0, 1.5, 2.5, true); }
+        else { M.archFrame(fh, ry, l2 * hand, 3.2, 0.34, 1.35, 0.08); M.slit(fh, l2 * hand, 3.2, 0.34, 1.35, true); }
+      }
+    }
+  }
+
+  /* ---------- torri ---------- */
+  function squareTower(M, x, z, s, h) {
+    const o = M.rnd() * 4, c = s + 0.7;
+    for (let k = 0; k < 4; k++) {
+      const a = k * Math.PI / 2, tx = Math.cos(a), tz = -Math.sin(a), nx = Math.sin(a), nz = Math.cos(a);     // k = 0: faccia verso il giocatore
+      const at = (l, y, d) => [x + tx * l + nx * d, y, z + tz * l + nz * d];
+      const face = (l, y) => s / 2 + 0.35 * _ss(3.2, -0.5, y) + 0.13 * M.n3(x + tx * l, y, z + tz * l, 0.5) * _ss(s / 2, s / 2 - 0.8, Math.abs(l)) + 0.04 * M.n3(x + tx * l, y, z + tz * l, 1.8);
+      M.grid(LOW ? 5 : 9, LOW ? 12 : 26, (u, v) => { const y = -1 + v * (h + 1), w = face((u - 0.5) * s, y); return at((u - 0.5) * 2 * Math.min(w, s / 2 + 0.35 * _ss(3.2, -0.5, y)), y, w); },
+        (u, v) => [o + k * s + u * s, v * (h + 1)], (p) => M.weather(p, h));
+      // cantonali: conci grandi alternati sugli spigoli
+      for (let y = 0.2, i = 0; y < h - 0.6; i++) {
+        const q = 0.42 + 0.14 * M.rnd(), w = i % 2 ? 0.95 : 0.6, sl = s / 2 + 0.35 * _ss(3.2, -0.5, y + q / 2);
+        const p = at(-sl + w / 2 - 0.05, y, sl - 0.1);
+        M.block(p[0], y, p[2], w, q - 0.025, 0.32, a, { chip: 0.03, tint: 0.96 + 0.14 * M.rnd(), under: true });
+        y += q;
+      }
+      // cordoli, finestre ad arco e feritoie
+      for (const fy of [h * 0.36, h * 0.68]) { const p = at(0, fy, s / 2 + 0.05); M.block(p[0], fy, p[2], s + 0.34, 0.22, 0.3, a, { chip: 0.02, tint: 0.95, under: true }); }
+      const f = (l, y, d) => at(l, y, face(l, y) + d);
+      for (const [l, y, w, wh] of [[-0.75, h * 0.8, 0.62, 1.5], [0.75, h * 0.8, 0.62, 1.5], [0.3, h * 0.5, 0.36, 1.6], [-0.5, h * 0.2, 0.32, 1.5]]) {
+        M.archFrame(f, a, l, y, w, wh, 0.1); M.slit(f, l, y, w, wh, true);
+      }
+      // ballatoio sporgente: beccatelli, parapetto, merli
+      const n = Math.round(c / 0.72);
+      for (let i = 0; i < n; i++) { const p = at((i + 0.5) / n * c - c / 2, 0, s / 2 + 0.16); M.block(p[0], h - 0.62, p[2], 0.3, 0.62, 0.42, a, { chip: 0.02, tint: 0.74, under: true }); }
+      const b = at(0, 0, c / 2 - 0.2); M.block(b[0], h, b[2], c + 0.02, 0.85, 0.5, a, { chip: 0.03, seg: 2, under: true });
+      const m = Math.max(3, Math.round(c / 1.55));
+      for (let i = 0; i < m - 1; i++) { const p = at(-c / 2 + 0.42 + i * (c - 0.84) / (m - 1), 0, c / 2 - 0.24); M.merlon(p[0], h + 0.85, p[2], 0.84, 1.0, 0.5, a, 0.1); }
+    }
+    M.block(x, h + 0.2, z, s, 0.2, s, 0, { chip: 0.01, tint: 0.7 });     // piano della cima
+  }
+  function roundTower(M, x, z, r, h) {
+    const seg = LOW ? 18 : 32, o = M.rnd() * 4, rad = (a, y) => r + 0.4 * _ss(3, -0.5, y) + 0.12 * M.n3(x + Math.cos(a) * r, y, z + Math.sin(a) * r, 0.6) + 0.04 * M.n3(x + Math.cos(a) * r, y, z + Math.sin(a) * r, 1.9);
+    const per = Math.max(1, Math.round(2 * Math.PI * r / STONE_TILE)) * STONE_TILE;      // la texture si chiude attorno al fusto
+    const ang = (u) => -u * Math.PI * 2;
+    M.grid(seg, LOW ? 8 : 16, (u, v) => { const a = ang(u % 1), y = -1 + v * (h + 1), q = rad(a, y); return [x + Math.cos(a) * q, y, z + Math.sin(a) * q]; },
+      (u, v) => [o + u * per, v * (h + 1)], (p) => M.weather(p, h));
+    const ring = (n, y, rr, w, hh, d, opt, skip) => {
+      for (let i = 0; i < n; i++) {
+        if (skip && skip(i)) continue;
+        const a = (i / n) * Math.PI * 2;
+        M.block(x + Math.cos(a) * rr, y, z + Math.sin(a) * rr, w, hh, d, Math.PI / 2 - a, opt);
+      }
+    };
+    const R = r + 0.42, nb = Math.round(2 * Math.PI * R / 0.75), np = Math.round(2 * Math.PI * R / 0.9), nm = Math.max(7, Math.round(2 * Math.PI * R / 1.7));
+    ring(np, h * 0.55, r + 0.03, 2 * Math.PI * r / np + 0.03, 0.22, 0.28, { chip: 0.02, tint: 0.95, under: true });
+    ring(nb, h - 0.6, r + 0.14, 0.29, 0.6, 0.44, { chip: 0.02, tint: 0.74, under: true });
+    ring(np, h, R - 0.12, 2 * Math.PI * R / np + 0.02, 0.8, 0.46, { chip: 0.03, under: true });
+    for (let i = 0; i < nm; i++) { const a = (i / nm) * Math.PI * 2; M.merlon(x + Math.cos(a) * (R - 0.14), h + 0.8, z + Math.sin(a) * (R - 0.14), 0.95, 1.0, 0.5, Math.PI / 2 - a, 0.12); }
+    M.grid(seg, 1, (u, v) => { const a = ang(u % 1); return [x + Math.cos(a) * r * (1 - v), h + 0.3, z + Math.sin(a) * r * (1 - v)]; }, (u, v) => [u * 6, v * r], () => 0.65);
+    for (const [a, y, w, wh] of [[1.9, h * 0.72, 0.5, 1.4], [2.7, h * 0.72, 0.5, 1.4], [2.3, h * 0.3, 0.3, 1.5], [1.2, h * 0.36, 0.3, 1.5], [3.4, h * 0.38, 0.3, 1.5]]) {
+      const f = (l, yy, d) => { const t = a - l / r, q = rad(t, yy) + d; return [x + Math.cos(t) * q, yy, z + Math.sin(t) * q]; };
+      M.archFrame(f, 0, 0, y, w, wh, 0.1); M.slit(f, 0, y, w, wh, true);
+    }
+  }
+
+  /* ---------- cinta frontale vista da sopra: cammino di ronda, faccia sul cortile, merli ----------
+     Stesse misure e stessi posti di quella della fase 1 (la feritoia del giocatore non si sposta). */
+  function frontWall(M) {
+    const H = WALL_H, h2 = WALL_D / 2, L = WALL_L;
+    const cnt = Math.floor(L / 1.6), step = L / cnt, near = (x) => Math.abs(x - LADDER_X) < 7;
+    M.grid(LOW ? 60 : 130, 4, (u, v) => { const x = (u - 0.5) * L; return [x, H + 0.03 + 0.05 * M.n3(x, 0, v * 1.6, 1.7), WALL_Z + h2 + 0.03 - v * (WALL_D + 0.06)]; },
+      (u, v) => [u * L, v * WALL_D], (p) => M.weather([p[0], 5, p[2]]));
+    M.grid(LOW ? 40 : 80, LOW ? 4 : 8, (u, v) => { const x = (0.5 - u) * L, y = -1 + v * (H + 1.03); return [x, y, WALL_Z - h2 - 0.05 - 0.07 * (M.n3(x, y, 0, 0.7) + 0.5)]; },
+      (u, v) => [u * L, v * (H + 1)], (p) => M.weather(p, H));
+    for (let i = 0; i < cnt; i++) {
+      const x = -L / 2 + (i + 0.5) * step;
+      if (near(x)) {                                                   // a un passo dagli occhi: più lavorati
+        const h = 0.78;
+        M.block(x, H, WALL_Z, 0.85, h, 0.85, 0, { seg: 2, chip: 0.04 });
+        M.block(x, H + h, WALL_Z, 0.93, 0.13, 0.93, (M.rnd() - 0.5) * 0.05, { seg: 2, chip: 0.035, tint: 1.05, under: true });
+      } else M.merlon(x, H, WALL_Z, 0.85, 0.9, 0.85, 0, 0.08);
+    }
+  }
+
+  /* ---------- corpo del portone (la galleria nera dell'ingresso, vista da sopra): terrazza lastricata ---------- */
+  function gateHouse(M) {
+    const X = 2.4, H = 5.26, Z0 = WALL_Z - WALL_D / 2, Z1 = -46.25, LZ = Z0 - Z1, bump = (x, y, z) => 0.07 * (M.n3(x, y, z, 0.8) + 0.5);
+    for (const s of [-1, 1]) M.grid(10, 7, (u, v) => { const z = Z0 - (s > 0 ? u : 1 - u) * LZ, y = -1 + v * (H + 1); return [s * (X + bump(0, y, z) + 0.18 * _ss(2, -0.5, y)), y, z]; },
+      (u, v) => [s + u * LZ, v * (H + 1)], (p) => M.weather(p, H));
+    M.grid(6, 7, (u, v) => { const x = (0.5 - u) * 2 * (X + 0.07), y = -1 + v * (H + 1); return [x, y, Z1 - bump(x, y, 0) - 0.18 * _ss(2, -0.5, y)]; }, (u, v) => [1.3 + u * 2 * X, v * (H + 1)], (p) => M.weather(p, H));
+    M.grid(8, 12, (u, v) => { const x = (u - 0.5) * 2 * (X + 0.05), z = Z0 - v * (LZ + 0.05); return [x, H + 0.05 * M.n3(x, 0, z, 1.3), z]; }, (u, v) => [0.6 + u * 2 * X, v * LZ],
+      (p) => { const w = M.weather([p[0], 5, p[2]]), e = 0.72 + 0.28 * _ss(0, 0.9, Math.min(X - Math.abs(p[0]), p[2] - Z1)); return [w[0] * e, w[1] * e, w[2] * e * 0.94]; });
+    // bordo di conci, a tratti mancanti
+    const n = Math.round(LZ / 0.8), m = Math.round(2 * X / 0.8);
+    for (let i = 0; i < n; i++) for (const s of [-1, 1]) if (M.rnd() < 0.86) M.block(s * (X - 0.12), H - 0.04, Z0 - (i + 0.5) * LZ / n, LZ / n - 0.02, 0.3 + 0.2 * M.rnd(), 0.42, Math.PI / 2, { chip: 0.05, seg: 2 });
+    for (let i = 0; i < m; i++) if (M.rnd() < 0.86) M.block(-X + (i + 0.5) * 2 * X / m, H - 0.04, Z1 + 0.14, 2 * X / m - 0.02, 0.3 + 0.2 * M.rnd(), 0.42, 0, { chip: 0.05, seg: 2 });
+  }
+
+  function buildBossCastle(g) {
+    scenery.stone = new T.MeshStandardMaterial({
+      map: artTexture("pietra"), normalMap: artTexture("pietra_n"), normalScale: new T.Vector2(1.1, 1.1),
+      color: 0xfff6ea, roughness: 0.93, metalness: 0, envMapIntensity: 0.3, vertexColors: true
+    });
+    // le parti della cinta frontale che restano prendono la stessa pietra: servono i colori per vertice
+    for (const m of scenery.oldFront) {
+      const n = m.geometry.attributes.position.count;
+      m.geometry.setAttribute("color", new T.BufferAttribute(new Float32Array(n * 3).fill(0.9), 3));
+    }
+    const castle = new T.Group();
+    castle.position.y = CASTLE_Y;
+    g.add(castle);
+    // torri prima dei muri: merli e contrafforti le scansano, il drago le aggira
+    const top = (h) => CASTLE_Y + h + 2.2;
+    ARENA_TOWERS.length = 0;
+    ARENA_TOWERS.push([-3.4, -50, 3.6, top(17)], [-7, -78, 3.2, top(15)], [47, -64, 3.2, top(11.5)],
+                      [31, -93, 3.0, top(10.5)], [-2, -92, 2.8, top(10)], [44, -49, 2.9, top(10.5)]);
+    const M = masonry();
+    for (let i = 0; i + 1 < ARENA_POLY.length; i++) arenaWall(M, ...ARENA_POLY[i], ...ARENA_POLY[i + 1]);
+    squareTower(M, -3.4, -50, 5.4, 17);        // la torre alta a sinistra dell'immagine
+    squareTower(M, -7, -78, 4.8, 15);          // la torre quadrata più in là, sempre a sinistra
+    roundTower(M, 47, -64, 3.0, 11.5);         // mura che girano a destra
+    roundTower(M, 44, -49, 2.7, 10.5);
+    roundTower(M, 31, -93, 2.8, 10.5);
+    roundTower(M, -2, -92, 2.6, 10);
+    frontWall(M);
+    gateHouse(M);
+    const mesh = M.mesh(scenery.stone);
+    mesh.name = "bossCastle";
+    castle.add(mesh);
+  }
   /* =========================================================
      LO STREGONE DELL'INCANTESIMO (segue il DONO della balestra)
      ---------------------------------------------------------
@@ -71396,8 +74095,9 @@ yield;
 /* ============================================================
    LIVELLO: CATENA DI MONTAGGIO — intermezzo dopo il medioevo
    ------------------------------------------------------------
-   PRIMA BOZZA (2026-12-26): grafica temporanea, solo forme semplici e colori
-   piatti. Misure, posizioni e gioco sono quelli veri da provare.
+   LIVELLO DEFINITIVO (2026-12-26): misure e gioco sono qui; la grafica sta in
+     20d2 materiali e pezzi base   20d3 capannone, nastri, macchine, attrezzi
+     20d4 ufficio                  20d5 operai fatti in Unreal
 
    Ci si arriva battuto il drago (20b-medieval-boss_4 → completeLevel(factoryLevel)).
    Tiri infiniti; al 5° canestro si torna in palestra (completeLevel, 14-levels).
@@ -71409,8 +74109,16 @@ yield;
      - dietro, tre NASTRI più piccoli con gli operai: gli oggetti arrivano
        storti e qualcuno è da scartare (rosso). Un operaio su due li raddrizza,
        l'altro prende i rossi e li butta nel bidone.
-   La palla rimbalza su pavimento, pareti, nastro centrale e tunnel. Operai e
+     - a destra del giocatore l'UFFICIO con la vetrata (20d4).
+   La palla rimbalza su pavimento, pareti, nastro centrale, tunnel e ufficio. Operai e
    oggetti sono solo scena: la palla ci passa attraverso (scelta dell'utente).
+
+   NINJA (utente, 2026-12-26): entrando qui è già CARICO; si usa sul pavimento
+   davanti al nastro centrale (SUBST_BOUNDS) e DENTRO l'ufficio, dove il segnalino
+   entra appena il dito passa la vetrata e sta in un solo punto, davanti ai tasti
+   (OFFICE_SPOT, utente 2026-12-27): da lì la palla rimbalza su vetro, muri e console,
+   non esce. Da lì si premono i tasti: STOP ferma nastro centrale e canestro dove
+   sono, START li fa ripartire. Si riparte in moto a ogni ingresso nel livello.
 
    Manopole: HOOP_SPEED (velocità e verso del canestro), HOOP_Z, MOUTH, LINES.
    Prova headless: FABBRICA=1 node tools/smoke-headless.cjs 0 src
@@ -71434,22 +74142,22 @@ const factoryLevel = (function () {
   const ITEM_GAP = 1.6, ITEMS = Math.round(2 * LINE_END / ITEM_GAP);
   const WORKER_X = [-6, -2, 2, 6];
   const STAND = 0.64;                            // operaio dietro al nastro, rivolto al giocatore
-  const SHOULDER = { x: 0.24, y: 1.38 }, ARM = 0.66;
   const BIN = { dx: 0.85, h: 0.7 };
   const FIX_T = 0.8, TOSS_T = 0.9;               // s: raddrizzare, scartare
   const RED = new T.Color(0xc23a2c), CARDBOARD = new T.Color(0xc79a5e);
 
+  const OFFICE = { x: 7, z0: 0.8, z1: TUNNEL.z0, h: 3 };   // vetrata a x, fino alla parete destra e al tunnel
+  const CONSOLE_Y = 0.80;                        // piano della console
+
   const items = [], workers = [];
-  let itemMesh, bodyMesh, armMesh, slatMesh;
-  const slats = [];
-  let hoopX = -HIDDEN;
+  let itemMesh, hall = null, office = null, crew = null, sleeper = null, solids = [];
+  const slats = [];                              // piastre e tasselli dei nastri: { x, z, y, end, v, mesh, i }
+  let slatMeshes = [];
+  let running = true;                            // nastro centrale: STOP lo ferma, START lo riavvia
+  let hoopX = -HIDDEN, clock = 0, shown = -1;                // shown = canestri scritti sul tabellone
+  let envTex = null, prevEnv = null;
 
   /* ---------- costruzione ---------- */
-  // scatola x0..x1, y0..y1, z0..z1 (fisiche) in coda alla lista
-  function box(list, color, x0, x1, y0, y1, z0, z1) {
-    HumanKit.putPart(list, new T.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), color,
-      (x0 + x1) / 2, (y0 + y1) / 2, -(z0 + z1) / 2);
-  }
   function instanced(geo, mat, n) {
     const m = new T.InstancedMesh(geo, mat, n);
     m.instanceMatrix.setUsage(T.DynamicDrawUsage);
@@ -71458,95 +74166,70 @@ const factoryLevel = (function () {
     world.add(m);
     return m;
   }
+  // pezzo ripetuto col materiale dell'officina: colore nei vertici, UV in piastrelle
+  function piece(geo, color, tile) {
+    const list = [];
+    HumanKit.putPart(list, geo, color, 0, 0, 0);
+    const g = HumanKit.mergeParts(list);
+    return tile ? Remaster.uvBox(g, tile) : g;
+  }
 
   function build() {
     if (world) return;
     world = new T.Group();
     world.name = "factoryWorld";
-    const flat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
-    const R = ROOM, W = 1.5;                     // pareti spesse: nascondono la fine dei nastri
-
-    // involucro: riceve le ombre ma non le fa (la luce viene da sopra il soffitto)
-    const shell = [];
-    box(shell, 0x7d8288, -R.x - W, R.x + W, -0.3, 0, R.zNear, R.zFar);
-    box(shell, 0x596069, -R.x - W, R.x + W, R.h, R.h + 0.3, R.zNear, R.zFar);
-    box(shell, 0x98a1aa, -R.x - W, -R.x, 0, R.h, R.zNear, R.zFar);
-    box(shell, 0x98a1aa, R.x, R.x + W, 0, R.h, R.zNear, R.zFar);
-    box(shell, 0xa6aeb6, -R.x - W, R.x + W, 0, R.h, R.zFar, R.zFar + 0.3);
-    box(shell, 0xa6aeb6, -R.x - W, R.x + W, 0, R.h, R.zNear - 0.3, R.zNear);
-    const room = new T.Mesh(HumanKit.mergeParts(shell), flat);
-    room.receiveShadow = true;
-    world.add(room);
-
-    const props = [];
-    // nastro centrale e tunnel (pieni: il canestro ci entra e sparisce)
-    box(props, 0x2b2e33, -MOUTH, MOUTH, 0, MAIN.y, MAIN.z0, MAIN.z1);
-    for (const z of [MAIN.z0 - 0.08, MAIN.z1]) box(props, 0xd9a520, -MOUTH, MOUTH, 0, MAIN.y + 0.05, z, z + 0.08);
-    for (const s of [-1, 1]) {
-      const span = (a, b) => (s > 0 ? [a, b] : [-b, -a]);
-      box(props, 0x4d6478, ...span(MOUTH, R.x), 0, TUNNEL.h, TUNNEL.z0, TUNNEL.z1);
-      // bocca: tende a strisce scure e cornice gialla
-      const n = 9, dz = (MAIN.z1 - MAIN.z0) / n;
-      for (let i = 0; i < n; i++)
-        box(props, i % 2 ? 0x15171a : 0x202327, ...span(MOUTH - 0.04, MOUTH), MAIN.y, TUNNEL.h - 0.25, MAIN.z0 + i * dz, MAIN.z0 + (i + 1) * dz);
-      box(props, 0xd9a520, ...span(MOUTH - 0.10, MOUTH), TUNNEL.h - 0.25, TUNNEL.h, TUNNEL.z0, TUNNEL.z1);
-      for (const z of [TUNNEL.z0, MAIN.z1]) box(props, 0xd9a520, ...span(MOUTH - 0.10, MOUTH), 0, TUNNEL.h - 0.25, z, z + 0.2);
-    }
-    // nastri degli operai, bocche nelle pareti, bidoni
-    for (const L of LINES) {
-      const a = L.z - LINE_W / 2, b = L.z + LINE_W / 2;
-      box(props, 0x2b2e33, -R.x, R.x, LINE_Y - 0.14, LINE_Y, a, b);
-      box(props, 0x5a7d9a, -R.x, R.x, LINE_Y - 0.16, LINE_Y + 0.03, a - 0.05, a);
-      for (let x = -R.x + 1; x < R.x; x += 2.2) box(props, 0x4a4f55, x - 0.05, x + 0.05, 0, LINE_Y - 0.14, a + 0.05, b - 0.05);
-      for (const s of [-1, 1]) box(props, 0x15171a, s > 0 ? R.x - 0.05 : -R.x, s > 0 ? R.x : -R.x + 0.05, LINE_Y, LINE_Y + 0.7, a, b);
-    }
 
     WORKER_X.forEach((x, i) => LINES.forEach((L, l) => {
-      const w = { x, z: L.z + STAND, line: l, toss: i % 2 === (L.v > 0 ? 1 : 0), it: null, t: 0, turn: 0,
-                  hands: [-1, 1].map((s) => new T.Vector3(x + s * 0.2, LINE_Y + 0.08, -(L.z + 0.2))) };
-      workers.push(w);
-      if (w.toss) box(props, 0x3f7a4c, x + BIN.dx - 0.3, x + BIN.dx + 0.3, 0, BIN.h, w.z - 0.05, w.z + 0.55);
+      workers.push({ x, z: L.z + STAND, line: l, toss: i % 2 === (L.v > 0 ? 1 : 0), it: null, t: 0, turn: 0,
+                     hands: [-1, 1].map((s) => new T.Vector3(x + s * 0.2, LINE_Y + 0.08, -(L.z + 0.25))) });
     }));
-    const solid = new T.Mesh(HumanKit.mergeParts(props), flat);
-    solid.castShadow = solid.receiveShadow = true;
-    world.add(solid);
 
-    // operai: corpo e braccia (fronte = +z di three, verso nastro e giocatore)
-    const body = [], put = HumanKit.putPart;
-    for (const s of [-1, 1]) put(body, new T.BoxGeometry(0.15, 0.82, 0.18), 0x2f4a78, s * 0.10, 0.41, 0);
-    put(body, new T.BoxGeometry(0.42, 0.62, 0.24), 0xe07b28, 0, 1.13, 0);
-    put(body, new T.SphereGeometry(0.125, 12, 10), 0xd9a47e, 0, 1.60, 0);
-    put(body, new T.SphereGeometry(0.15, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), 0xf2c81e, 0, 1.62, 0);
-    bodyMesh = instanced(HumanKit.mergeParts(body), flat, workers.length);
-    const arm = [];                              // appesa alla spalla, verso -y
-    put(arm, new T.BoxGeometry(0.10, ARM - 0.12, 0.10), 0xe07b28, 0, -(ARM - 0.12) / 2, 0);
-    put(arm, new T.BoxGeometry(0.10, 0.12, 0.10), 0xd9a47e, 0, -ARM + 0.06, 0);
-    armMesh = instanced(HumanKit.mergeParts(arm), flat, workers.length * 2);
+    // fabbrica e ufficio: accodano anche gli scatoloni fermi in D.crates [x, y, z, largo, alto, fondo, giro, rosso]
+    const K = FactoryKit.begin();
+    const D = { ROOM, HOOP_Z, HOOP_SPEED, MAIN, MOUTH, TUNNEL, LINES, LINE_Y, LINE_W, WORKER_X, STAND, BIN, OFFICE, CONSOLE_Y, workers, crates: [] };
+    hall = FactoryHall.build(K, world, D);
+    solids = hall.solids;
+    office = FactoryOffice.build(K, world, D);
+    crew = FactoryWorkers.crew(world, workers);
+    sleeper = FactoryWorkers.sleeper(office.set);
+    TapTargets.register(office.buttons.start.hit, () => pressButton("start"), buttonTouch);
+    TapTargets.register(office.buttons.stop.hit, () => pressButton("stop"), buttonTouch);
 
-    // oggetti: scatole di misure diverse
-    LINES.forEach((L, l) => {
-      for (let i = 0; i < ITEMS; i++) {
-        const it = { line: l, x: -LINE_END + i * ITEM_GAP, y: 0, z: 0, yaw: 0, bad: false, state: "belt",
-                     sx: 0.34 + (i * 7 % 4) * 0.05, sy: 0.18 + (i * 5 % 3) * 0.07, sz: 0.24 + (i * 3 % 3) * 0.04 };
-        items.push(it);
-      }
+    // scatole di cartone: quelle sui nastri si muovono, le altre stanno sugli scaffali
+    const carton = FactoryKit.cartonGeo(), cardMat = new T.MeshStandardMaterial({ map: FactoryKit.cardboard(), roughness: 0.85, envMapIntensity: 0.4 });
+    const crates = instanced(carton, cardMat, D.crates.length);
+    D.crates.forEach(([x, y, z, w, h, d, ry, red], i) => {
+      crates.setMatrixAt(i, _m.compose(_p.set(x, y, -z), _q.setFromAxisAngle(UP, ry), _s.set(w, h, d)));
+      crates.setColorAt(i, red ? RED : _c.copy(CARDBOARD).multiplyScalar(0.8 + 0.3 * HumanKit.h3(i, 1, 2)));
     });
-    itemMesh = instanced(new T.BoxGeometry(1, 1, 1), new T.MeshStandardMaterial({ roughness: 0.8 }), items.length);
+    LINES.forEach((L, l) => {
+      for (let i = 0; i < ITEMS; i++)
+        items.push({ line: l, x: -LINE_END + i * ITEM_GAP, y: 0, z: 0, yaw: 0, bad: false, state: "belt",
+                     sx: 0.34 + (i * 7 % 4) * 0.05, sy: 0.18 + (i * 5 % 3) * 0.07, sz: 0.24 + (i * 3 % 3) * 0.04 });
+    });
+    itemMesh = instanced(carton, cardMat, items.length);
     items.forEach(freshItem);
 
-    // stecche: fanno vedere che i nastri scorrono
-    const addSlats = (z, y, w, end, v, gap) => {
-      const n = Math.round(2 * end / gap);
-      for (let i = 0; i < n; i++) slats.push({ x: -end + i * (2 * end / n), z, y, w, end, v });
+    // nastri che scorrono: piastre d'acciaio su quello centrale, tasselli di gomma sugli altri
+    const run = (geo, mat, list) => {
+      const mesh = instanced(geo, mat, list.length);
+      mesh.castShadow = false;
+      list.forEach((b, i) => slats.push(Object.assign(b, { mesh, i })));
+      slatMeshes.push(mesh);
     };
-    addSlats((MAIN.z0 + MAIN.z1) / 2, MAIN.y, MAIN.z1 - MAIN.z0, MOUTH + 0.2, HOOP_SPEED, 0.5);
-    for (const L of LINES) addSlats(L.z, LINE_Y, LINE_W, ROOM.x + 0.2, L.v, 0.5);
-    slatMesh = instanced(new T.BoxGeometry(1, 1, 1), new T.MeshStandardMaterial({ color: 0x4a4e55, roughness: 0.9 }), slats.length);
-    slatMesh.castShadow = false;
+    const row = (z, y, end, v, gap) => {
+      const n = Math.round(2 * end / gap);
+      return Array.from({ length: n }, (_, i) => ({ x: -end + i * (2 * end / n), z, y, end, v }));
+    };
+    const plates = row((MAIN.z0 + MAIN.z1) / 2, MAIN.y - 0.012, MOUTH + 0.2, HOOP_SPEED, 0.5);
+    for (const b of plates) b.main = true;
+    run(piece(FactoryKit.bevelBox(2 * (MOUTH + 0.2) / plates.length - 0.016, 0.024, MAIN.z1 - MAIN.z0 - 0.01, 0.006), 0xb9c0c6, 0.6), K.mats.tread, plates);
+    run(piece(FactoryKit.bevelBox(0.035, 0.012, LINE_W - 0.06, 0.004), 0x3a3d42), K.mats.plain, LINES.flatMap((L) => row(L.z, LINE_Y + 0.004, ROOM.x + 0.2, L.v, 0.5)));
 
-    // luci: 1 emisferica + 1 sola direzionale con ombra (conto fisso di 04d-light-rig)
-    world.add(new T.HemisphereLight(0xe8eef4, 0x6a6660, 1.5));
-    const sun = new T.DirectionalLight(0xfff4e2, 1.7);
+    // luci: 1 emisferica, 1 sola direzionale con ombra, 1 puntiforme in ufficio (conto fisso di 04d-light-rig)
+    // luce morbida e opaca: niente deve abbagliare (chiesto il 2026-12-27)
+    world.add(new T.HemisphereLight(0xe8eef4, 0x77716a, 0.95));
+    const sun = new T.DirectionalLight(0xfff4e2, 1.2);
     sun.position.set(-5, 20, 2);
     sun.target.position.set(0, 0, -8);
     sun.castShadow = true;
@@ -71556,8 +74239,15 @@ const factoryLevel = (function () {
     sun.shadow.bias = -0.0008;
     sun.shadow.normalBias = 0.03;
     world.add(sun, sun.target);
+    // riflessi: capannone in penombra, lampade e finestroni come macchie larghe e deboli
+    const V = (x, y, z) => new T.Vector3(x, y, z);
+    envTex = Remaster.roomEnvironment({ floor: 0x3a3b3b, wall: 0x495057, ceil: 0x343a40, lamps: [
+      { dir: V(0, 1, 0), color: 0xfff2dc, power: 0.55, size: 6 }, { dir: V(-0.45, 0.8, -0.9), color: 0xfff2dc, power: 0.35, size: 12 },
+      { dir: V(0.45, 0.8, -0.9), color: 0xfff2dc, power: 0.35, size: 12 }, { dir: V(1, 0.4, -0.5), color: 0xdcebff, power: 0.4, size: 12 },
+      { dir: V(-0.6, 0.45, -1), color: 0xdcebff, power: 0.25, size: 14 }] });
 
     moveLines(0);
+    hall.update(0, 0, hoopX);
   }
 
   /* ---------- oggetti, operai e nastri ---------- */
@@ -71570,8 +74260,8 @@ const factoryLevel = (function () {
     itemMesh.instanceColor.needsUpdate = true;
   }
 
-  const _p = new T.Vector3(), _s = new T.Vector3(), _q = new T.Quaternion(), _m = new T.Matrix4(), _h = new T.Vector3();
-  const UP = new T.Vector3(0, 1, 0), DOWN = new T.Vector3(0, -1, 0);
+  const _p = new T.Vector3(), _s = new T.Vector3(), _q = new T.Quaternion(), _m = new T.Matrix4(), _h = new T.Vector3(), _c = new T.Color(), _look = new T.Vector3();
+  const UP = new T.Vector3(0, 1, 0);
   const smooth = HumanKit.sstep;
 
   function pickItem(w) {                         // il prossimo pezzo da lavorare, davanti all'operaio
@@ -71580,7 +74270,7 @@ const factoryLevel = (function () {
       (w.toss || Math.abs(it.yaw) > 0.05) && Math.abs(it.x - (w.x - Math.sign(v) * 0.28)) < 0.12);
   }
 
-  function moveWorker(w, k, dt) {
+  function moveWorker(w, dt) {
     const L = LINES[w.line];
     if (!w.it) {
       w.it = pickItem(w) || null;
@@ -71605,23 +74295,19 @@ const factoryLevel = (function () {
         w.it = null;
       }
     }
-    // corpo
     w.turn += (turn - w.turn) * (1 - Math.exp(-10 * dt));
-    _q.setFromAxisAngle(UP, w.turn);
-    bodyMesh.setMatrixAt(k, _m.compose(_p.set(w.x, 0, -w.z), _q, _s.set(1, 1, 1)));
-    // braccia: dalla spalla verso la mano, che insegue il pezzo o riposa sul bordo del nastro
-    const c = Math.cos(w.turn), n = Math.sin(w.turn);
+    // mani: ai due lati del pezzo, girate con lui, o ferme sul bordo del nastro
+    const o = w.it, c = o ? Math.max(-0.6, Math.min(0.6, o.yaw)) : 0;
+    if (o) w.toss ? _look.set(o.px, o.py, -o.pz) : _look.set(o.x, LINE_Y + o.sy / 2, -L.z);
     for (let a = 0; a < 2; a++) {
-      const s = a ? 1 : -1, hand = w.hands[a];
-      if (hold && w.it) {
-        const o = w.it, onBelt = !w.toss;
-        _h.set((onBelt ? o.x : o.px) + s * o.sx / 2, onBelt ? LINE_Y + o.sy * 0.6 : o.py, -(onBelt ? L.z + 0.1 : o.pz));
+      const s = a ? 1 : -1;
+      if (hold && o) {
+        const r = s * (o.sx / 2 + 0.03);
+        _h.set(_look.x + r * Math.cos(c), w.toss ? o.py : LINE_Y + o.sy * 0.6, _look.z - r * Math.sin(c) - (w.toss ? 0 : 0.06));
       } else _h.set(w.x + s * 0.2, LINE_Y + 0.08, -(L.z + 0.25));
-      hand.lerp(_h, 1 - Math.exp(-12 * dt));
-      _p.set(w.x + s * SHOULDER.x * c, SHOULDER.y, -w.z - s * SHOULDER.x * n);
-      _q.setFromUnitVectors(DOWN, _h.copy(hand).sub(_p).normalize());
-      armMesh.setMatrixAt(k * 2 + a, _m.compose(_p, _q, _s.set(1, 1, 1)));
+      w.hands[a].lerp(_h, 1 - Math.exp(-12 * dt));
     }
+    if (crew) crew.pose(w, dt, o ? _look : null);
   }
 
   function moveLines(dt) {
@@ -71633,7 +74319,7 @@ const factoryLevel = (function () {
         freshItem(it, i);
       }
     });
-    workers.forEach((w, k) => moveWorker(w, k, dt));
+    for (const w of workers) moveWorker(w, dt);
     items.forEach((it, i) => {
       const flying = it.state === "held" && it.bad;
       if (flying) _p.set(it.px, it.py, -it.pz); else _p.set(it.x, LINE_Y + 0.012 + it.sy / 2, -LINES[it.line].z);
@@ -71642,12 +74328,14 @@ const factoryLevel = (function () {
       itemMesh.setMatrixAt(i, _m.compose(_p, _q, _s));
     });
     _q.identity();
-    slats.forEach((b, i) => {
-      b.x += b.v * dt;
+    _s.set(1, 1, 1);
+    for (const b of slats) {
+      if (!b.main || running) b.x += b.v * dt;
       if (lineEnds(b.x, b.v, b.end)) b.x -= Math.sign(b.v) * 2 * b.end;
-      slatMesh.setMatrixAt(i, _m.compose(_p.set(b.x, b.y + 0.004, -b.z), _q, _s.set(0.05, 0.012, b.w)));
-    });
-    for (const m of [itemMesh, bodyMesh, armMesh, slatMesh]) m.instanceMatrix.needsUpdate = true;
+      b.mesh.setMatrixAt(b.i, _m.compose(_p.set(b.x, b.y, -b.z), _q, _s));
+    }
+    itemMesh.instanceMatrix.needsUpdate = true;
+    for (const m of slatMeshes) m.instanceMatrix.needsUpdate = true;
   }
 
   /* ---------- il canestro sul nastro ----------
@@ -71655,13 +74343,28 @@ const factoryLevel = (function () {
      da un tunnel all'altro il canestro è tutto coperto; una palla ancora nella
      retina non deve saltare con lui. */
   function moveHoop(dt) {
-    hoopX += HOOP_SPEED * dt;
+    if (running) hoopX += HOOP_SPEED * dt;
     if (lineEnds(hoopX, HOOP_SPEED, HIDDEN)) {
       hoopX -= Math.sign(HOOP_SPEED) * 2 * HIDDEN;
       ball.inNet = false;
     }
     hoop.x = hoopX;
     hoopGroup.position.x = hoopX;
+  }
+
+  /* ---------- tasti START e STOP: si premono solo da dentro l'ufficio ---------- */
+  function buttonTouch(p) {                      // il pallone in mano sta davanti: lì vince lui
+    if (!inOffice(playerSpot.x, 0, playerSpot.z)) return "no";
+    const s = ballScreen();
+    return ball.state === "ready" && !s.behind && Math.hypot(p.x - s.x, p.y - s.y) <= s.r ? "no" : "hold";
+  }
+  function pressButton(name) {
+    office.buttons[name].press();
+    running = name === "start";
+    if (!AudioFX.ctx) return;
+    const t = AudioFX.ctx.currentTime;           // scatto del tasto
+    AudioFX._burst(t, "bandpass", 1500, 3, 0.16, 0.002, 0.05, true);
+    AudioFX._burst(t + 0.03, "bandpass", 420, 4, 0.2, 0.002, 0.09, true);
   }
 
   /* ---------- palla ---------- */
@@ -71680,6 +74383,32 @@ const factoryLevel = (function () {
     else { ball.z = z1 + r; vn = -ball.vz; if (vn > 0) ball.vz = vn * BOUNCE; }
     if (vn > 0.5) AudioFX.playBounce(Math.min(0.8, vn / 8));
   }
+  // scatola girata (arredi dell'ufficio): la palla passa nel suo riquadro e torna
+  function hitTurned({ x, z, ry, box }) {
+    const c = Math.cos(ry), s = Math.sin(ry), turn = (a, b, k) => [a * c + k * b * s, b * c - k * a * s];
+    const back = () => {
+      [ball.x, ball.z] = turn(ball.x, ball.z, -1); ball.x += x; ball.z += z;
+      [ball.vx, ball.vz] = turn(ball.vx, ball.vz, -1);
+    };
+    [ball.x, ball.z] = turn(ball.x - x, ball.z - z, 1);
+    [ball.vx, ball.vz] = turn(ball.vx, ball.vz, 1);
+    hitBox(...box);
+    back();
+  }
+  const inOffice = (x, y, z) => x > OFFICE.x && x < ROOM.x && z > OFFICE.z0 && z < OFFICE.z1 && y < OFFICE.h;
+  // palla tirata da dentro l'ufficio: vetro, muri e soffitto la tengono dentro
+  function collideInside() {
+    const r = ball.r, O = OFFICE;
+    for (const [k, lo, hi] of [["x", O.x, ROOM.x - 0.05], ["y", -9, O.h - 0.07], ["z", O.z0 + 0.12, O.z1 - 0.12]]) {
+      const v = "v" + k, s = ball[k] < lo + r ? 1 : ball[k] > hi - r ? -1 : 0;
+      if (!s) continue;
+      ball[k] = s > 0 ? lo + r : hi - r;
+      const vn = -ball[v] * s;
+      if (vn > 0) ball[v] = s * vn * BOUNCE;
+      if (vn > 0.5) AudioFX.playBounce(Math.min(0.8, vn / 8));
+    }
+    for (const b of office.solids) hitTurned(b);
+  }
   function collideBall() {
     const r = ball.r, R = ROOM;
     if (ball.x < -R.x + r) { ball.x = -R.x + r; if (ball.vx < 0) ball.vx *= -BOUNCE; }
@@ -71687,9 +74416,12 @@ const factoryLevel = (function () {
     if (ball.z < R.zNear + r) { ball.z = R.zNear + r; if (ball.vz < 0) ball.vz *= -BOUNCE; }
     if (ball.z > R.zFar - r) { ball.z = R.zFar - r; if (ball.vz > 0) ball.vz *= -BOUNCE; }
     if (ball.y > R.h - r) { ball.y = R.h - r; if (ball.vy > 0) ball.vy *= -BOUNCE; }
+    if (inOffice(ball.x, ball.y, ball.z)) { collideInside(); return; }
     if (ball.inNet) return;                      // nella retina la tiene il canestro, anche mentre entra nel tunnel
     hitBox(MOUTH, R.x, 0, TUNNEL.h, TUNNEL.z0, TUNNEL.z1);
     hitBox(-R.x, -MOUTH, 0, TUNNEL.h, TUNNEL.z0, TUNNEL.z1);
+    hitBox(OFFICE.x, R.x, 0, OFFICE.h + 0.15, OFFICE.z0, OFFICE.z1);
+    for (const b of solids) hitBox(...b);        // scaffale e banco a sinistra
     // fianchi del nastro centrale (il piano è groundAt)
     if (ball.y < MAIN.y) hitBox(-MOUTH, MOUTH, -1, MAIN.y, MAIN.z0, MAIN.z1);
   }
@@ -71698,15 +74430,49 @@ const factoryLevel = (function () {
     return Math.abs(x) < MOUTH && z > MAIN.z0 && z < MAIN.z1 && ball.y >= MAIN.y ? BELT : FLOOR;
   }
 
+  /* ---------- rumori della fabbrica: ronzio dei motori, aria, qualche colpo di metallo ---------- */
+  let hum = null, nextClank = 2;
+  function startHum() {
+    const A = AudioFX, c = A.ctx, out = c.createGain(), srcs = [];
+    out.gain.value = 0.0001;
+    out.gain.setTargetAtTime(0.05, c.currentTime, 0.6);
+    out.connect(A.master);
+    for (const [f, g] of [[50, 0.8], [100.4, 0.35], [149, 0.12]]) {
+      const o = c.createOscillator(), v = c.createGain();
+      o.frequency.value = f; v.gain.value = g;
+      o.connect(v); v.connect(out); srcs.push(o);
+    }
+    const n = A.noiseSource(), lp = c.createBiquadFilter(), v = c.createGain();
+    lp.type = "lowpass"; lp.frequency.value = 700; v.gain.value = 1.1;
+    n.connect(lp); lp.connect(v); v.connect(out); srcs.push(n);
+    for (const s of srcs) s.start();
+    return () => {
+      out.gain.setTargetAtTime(0.0001, c.currentTime, 0.15);
+      for (const s of srcs) try { s.stop(c.currentTime + 0.8); } catch (e) { /* già fermo */ }
+    };
+  }
+  function sounds() {
+    if (!AudioFX.ctx) return;
+    if (!hum) hum = startHum();
+    if (clock < nextClank) return;
+    nextClank = clock + 1.6 + Math.random() * 3.2;
+    const t = AudioFX.ctx.currentTime, k = Math.random();
+    if (k < 0.3) AudioFX._burst(t, "highpass", 2600, 0.7, 0.012, 0.04, 0.45, true);      // sbuffo d'aria
+    else for (const [f, g] of [[640 + 500 * k, 0.035], [1730 + 900 * k, 0.02]]) AudioFX._burst(t, "bandpass", f, 22, g, 0.002, 0.28, true);   // ferro
+  }
+
   /* ---------- ingresso, uscita, ciclo ---------- */
   const CAM_VIEW = { x: 0, y: VIEW_LIFT, z: 0, lookX: 0, lookY: VIEW_LOOK_Y };   // visuale standard, ferma: non segue il canestro
   function enter() {
     build();
     scene.add(world);
-    scene.background = new T.Color(0x8d959d);
-    scene.fog = new T.FogExp2(0x8d959d, 0.010);
+    scene.background = new T.Color(0x6f777f);
+    scene.fog = new T.FogExp2(0x6f777f, 0.010);
+    prevEnv = scene.environment;
+    scene.environment = envTex;                  // riflessi del capannone
     camTargetCur.set(CAM_VIEW.lookX, CAM_VIEW.lookY, -4.8);
 
+    running = true;
     hoopX = -Math.sign(HOOP_SPEED) * HIDDEN;     // si comincia col canestro che sta per uscire dal tunnel
     hoop.x = hoopX; hoop.z = HOOP_Z; hoop.R = 0.23;
     hoop.y = MAIN.y + RIM_LOCAL_H;
@@ -71716,19 +74482,1287 @@ const factoryLevel = (function () {
     hoopGroup.visible = true;
     updateScoreboards();
     level.goalMakes = 5;
+    fillTrunkCharge();                           // il NINJA si trova già carico (09-input)
   }
-  function exit() { scene.remove(world); }       // canestro, sfondo e nebbia li rimette leaveLevel (14-levels)
+  function exit() {                              // canestro, sfondo e nebbia li rimette leaveLevel (14-levels)
+    scene.remove(world);
+    if (prevEnv) scene.environment = prevEnv;
+    prevEnv = null;
+    if (hum) { hum(); hum = null; }
+  }
   function update(dt) {
+    clock += dt;
     moveHoop(dt);
     moveLines(dt);
+    hall.update(dt, clock, hoopX);
+    if (shown !== level.makes) hall.count(shown = level.makes);   // tabellone in fondo: i canestri fatti
+    if (sleeper) sleeper.update(dt);
+    office.buttons.start.update(dt); office.buttons.stop.update(dt);
+    sounds();
   }
 
+  const SUBST_BOUNDS = [-10.5, OFFICE.x - 1, 0.3, 4.6];  // NINJA: a destra si ferma prima della vetrata; in avanti fin dove la palla in mano (1,25 m avanti) non entra nei tunnel
+  const OFFICE_SPOT = { x: 7.64, z: 3.02, yaw: -0.39 };  // unico posto dell'ufficio: davanti ai tasti, rivolto alla console
+  // segnalino (13b1): la linea dall'occhio (ox, oz) al punto del dito passa il limite destro all'altezza dell'ufficio? Allora è dentro
+  function substRoom(ox, oz, x, z) {
+    const X = SUBST_BOUNDS[1];
+    if (x <= X) return null;
+    return (ox < X ? oz + (z - oz) * (X - ox) / (x - ox) : z) < OFFICE.z1 ? OFFICE_SPOT : null;
+  }
   const mod = { id: "factory", enter, exit, update, groundAt, collideBall, camView: CAM_VIEW,
-                shopPortalX: [-ROOM.x + 1.6, ROOM.x - 1.6],   // portale $ (13-portal): mai dentro le pareti
-                get debug() { return { items, workers, HIDDEN, MOUTH, HOOP_Z, belt: MAIN.y }; },   // sola lettura (test headless)
+                shopPortalX: [-ROOM.x + 1.6, OFFICE.x - 1.6],   // portale $ (13-portal): mai dentro le pareti
+                get debug() { return { items, workers, world, sleeper, office, solids, OFFICE, HIDDEN, MOUTH, HOOP_Z, belt: MAIN.y, running, spot: OFFICE_SPOT }; },   // sola lettura (test headless)
+                noShopPortal: () => inOffice(playerSpot.x, 0, playerSpot.z),   // il $ non ci sta: compare appena si esce
+                substRoom,
+                substBounds: SUBST_BOUNDS, kitOff: true,      // sì NINJA, no abilità di Stakanov (10d3)
                 infiniteShots: () => true };                  // INTERMEZZO: i tiri non contano
   registerLevel(mod);
   return mod;
+})();
+
+yield;
+/* ============================================================
+   CATENA DI MONTAGGIO — materiali, disegni e pezzi base della fabbrica
+   ------------------------------------------------------------
+   Usato da 20d3 (capannone e macchine), 20d4 (ufficio) e 20d-level-factory.
+   Standard grafico del progetto (05h2): superfici cotte UNA volta sulla GPU
+   (colore + rilievo + ruvidità), niente colori piatti, geometrie unite: un
+   disegno per materiale. Il colore di ogni pezzo sta nei vertici, la texture
+   (vernice graffiata, acciaio spazzolato, lamiera, gomma) lo moltiplica.
+
+   FactoryKit.begin()            materiali nuovi per il livello (dentro il suo enter)
+   K.box / cyl / pipe / tube…    accodano un pezzo al gruppo di un materiale;
+                                 misure FISICHE del livello (z positivo = lontano)
+   K.flush(parent, ao)           unisce i gruppi in una mesh per materiale
+   K.decal(cella, …)             cartelli e schermi dall'atlante disegnato qui
+   ============================================================ */
+const FactoryKit = (function () {
+  const F1 = (v) => ({ value: v }), C3 = (h) => ({ value: GpuBake.lin(h) });
+  const S = Remaster.SURF, over = (base, o) => Object.assign({}, S[base].u, o);
+
+  /* ---------- superfici nuove, nello stesso formato del catalogo 05h2 ---------- */
+  // vernice industriale chiara (si tinge col colore dei vertici): graffi, scheggiature, unto
+  const FRAG_PAINT = `
+    float scratch(vec2 uv) {
+      float a = smoothstep(0.55, 0.85, gnoiseT(vec3(uv.x * 5.0, uv.y * 220.0, 1.0), vec2(5.0, 220.0)));
+      float b = smoothstep(0.60, 0.90, gnoiseT(vec3(uv.x * 180.0, uv.y * 4.0, 2.0), vec2(180.0, 4.0)));
+      return max(a, b) * smoothstep(0.52, 0.75, fbmT(uv, vec2(4.0), 3.0, 3) * 0.5 + 0.5);
+    }
+    float chip(vec2 uv) { return smoothstep(0.735, 0.765, fbmT(uv, vec2(7.0), 5.0, 5) * 0.5 + 0.5); }
+    float grime(vec2 uv) { return smoothstep(0.42, 0.85, fbmT(uv, vec2(3.0, 2.0), 11.0, 5) * 0.5 + 0.5); }
+    float height(vec2 uv) { return fbmT(uv, vec2(60.0), 1.0, 2) * 0.00012 - scratch(uv) * 0.00025 - chip(uv) * 0.0006; }
+    vec3 albedo(vec2 uv) {
+      vec3 c = vec3(0.86) * (0.95 + 0.10 * fbmT(uv, vec2(5.0), 7.0, 3));
+      c = mix(c, c * vec3(0.60, 0.55, 0.48), grime(uv) * 0.55);
+      c = mix(c, vec3(0.95), scratch(uv) * 0.28);
+      return mix(c, vec3(0.24, 0.21, 0.19), chip(uv) * 0.85);
+    }
+    float rough(vec2 uv) { return 0.62 + 0.08 * fbmT(uv, vec2(9.0), 4.0, 3) + 0.24 * grime(uv) + 0.12 * scratch(uv); }`;
+  // acciaio spazzolato con aloni
+  const FRAG_STEEL = `
+    float brush(vec2 uv) { return gnoiseT(vec3(uv.x * 4.0, uv.y * 260.0, 1.0), vec2(4.0, 260.0)); }
+    float halo(vec2 uv) { return smoothstep(0.45, 0.85, fbmT(uv, vec2(4.0), 9.0, 4) * 0.5 + 0.5); }
+    float height(vec2 uv) { return brush(uv) * 0.00010; }
+    vec3 albedo(vec2 uv) { return vec3(0.80, 0.81, 0.83) * (0.90 + 0.12 * brush(uv)) * (1.0 - 0.28 * halo(uv)); }
+    float rough(vec2 uv) { return 0.50 + 0.06 * brush(uv) + 0.20 * halo(uv); }`;
+  // lamiera mandorlata delle pedane
+  const FRAG_TREAD = `
+    float lens(vec2 p, float s) {
+      vec2 q = vec2(p.x + s * p.y, p.y - s * p.x) * 0.7071;
+      float d = length(q * vec2(1.0, 3.4));
+      return sfall(0.40, 0.26, d);
+    }
+    float tread(vec2 uv) {
+      vec2 g = uv * 8.0, i = floor(g), f = fract(g) - 0.5;
+      return lens(f, mod(i.x + i.y, 2.0) * 2.0 - 1.0);
+    }
+    float height(vec2 uv) { return tread(uv) * 0.0016 + fbmT(uv, vec2(30.0), 2.0, 2) * 0.0001; }
+    vec3 albedo(vec2 uv) {
+      float t = tread(uv), g = smoothstep(0.4, 0.8, fbmT(uv, vec2(3.0), 6.0, 4) * 0.5 + 0.5);
+      return vec3(0.72, 0.73, 0.75) * (0.62 + 0.38 * t) * (1.0 - 0.35 * g);
+    }
+    float rough(vec2 uv) { return mix(0.74, 0.56, tread(uv)); }`;
+  // gomma del nastro: trama fine, righe d'usura nel verso di marcia (u)
+  const FRAG_RUBBER = `
+    float weave(vec2 uv) { return sin(uv.x * 502.65) * sin(uv.y * 502.65); }
+    float wear(vec2 uv) { return smoothstep(0.35, 0.85, gnoiseT(vec3(uv.x * 2.0, uv.y * 26.0, 4.0), vec2(2.0, 26.0)) * 0.5 + 0.5); }
+    float height(vec2 uv) { return weave(uv) * 0.0003; }
+    vec3 albedo(vec2 uv) { return mix(vec3(0.030, 0.031, 0.034), vec3(0.085, 0.083, 0.080), wear(uv)) * (0.85 + 0.15 * weave(uv)); }
+    float rough(vec2 uv) { return 0.86 - 0.22 * wear(uv); }`;
+  S.facPaint = { frag: FRAG_PAINT, tile: 1.6, u: {} };
+  S.facSteel = { frag: FRAG_STEEL, tile: 1, u: {} };
+  S.facTread = { frag: FRAG_TREAD, tile: 0.6, u: {} };
+  S.facRubber = { frag: FRAG_RUBBER, tile: 1, u: {} };
+  // pavimento industriale consumato, opaco (giunti ogni 3 m, olio, crepe): non riflette le lampade
+  S.facFloor = { frag: S.garageFloor.frag, tile: 3, u: over("garageFloor", {
+    cA: C3("#8d9190"), cB: C3("#787d7d"), cDark: C3("#50534f"), uBroom: F1(0), uPolish: F1(0.35),
+    uStain: F1(0.4), cStain: C3("#35332f"), uCrack: F1(0.45), uR0: F1(0.72) }) };
+  // pareti: lamiera grecata sopra, blocchetti verniciati sotto; soffitto grecato
+  S.facSheet = { frag: S.gymDeck.frag, tile: 2, u: over("gymDeck", {
+    cA: C3("#a9b3ba"), cB: C3("#97a2aa"), cRust: C3("#7d6654"), uRibs: F1(8), uDepth: F1(0.02), uRust: F1(0.22), uR0: F1(0.74) }) };
+  S.facBlock = { frag: S.gymBlock.frag, tile: 2.4, u: over("gymBlock", {
+    cA: C3("#5b7480"), cB: C3("#526a76"), cC: C3("#64808c"), cMortar: C3("#3f525c"), cMoss: C3("#3f525c"), uR0: F1(0.78), uR1: F1(0.86) }) };
+  S.facDeck = { frag: S.gymDeck.frag, tile: 2, u: over("gymDeck", {
+    cA: C3("#7b848c"), cB: C3("#6c757d"), cRust: C3("#5e5046"), uRibs: F1(6), uDepth: F1(0.03), uRust: F1(0.12), uR0: F1(0.7) }) };
+
+  /* ---------- atlante dei disegni: 4 × 4 celle ---------- */
+  const N = 4, CELL = LOW ? 128 : 256;
+  const CELLS = ["elmetto", "cuffie", "guanti", "tensione", "muletto", "estintore", "uscita", "manometro",
+                 "grafico", "stato", "camera", "camera2", "quadro", "lavagna", "attenzione", "palla"];
+  const DRAW = {
+    obbligo(g, fn) {                             // segnale d'obbligo: tondo blu
+      g.fillStyle = "#e9edf0"; g.beginPath(); g.arc(50, 50, 48, 0, 7); g.fill();
+      g.fillStyle = "#1a5fae"; g.beginPath(); g.arc(50, 50, 44, 0, 7); g.fill();
+      g.fillStyle = g.strokeStyle = "#ffffff"; fn(g);
+    },
+    pericolo(g, fn) {                            // triangolo giallo
+      const tri = (m) => { g.beginPath(); g.moveTo(50, 6 + m * 1.6); g.lineTo(97 - m * 1.45, 90 - m * 0.8); g.lineTo(3 + m * 1.45, 90 - m * 0.8); g.closePath(); g.fill(); };
+      g.fillStyle = "#16161a"; tri(0); g.fillStyle = "#f6c313"; tri(5);
+      g.fillStyle = g.strokeStyle = "#16161a"; fn(g);
+    },
+    testa(g) { g.beginPath(); g.arc(50, 52, 17, 0, 7); g.fill(); g.beginPath(); g.ellipse(50, 88, 27, 18, 0, Math.PI, 0); g.fill(); },
+    schermo(g, c) { g.fillStyle = c; g.fillRect(0, 0, 100, 100); }
+  };
+  const ART = {
+    elmetto: (g) => DRAW.obbligo(g, () => { DRAW.testa(g); g.fillStyle = "#1a5fae"; g.fillRect(28, 40, 44, 5); g.fillStyle = "#fff"; g.beginPath(); g.arc(50, 40, 21, Math.PI, 0); g.fill(); g.fillRect(24, 36, 54, 5); }),
+    cuffie: (g) => DRAW.obbligo(g, () => { DRAW.testa(g); g.lineWidth = 5; g.beginPath(); g.arc(50, 50, 23, Math.PI, 0); g.stroke(); g.fillRect(20, 44, 13, 20); g.fillRect(67, 44, 13, 20); }),
+    guanti: (g) => DRAW.obbligo(g, () => { for (const x of [16, 54]) { g.fillRect(x, 48, 28, 28); for (let i = 0; i < 4; i++) g.fillRect(x + i * 7.3, 24 + (i % 3) * 3, 5.6, 30); g.fillRect(x + 2, 80, 24, 7); } }),
+    tensione: (g) => DRAW.pericolo(g, () => { g.beginPath(); for (const [x, y] of [[56, 26], [38, 56], [50, 56], [43, 82], [64, 48], [51, 48]]) g.lineTo(x, y); g.closePath(); g.fill(); }),
+    muletto: (g) => DRAW.pericolo(g, () => { g.fillRect(32, 54, 26, 17); g.lineWidth = 3.5; g.strokeRect(36, 36, 17, 20); g.fillRect(61, 32, 4, 42); g.fillRect(63, 70, 17, 4); g.beginPath(); g.arc(38, 75, 6, 0, 7); g.arc(55, 75, 6, 0, 7); g.fill(); }),
+    attenzione: (g) => DRAW.pericolo(g, () => { g.beginPath(); g.moveTo(44, 32); g.lineTo(56, 32); g.lineTo(53, 63); g.lineTo(47, 63); g.fill(); g.beginPath(); g.arc(50, 74, 5, 0, 7); g.fill(); }),
+    estintore(g) { g.fillStyle = "#f2f2f0"; g.fillRect(6, 6, 88, 88); g.fillStyle = "#c4201c"; g.fillRect(10, 10, 80, 80); g.fillStyle = "#fff"; g.fillRect(38, 38, 24, 44); g.beginPath(); g.arc(50, 38, 12, Math.PI, 0); g.fill(); g.fillRect(46, 20, 8, 10); g.fillRect(34, 20, 18, 4); g.lineWidth = 4; g.strokeStyle = "#fff"; g.beginPath(); g.moveTo(54, 24); g.quadraticCurveTo(76, 28, 71, 56); g.stroke(); },
+    uscita(g) { g.fillStyle = "#f2f5f2"; g.fillRect(0, 22, 100, 56); g.fillStyle = "#118a4b"; g.fillRect(3, 25, 94, 50); g.fillStyle = "#fff"; g.fillRect(60, 32, 24, 38); g.beginPath(); g.arc(42, 36, 5, 0, 7); g.fill(); g.strokeStyle = "#fff"; g.lineWidth = 6; g.beginPath(); g.moveTo(41, 43); g.lineTo(37, 55); g.lineTo(46, 60); g.lineTo(44, 70); g.moveTo(37, 55); g.lineTo(26, 66); g.moveTo(40, 45); g.lineTo(54, 50); g.stroke(); g.beginPath(); g.moveTo(8, 50); g.lineTo(18, 40); g.lineTo(18, 60); g.fill(); },
+    manometro(g) {
+      g.fillStyle = "#23262a"; g.beginPath(); g.arc(50, 50, 48, 0, 7); g.fill(); g.fillStyle = "#f4f2ea"; g.beginPath(); g.arc(50, 50, 41, 0, 7); g.fill();
+      for (let i = 0; i <= 10; i++) { const a = 2.36 + i * 0.471; g.strokeStyle = i > 7 ? "#c4201c" : "#22252a"; g.lineWidth = i % 5 ? 2 : 4; g.beginPath(); g.moveTo(50 + 37 * Math.cos(a), 50 + 37 * Math.sin(a)); g.lineTo(50 + 29 * Math.cos(a), 50 + 29 * Math.sin(a)); g.stroke(); }
+      g.strokeStyle = "#c4201c"; g.lineWidth = 3; g.beginPath(); g.moveTo(43, 57); g.lineTo(66, 27); g.stroke(); g.fillStyle = "#22252a"; g.beginPath(); g.arc(50, 50, 5, 0, 7); g.fill();
+    },
+    grafico(g) { DRAW.schermo(g, "#06222c"); g.strokeStyle = "#0f4a5a"; g.lineWidth = 1; for (let i = 10; i < 100; i += 16) { g.beginPath(); g.moveTo(5, i); g.lineTo(95, i); g.stroke(); } [44, 62, 53, 74, 68, 82, 77].forEach((h, i) => { g.fillStyle = i === 5 ? "#ffb02e" : "#28c7d8"; g.fillRect(9 + i * 12, 92 - h * 0.75, 8, h * 0.75); }); g.strokeStyle = "#8cff6a"; g.lineWidth = 2; g.beginPath(); [40, 30, 36, 22, 26, 14, 18].forEach((y, i) => g.lineTo(13 + i * 12, y)); g.stroke(); },
+    stato(g) { DRAW.schermo(g, "#081a10"); for (let r = 0; r < 5; r++) { g.fillStyle = r === 3 ? "#ffb02e" : "#3dff7c"; g.beginPath(); g.arc(14, 16 + r * 17, 5, 0, 7); g.fill(); g.fillStyle = "#1d5a34"; g.fillRect(26, 12 + r * 17, 66, 8); g.fillStyle = r === 3 ? "#ffb02e" : "#3dff7c"; g.fillRect(26, 12 + r * 17, [54, 61, 47, 24, 58][r], 8); } },
+    camera(g) { DRAW.schermo(g, "#1b2322"); g.fillStyle = "#4d5b58"; g.beginPath(); g.moveTo(0, 100); g.lineTo(36, 34); g.lineTo(64, 34); g.lineTo(100, 100); g.fill(); g.fillStyle = "#26302e"; g.beginPath(); g.moveTo(30, 100); g.lineTo(46, 34); g.lineTo(54, 34); g.lineTo(70, 100); g.fill(); g.fillStyle = "#93a39f"; for (const [x, y, s] of [[45, 84, 14], [46, 64, 9], [47, 50, 6]]) g.fillRect(x, y - s, s, s); for (const [x, y, s] of [[18, 84, 1], [80, 72, 0.8], [30, 58, 0.55], [68, 52, 0.45]]) { g.fillRect(x - 5 * s, y - 24 * s, 10 * s, 24 * s); g.beginPath(); g.arc(x, y - 29 * s, 5 * s, 0, 7); g.fill(); } g.fillStyle = "#ff3b30"; g.beginPath(); g.arc(90, 10, 3.5, 0, 7); g.fill(); },
+    camera2(g) { DRAW.schermo(g, "#1a201f"); g.fillStyle = "#3c4744"; g.fillRect(0, 62, 100, 38); g.fillStyle = "#6d7b77"; for (let c = 0; c < 4; c++) for (let r = 0; r < 3; r++) g.fillRect(8 + c * 22, 20 + r * 16, 18, 13); g.strokeStyle = "#94a29e"; g.lineWidth = 2; for (const y of [34, 50, 66]) { g.beginPath(); g.moveTo(4, y); g.lineTo(96, y); g.stroke(); } g.fillStyle = "#ff3b30"; g.beginPath(); g.arc(90, 10, 3.5, 0, 7); g.fill(); },
+    quadro(g) { DRAW.schermo(g, "#2d3339"); g.fillStyle = "#0a2f3c"; g.fillRect(10, 8, 80, 40); g.fillStyle = "#35d6e6"; g.fillRect(15, 14, 44, 5); g.fillRect(15, 24, 60, 5); g.fillStyle = "#ffb02e"; g.fillRect(15, 34, 30, 7); ["#2fae4a", "#f0c020", "#d42a20", "#e8e8e4", "#2f7ad0", "#e8e8e4", "#2fae4a", "#e8e8e4"].forEach((c, i) => { const x = 19 + (i % 4) * 21, y = 63 + (i >> 2) * 21; g.fillStyle = "#14171a"; g.beginPath(); g.arc(x, y, 8, 0, 7); g.fill(); g.fillStyle = c; g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); }); },
+    lavagna(g) { DRAW.schermo(g, "#f0f2f2"); g.strokeStyle = "#2a55a0"; g.lineWidth = 1.6; g.strokeRect(8, 12, 40, 30); g.beginPath(); g.moveTo(8, 22); g.lineTo(48, 22); g.moveTo(21, 12); g.lineTo(21, 42); g.moveTo(34, 12); g.lineTo(34, 42); g.stroke(); g.strokeStyle = "#c4302c"; g.beginPath(); g.moveTo(56, 40); g.bezierCurveTo(64, 8, 72, 44, 92, 14); g.stroke(); g.strokeStyle = "#333"; for (let i = 0; i < 6; i++) { g.beginPath(); g.moveTo(9, 54 + i * 7); for (let x = 9; x < 40 + (i * 17) % 40; x += 3) g.lineTo(x, 54 + i * 7 + ((x * 7 + i) % 5) * 0.6); g.stroke(); } g.fillStyle = "#ffe34d"; g.fillRect(74, 56, 16, 16); g.fillStyle = "#ff9ac0"; g.fillRect(70, 76, 16, 16); },
+    palla(g) { g.strokeStyle = "#1c1410"; g.lineWidth = 6; g.beginPath(); g.arc(50, 50, 40, 0, 7); g.moveTo(10, 50); g.lineTo(90, 50); g.moveTo(50, 10); g.lineTo(50, 90); g.stroke(); for (const s of [-1, 1]) { g.beginPath(); g.arc(50 + s * 52, 50, 34, s > 0 ? 2.05 : -1.09, s > 0 ? 4.23 : 1.09); g.stroke(); } }
+  };
+  function atlas() {
+    const c = makeCanvas(N * CELL, N * CELL), g = c.getContext("2d");
+    CELLS.forEach((n, i) => {
+      g.save();
+      g.translate((i % N) * CELL, Math.floor(i / N) * CELL);
+      g.beginPath(); g.rect(0, 0, CELL, CELL); g.clip();
+      g.scale(CELL / 100, CELL / 100);
+      ART[n](g);
+      g.restore();
+    });
+    return canvasTexture(c, true);
+  }
+  // strisce gialle e nere a 45°, periodiche
+  function hazard() {
+    const c = makeCanvas(128, 128), g = c.getContext("2d");
+    g.fillStyle = "#e9b414"; g.fillRect(0, 0, 128, 128);
+    g.fillStyle = "#17171a";
+    for (const o of [-128, 0, 128]) { g.beginPath(); g.moveTo(o, 128); g.lineTo(o + 64, 128); g.lineTo(o + 192, 0); g.lineTo(o + 128, 0); g.fill(); }
+    g.fillStyle = "rgba(60,52,44,0.16)";
+    for (let i = 0; i < 90; i++) g.fillRect((i * 47) % 128, (i * 83) % 128, 1 + (i * 7) % 9, 1 + (i % 2));
+    const t = canvasTexture(c, true);
+    t.wrapS = t.wrapT = T.RepeatWrapping;
+    return t;
+  }
+  // cartone: metà sinistra = sopra (patte e nastro), metà destra = fianco (stampe); chiaro, si tinge
+  function cardboard() {
+    const c = makeCanvas(LOW ? 256 : 512, LOW ? 128 : 256), g = c.getContext("2d");
+    g.scale(c.width / 512, c.height / 256);
+    g.fillStyle = "#e6e2da"; g.fillRect(0, 0, 512, 256);
+    for (let i = 0; i < 1500; i++) { g.fillStyle = i % 2 ? "rgba(120,96,64,0.07)" : "rgba(255,255,255,0.10)"; g.fillRect((i * 197) % 512, (i * 71) % 256, 8 + (i * 13) % 34, 1); }
+    for (let x = 256; x < 512; x += 5) { g.fillStyle = "rgba(90,70,45,0.045)"; g.fillRect(x, 0, 2, 256); }
+    for (const x of [0, 256]) { g.strokeStyle = "rgba(80,60,38,0.45)"; g.lineWidth = 5; g.strokeRect(x + 1, 1, 254, 254); }
+    g.fillStyle = "rgba(60,42,24,0.6)"; g.fillRect(0, 126, 256, 3);                         // giunto fra le patte
+    g.fillStyle = "rgba(255,246,220,0.75)"; g.fillRect(0, 106, 256, 44); g.fillRect(256, 0, 256, 20);   // nastro
+    g.save(); g.translate(276, 120); g.scale(1.0, 1.0); g.globalAlpha = 0.75; ART.palla(g); g.restore();
+    g.fillStyle = "rgba(40,28,20,0.75)";
+    for (const x of [404, 446]) { g.beginPath(); g.moveTo(x + 14, 120); g.lineTo(x + 30, 146); g.lineTo(x - 2, 146); g.fill(); g.fillRect(x + 8, 146, 12, 34); }
+    g.fillRect(400, 188, 78, 6);
+    g.fillStyle = "#fbfbf8"; g.fillRect(392, 34, 96, 58);
+    g.fillStyle = "#222"; for (let x = 0; x < 80; x += 4) g.fillRect(400 + x, 42, 1 + (x * 7) % 3, 30);
+    g.fillRect(400, 78, 60, 4); g.fillRect(400, 85, 40, 3);
+    return canvasTexture(c, true);
+  }
+
+  /* ---------- geometrie base ---------- */
+  // scatola con gli spigoli smussati: prendono la luce come i pezzi veri
+  function bevelBox(w, h, d, b) {
+    const H = [w / 2, h / 2, d / 2];
+    b = Math.min(b, H[0] * 0.8, H[1] * 0.8, H[2] * 0.8);
+    const pos = [], nor = [], idx = [], A = new T.Vector3(), B = new T.Vector3(), n = new T.Vector3();
+    const V = (a, s) => [0, 1, 2].map((i) => s[i] * (H[i] - (i === a ? 0 : b)));
+    const poly = (P, nn) => {
+      n.fromArray(nn).normalize();
+      A.fromArray(P[1]).sub(B.fromArray(P[0])); const C = new T.Vector3().fromArray(P[2]).sub(B);
+      if (A.cross(C).dot(n) < 0) P.reverse();
+      const o = pos.length / 3;
+      for (const p of P) { pos.push(...p); nor.push(n.x, n.y, n.z); }
+      for (let i = 2; i < P.length; i++) idx.push(o, o + i - 1, o + i);
+    };
+    const S2 = [-1, 1];
+    for (let a = 0; a < 3; a++) for (const s of S2) {
+      const u = (a + 1) % 3, v = (a + 2) % 3, at = (p, q) => { const k = [0, 0, 0]; k[a] = s; k[u] = p; k[v] = q; return k; };
+      poly([V(a, at(-1, -1)), V(a, at(1, -1)), V(a, at(1, 1)), V(a, at(-1, 1))], at(0, 0));
+      for (const t of S2) {                      // spigolo fra la faccia a e la u
+        const k = (q) => at(t, q);
+        poly([V(a, k(-1)), V(a, k(1)), V(u, k(1)), V(u, k(-1))], at(t, 0));
+      }
+    }
+    for (const x of S2) for (const y of S2) for (const z of S2) poly([V(0, [x, y, z]), V(1, [x, y, z]), V(2, [x, y, z])], [x, y, z]);
+    const g = new T.BufferGeometry();
+    g.setAttribute("position", new T.BufferAttribute(new Float32Array(pos), 3));
+    g.setAttribute("normal", new T.BufferAttribute(new Float32Array(nor), 3));
+    g.setAttribute("uv", new T.BufferAttribute(new Float32Array(pos.length / 3 * 2), 2));
+    g.setIndex(idx);
+    return g;
+  }
+  // scatola di cartone 1×1×1 con le UV dell'atlante cardboard()
+  function cartonGeo() {
+    const g = bevelBox(1, 1, 1, 0.018), p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i) + 0.5, y = p.getY(i) + 0.5, z = p.getZ(i) + 0.5, nx = n.getX(i), ny = n.getY(i), nz = n.getZ(i);
+      if (Math.abs(ny) > 0.6) uv.setXY(i, x * 0.5, z);
+      else uv.setXY(i, 0.5 + 0.5 * (Math.abs(nx) > Math.abs(nz) ? (nx > 0 ? 1 - z : z) : (nz > 0 ? x : 1 - x)), y);
+    }
+    return g;
+  }
+
+  /* ---------- officina: gruppi di pezzi per materiale ---------- */
+  function begin() {
+    const std = (name, o, ns) => Remaster.material(name, Object.assign({ vertexColors: true }, o), ns);
+    const atl = atlas(), haz = hazard();
+    const mats = {
+      paint: std("facPaint", { metalness: 0.05, envMapIntensity: 0.4 }),
+      steel: std("facSteel", { metalness: 0.6, envMapIntensity: 0.7 }),
+      tread: std("facTread", { metalness: 0.35, envMapIntensity: 0.5 }),
+      rubber: std("facRubber", { envMapIntensity: 0.4 }),
+      floor: std("facFloor", { envMapIntensity: 0.35 }),
+      sheet: std("facSheet", { metalness: 0.1, envMapIntensity: 0.35 }),
+      block: std("facBlock", { envMapIntensity: 0.4 }),
+      deck: std("facDeck", { metalness: 0.2, envMapIntensity: 0.3 }),
+      hazard: new T.MeshStandardMaterial({ map: haz, vertexColors: true, roughness: 0.75, envMapIntensity: 0.35 }),
+      plain: new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, envMapIntensity: 0.35 }),    // plastica, stoffa
+      glow: new T.MeshBasicMaterial({ vertexColors: true }),
+      line: new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, envMapIntensity: 0.3,       // strisce a terra
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+      sign: new T.MeshStandardMaterial({ map: atl, vertexColors: true, alphaTest: 0.5, roughness: 0.75, envMapIntensity: 0.3,
+        polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }),       // appoggiati a pochi millimetri: mai sfarfallio
+      screen: new T.MeshBasicMaterial({ map: atl, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 })
+    };
+    for (const k in mats) mats[k].name = "fac_" + k;
+    const TILE = { paint: 1.6, steel: 1, tread: 0.6, rubber: 1, floor: 3, sheet: 2, block: 2.4, deck: 2, hazard: 0.6 };
+    let L = {};
+    const put = (m, geo, c, x, y, z, rx, ry, rz) => HumanKit.putPart(L[m] || (L[m] = []), geo, c, x, y, z, rx, ry, rz);
+    const K = {
+      mats,
+      put,                                       // geometria qualunque, coordinate di three
+      // scatola x0..x1, y0..y1, z0..z1 (fisiche); b = smusso, 0 = spigolo vivo
+      box(m, c, x0, x1, y0, y1, z0, z1, b) {
+        const w = x1 - x0, h = y1 - y0, d = z1 - z0;
+        put(m, b === 0 ? new T.BoxGeometry(w, h, d) : bevelBox(w, h, d, b || 0.012), c, (x0 + x1) / 2, (y0 + y1) / 2, -(z0 + z1) / 2);
+      },
+      // cilindro centrato in x, y, z fisici, lungo l'asse "x" | "y" | "z"
+      cyl(m, c, x, y, z, r, len, ax, seg, r2) {
+        put(m, new T.CylinderGeometry(r2 === undefined ? r : r2, r, len, seg || 14), c, x, y, -z,
+          ax === "z" ? Math.PI / 2 : 0, 0, ax === "x" ? Math.PI / 2 : 0);
+      },
+      // asta fra due punti fisici: tonda (r) o quadra (r, d)
+      rod(m, c, a, b, r, d, seg) {
+        const A = new T.Vector3(a[0], a[1], -a[2]), V = new T.Vector3(b[0], b[1], -b[2]).sub(A), len = V.length();
+        const g = d ? new T.BoxGeometry(r, len, d) : new T.CylinderGeometry(r, r, len, seg || 8);
+        g.applyQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), V.clone().normalize()));
+        put(m, g, c, A.x + V.x / 2, A.y + V.y / 2, A.z + V.z / 2);
+      },
+      // tubazione: tratti dritti, gomiti a sfera, flange ai giunti
+      pipe(m, c, pts, r, seg) {
+        for (let i = 1; i < pts.length; i++) K.rod(m, c, pts[i - 1], pts[i], r, 0, seg || 12);
+        for (let i = 1; i < pts.length - 1; i++) put(m, new T.SphereGeometry(r * 1.04, 12, 8), c, pts[i][0], pts[i][1], -pts[i][2]);
+        for (let i = 1; i < pts.length; i++) {
+          const a = pts[i - 1], b = pts[i], d = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+          for (let s = 1.2; s < d - 0.3; s += 2.4) {
+            const at = (t) => [0, 1, 2].map((k) => a[k] + (b[k] - a[k]) * t / d);
+            K.rod(m, c, at(s - 0.025), at(s + 0.025), r * 1.35, 0, seg || 12);
+          }
+        }
+      },
+      // cavo o tubo flessibile
+      tube(m, c, pts, r, seg) {
+        put(m, new T.TubeGeometry(new T.CatmullRomCurve3(pts.map((p) => new T.Vector3(p[0], p[1], -p[2]))), (pts.length - 1) * (seg || 6), r, 6), c, 0, 0, 0);
+      },
+      /* disegno dell'atlante: rettangolo w×h centrato in x, y, z fisici, girato di ry
+         (0 = verso il giocatore); m = "sign" (carta, plastica) o "screen" (acceso) */
+      decal(m, name, x, y, z, w, h, ry, rx, c) {
+        const g = new T.PlaneGeometry(w, h), uv = g.attributes.uv, i = CELLS.indexOf(name), e = 0.02;
+        for (let k = 0; k < 4; k++) uv.setXY(k, (i % N + e + uv.getX(k) * (1 - 2 * e)) / N, 1 - (Math.floor(i / N) + 1 - e - uv.getY(k) * (1 - 2 * e)) / N);
+        put(m, g, c === undefined ? 0xffffff : c, x, y, -z, rx || 0, ry || 0, 0);
+      },
+      // striscia dipinta a terra
+      line(c, x0, x1, z0, z1) { put("line", new T.PlaneGeometry(x1 - x0, z1 - z0), c, (x0 + x1) / 2, 0.004, -(z0 + z1) / 2, -Math.PI / 2); },
+      /* unisce tutto: UV in piastrelle, ombra di contatto e sporco nei colori dei
+         vertici (sotto, vicino a terra, a chiazze). opts.shadow = fa ombra */
+      flush(parent, opts) {
+        opts = opts || {};
+        const out = {};
+        for (const m of Object.keys(L)) {
+          const g = HumanKit.mergeParts(L[m]), lit = m !== "glow" && m !== "screen";
+          if (TILE[m]) Remaster.uvBox(g, TILE[m]);
+          if (lit && opts.ao !== false) {
+            const p = g.attributes.position, n = g.attributes.normal, col = g.attributes.color;
+            for (let i = 0; i < p.count; i++) {
+              const y = p.getY(i);
+              let k = m === "line" || m === "floor" ? 1 : 0.66 + 0.34 * HumanKit.sstep(0, 0.6, y);
+              if (n.getY(i) < -0.5) k *= 0.6;
+              k *= 0.92 + 0.14 * HumanKit.vnoise3(p.getX(i) * 0.9 + 40, y * 0.9 + 40, p.getZ(i) * 0.9 + 40);
+              col.setXYZ(i, col.getX(i) * k, col.getY(i) * k, col.getZ(i) * k);
+            }
+          }
+          for (const part of L[m]) part.g.dispose();
+          const mesh = new T.Mesh(g, mats[m]);
+          mesh.name = "fac_" + m;
+          mesh.castShadow = lit && m !== "line" && m !== "sign" && opts.shadow !== false;
+          mesh.receiveShadow = lit;
+          parent.add(mesh);
+          out[m] = mesh;
+        }
+        L = {};
+        return out;
+      }
+    };
+    return K;
+  }
+
+  return { begin, bevelBox, cartonGeo, cardboard };
+})();
+
+yield;
+/* ============================================================
+   CATENA DI MONTAGGIO — capannone, nastri, macchine
+   ------------------------------------------------------------
+   Tutto ciò che non è gioco: involucro (lamiera, blocchetti, travi, lampade,
+   condotti), i due macchinari-tunnel, i telai dei nastri, la parete di fondo,
+   la zona attrezzi a sinistra. Le misure che contano per il gioco arrivano da
+   20d-level-factory (D) e non si cambiano qui.
+
+   FactoryHall.build(K, world, D) → { update(dt, t, hoopX), count(n), solids }
+     K       officina di 20d2 (gruppi di pezzi per materiale)
+     solids  scatole [x0, x1, y0, y1, z0, z1] degli arredi raggiungibili dalla palla
+   Si muovono: carroponte, robot, ventole, lampeggianti, tende dei tunnel
+   (le scosta il canestro) e il tabellone dei canestri (count).
+   ============================================================ */
+const FactoryHall = (function () {
+  const BLUE = 0x2f6390, YELLOW = 0xe6ab16, GREY = 0x7c868e, DARK = 0x2b3036, WHITE = 0xdfe3e4, ORANGE = 0xe8681a,
+        RED = 0xc4241c, GREEN = 0x3f8450, BEAM = 0x5d6a76, STEEL = 0xffffff, MACH = 0x587286;
+  // LED e DAY sotto 0.85, il centro della soglia dell'alone (05-postfx): più forti, velano di bianco tutta la sala
+  const lamp = (r, g, b) => new T.Color(r, g, b);
+  const LED = lamp(0.80, 0.76, 0.68), DAY = lamp(0.40, 0.47, 0.53), AMBER = lamp(1.7, 0.75, 0.08), REDL = lamp(1.6, 0.10, 0.06), GREENL = lamp(0.16, 1.4, 0.34), CYANL = lamp(0.15, 1.1, 1.3);
+  const { sstep, vnoise3 } = HumanKit;
+
+  /* ---------- pavimento e involucro ---------- */
+  function shell(K, D) {
+    const R = D.ROOM, len = R.zFar - R.zNear, zc = (R.zFar + R.zNear) / 2;
+    // pavimento con l'ombra di contatto sotto macchine e nastri
+    const feet = [[-R.x, -D.MOUTH, D.TUNNEL.z0, D.TUNNEL.z1, 0.62], [D.MOUTH, R.x, D.TUNNEL.z0, D.TUNNEL.z1, 0.62], [-D.MOUTH, D.MOUTH, D.MAIN.z0, D.MAIN.z1, 0.55],
+      [D.OFFICE.x, R.x, D.OFFICE.z0, D.OFFICE.z1, 0.5], [-R.x, -11.3, 0.5, 5.4, 0.5], ...D.LINES.map((l) => [-R.x, R.x, l.z - 0.35, l.z + 0.35, 0.38])];
+    const g = new T.PlaneGeometry(2 * R.x, len, 72, 69), p = g.attributes.position, col = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), z = p.getY(i) + zc;             // prima di girarlo: y del piano = z fisica
+      let k = 1;
+      for (const [a, b, c, d, s] of feet) k *= 1 - s * Math.exp(-Math.hypot(Math.max(a - x, 0, x - b), Math.max(c - z, 0, z - d)) / 0.4);
+      k *= 1 - 0.35 * Math.exp(-(R.x - Math.abs(x)) / 0.5) - 0.3 * Math.exp(-(R.zFar - z) / 0.6);
+      col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = k;
+    }
+    g.setAttribute("color", new T.BufferAttribute(col, 3));
+    K.put("floor", g, null, 0, 0, -zc, -Math.PI / 2);
+
+    // pareti: blocchetti verniciati fino a 1,4 m, lamiera sopra
+    const wall = (x, z, w, ry) => {
+      K.put("block", new T.PlaneGeometry(w, 1.4, 12, 3), 0xffffff, x, 0.7, -z, 0, ry);
+      K.put("sheet", new T.PlaneGeometry(w, R.h - 1.4, 12, 8), 0xffffff, x, (R.h + 1.4) / 2, -z, 0, ry);
+    };
+    wall(-R.x, zc, len, Math.PI / 2); wall(R.x, zc, len, -Math.PI / 2);
+    wall(0, R.zFar, 2 * R.x, 0); wall(0, R.zNear, 2 * R.x, Math.PI);
+    K.put("deck", new T.PlaneGeometry(2 * R.x, len, 8, 8), 0xffffff, 0, R.h, -zc, Math.PI / 2);
+    for (const s of [-1, 1]) {
+      const e = s * R.x, a = Math.min(e, e - s * 0.04), b = Math.max(e, e - s * 0.04);
+      K.box("paint", YELLOW, a, b, 1.37, 1.45, R.zNear, R.zFar, 0.01);
+      K.box("paint", DARK, a, b, 0, 0.16, R.zNear, R.zFar, 0.01);
+    }
+    K.box("paint", YELLOW, -R.x, R.x, 1.37, 1.45, R.zFar - 0.04, R.zFar, 0.01);
+    K.box("paint", DARK, -R.x, R.x, 0, 0.16, R.zFar - 0.04, R.zFar, 0.01);
+
+    // colonne a doppia T: ali parallele alla parete, anima in mezzo
+    const colX = (s, z, y0) => {
+      const f = (a, b, z0, z1) => K.box("paint", BEAM, Math.min(s * a, s * b), Math.max(s * a, s * b), y0, R.h, z0, z1, 0.006);
+      f(R.x, R.x - 0.02, z - 0.12, z + 0.12); f(R.x - 0.02, R.x - 0.18, z - 0.012, z + 0.012); f(R.x - 0.18, R.x - 0.2, z - 0.12, z + 0.12);
+      if (y0 === 0) K.box("hazard", 0xffffff, Math.min(s * R.x, s * (R.x - 0.215)), Math.max(s * R.x, s * (R.x - 0.215)), 0.02, 1.1, z - 0.13, z + 0.13, 0.008);
+    };
+    for (const z of [-3.6, 0.1, 5.72, 9.6, 12, 14.4, 17]) { colX(-1, z, 0); colX(1, z, z > 0.5 && z < 6 ? D.OFFICE.h + 0.16 : 0); }
+    for (const x of [-9.4, -6.3, -2.6, 2.6, 6.3, 9.4]) {
+      K.box("paint", BEAM, x - 0.12, x + 0.12, 0, R.h, R.zFar - 0.2, R.zFar - 0.18, 0.006);
+      K.box("paint", BEAM, x - 0.012, x + 0.012, 0, R.h, R.zFar - 0.18, R.zFar, 0.004);
+    }
+
+    // capriate reticolari e arcarecci
+    for (const z of [0.1, 4.3, 9.3, 14.4]) {
+      for (const y of [6.95, 7.68]) K.box("paint", BEAM, -R.x, R.x, y - 0.05, y + 0.05, z - 0.07, z + 0.07, 0.01);
+      for (let i = 0; i < 16; i++) {
+        const x = -R.x + i * 1.5;
+        K.rod("paint", BEAM, [x, 6.95, z], [x + 0.75, 7.68, z], 0.05, 0.05);
+        K.rod("paint", BEAM, [x + 0.75, 7.68, z], [x + 1.5, 6.95, z], 0.05, 0.05);
+      }
+    }
+    for (let x = -10.5; x <= 10.5; x += 3) K.box("paint", BEAM, x - 0.05, x + 0.05, 7.75, 7.95, R.zNear, R.zFar, 0.01);
+
+    // plafoniere industriali appese alle capriate
+    for (const z of [1.6, 6.9, 10.4, 15.6]) for (const x of [-7.6, -2.6, 2.6, 7.6]) {
+      K.box("paint", WHITE, x - 0.8, x + 0.8, 6.5, 6.58, z - 0.16, z + 0.16, 0.02);
+      K.box("glow", LED, x - 0.76, x + 0.76, 6.485, 6.502, z - 0.12, z + 0.12, 0);
+      for (const s of [-0.6, 0.6]) K.rod("steel", STEEL, [x + s, 6.58, z], [x + s, 7.75, z], 0.006, 0, 5);
+    }
+  }
+
+  /* ---------- condotti, tubi, finestre ---------- */
+  function services(K, D) {
+    const R = D.ROOM;
+    // condotto dell'aria lungo il lato sinistro, con giunti e bocchette
+    K.cyl("steel", STEEL, -10.3, 5.75, 6.5, 0.36, 23, "z", 22);
+    for (let z = -4.5; z < 18; z += 1.5) K.cyl("steel", 0xd6d9dc, -10.3, 5.75, z, 0.385, 0.05, "z", 22);
+    for (const z of [2.2, 5.2, 11, 15]) {
+      K.box("paint", GREY, -10.02, -9.9, 5.58, 5.92, z - 0.4, z + 0.4, 0.01);
+      for (let i = 0; i < 5; i++) K.box("paint", DARK, -9.905, -9.885, 5.62 + i * 0.06, 5.65 + i * 0.06, z - 0.36, z + 0.36, 0);
+      K.rod("steel", STEEL, [-10.3, 6.1, z + 0.6], [-10.3, 7.8, z + 0.6], 0.012, 0, 5);
+    }
+    // tubi a parete: antincendio, acqua, aria compressa
+    for (const [c, y, r] of [[RED, 4.62, 0.055], [0x2d74b8, 4.42, 0.04], [0xd9d9d4, 4.26, 0.03]]) {
+      K.pipe("paint", c, [[-11.72, y, -4.8], [-11.72, y, 17.8]], r);
+      for (let z = 0.8; z < 17; z += 2.6) K.box("steel", STEEL, -12, -11.66, y - r - 0.03, y - r, z - 0.02, z + 0.02, 0);
+    }
+    K.pipe("paint", 0xd9d9d4, [[-11.72, 4.26, 4.3], [-11.72, 1.7, 4.3], [-11.72, 1.7, 4.6]], 0.025);
+    // rete antincendio al soffitto con gli erogatori
+    for (const x of [-5.2, 5.2]) {
+      K.pipe("paint", RED, [[x, 6.78, -4.8], [x, 6.78, 17.8]], 0.035, 8);
+      for (let z = 1; z < 18; z += 2.4) { K.cyl("steel", STEEL, x, 6.7, z, 0.012, 0.12, "y", 6); K.cyl("steel", STEEL, x, 6.64, z, 0.035, 0.008, "y", 10); }
+    }
+    // passerella dei cavi a destra
+    for (const x of [10.35, 10.85]) K.box("steel", STEEL, x - 0.012, x + 0.012, 6.1, 6.2, R.zNear, R.zFar, 0);
+    for (let z = -4.6; z < 18; z += 0.6) K.box("steel", STEEL, 10.35, 10.85, 6.1, 6.12, z - 0.02, z + 0.02, 0);
+    [[10.45, 0x1b1d20], [10.54, 0x1b1d20], [10.62, 0xb84a1a], [10.70, 0x24364e], [10.78, 0x1b1d20]].forEach(([x, c], i) =>
+      K.tube("plain", c, [0, 1, 2, 3, 4, 5, 6].map((k) => [x + 0.02 * Math.sin(k * 2.1 + i), 6.145, -4.8 + k * 3.75]), 0.022, 4));
+
+    // finestroni di vetro opalino: parete destra e fondo
+    const pane = (n, w, h, place) => {
+      for (let i = 0; i < n; i++) for (let j = 0; j < 3; j++) place(i, j, (i + 0.5) * w / n - w / 2, (j + 0.5) * h / 3 - h / 2, w / n - 0.05, h / 3 - 0.05);
+    };
+    for (const z of [2.9, 7.7, 11.9, 15.8]) {
+      const w = z === 15.8 ? 1.9 : 3.2, y = 5.0;
+      K.box("paint", DARK, 11.95, 12, y - 0.85, y + 0.85, z - w / 2 - 0.08, z + w / 2 + 0.08, 0.01);
+      pane(w > 3 ? 4 : 2, w, 1.6, (i, j, u, v, pw, ph) => {
+        const c = DAY.clone().multiplyScalar(0.72 + 0.28 * vnoise3(i * 1.7 + z, j * 2.3, 3.1));
+        K.put("glow", new T.PlaneGeometry(pw, ph), c, 11.94, y + v, -(z + u), 0, -Math.PI / 2);
+      });
+    }
+    for (const x of [-7.85, 7.85]) {
+      K.box("paint", DARK, x - 1.4, x + 1.4, 4.7, 6.4, 17.94, 18, 0.01);
+      pane(4, 2.64, 1.54, (i, j, u, v, pw, ph) => {
+        const c = DAY.clone().multiplyScalar(0.72 + 0.28 * vnoise3(i * 1.9 + x, j * 2.1, 7.7));
+        K.put("glow", new T.PlaneGeometry(pw, ph), c, x + u, 5.55 + v, -17.93);
+      });
+    }
+  }
+
+  /* ---------- i due macchinari in cui entra il nastro centrale ---------- */
+  function machine(K, D, s) {
+    const M = D.MOUTH, W = D.ROOM.x, t = D.TUNNEL, m = D.MAIN;
+    const X = (a, b) => (s > 0 ? [a, b] : [-b, -a]);        // dalla bocca verso la parete
+    const bx = (mat, c, a, b, y0, y1, z0, z1, bev) => K.box(mat, c, ...X(a, b), y0, y1, z0, z1, bev);
+    bx("paint", MACH, M, W, 0, t.h, t.z0, t.z1, 0);
+    // dentro la bocca è buio
+    K.put("glow", new T.PlaneGeometry(m.z1 - m.z0, t.h - 0.25 - m.y), 0x050607, s * (M - 0.003), (t.h - 0.25 + m.y) / 2, -(m.z0 + m.z1) / 2, 0, -s * Math.PI / 2);
+    // cornice della bocca, a strisce, con bulloni e fotocellule
+    bx("hazard", 0xffffff, M - 0.10, M, t.h - 0.25, t.h, t.z0, t.z1, 0.012);
+    for (const z of [t.z0, m.z1]) bx("hazard", 0xffffff, M - 0.10, M, 0, t.h - 0.25, z, z + 0.2, 0.012);
+    for (const z of [t.z0 + 0.1, m.z1 + 0.1]) for (let y = 0.5; y < 4.7; y += 0.7) K.cyl("steel", STEEL, s * (M - 0.108), y, z, 0.022, 0.02, "x", 6);
+    for (const z of [t.z0 + 0.1, m.z1 + 0.1]) { bx("plain", 0x1d2024, M - 0.17, M - 0.1, 0.62, 0.78, z - 0.05, z + 0.05); K.put("glow", new T.SphereGeometry(0.014, 8, 6), REDL, s * (M - 0.175), 0.7, -z); }
+    bx("paint", DARK, M - 0.06, M + 0.02, t.h - 0.30, t.h - 0.25, m.z0, m.z1, 0.008);   // asta delle tende
+
+    // facciata verso il giocatore: tre file di pannelli avvitati
+    const F = t.z0, cols = 4, cw = (W - M - 0.24) / cols, rows = [[0.12, 1.62], [1.70, 3.16], [3.24, 4.62]];
+    rows.forEach(([y0, y1], r) => {
+      for (let c = 0; c < cols; c++) {
+        const a = M + 0.12 + c * cw, b = a + cw - 0.07, mid = (a + b) / 2, kind = (c * 2 + r * 3 + (s > 0 ? 1 : 0)) % 6;
+        bx("paint", [0x64808f, 0x5b7687, 0x6c8795][(c + r) % 3], a, b, y0, y1, F - 0.035, F, 0.014);
+        for (const [u, v] of [[a + 0.06, y0 + 0.06], [b - 0.06, y0 + 0.06], [a + 0.06, y1 - 0.06], [b - 0.06, y1 - 0.06]]) K.cyl("steel", STEEL, s * u, v, F - 0.04, 0.016, 0.014, "z", 6);
+        if (kind === 0) {                                  // feritoie
+          bx("paint", DARK, a + 0.16, b - 0.16, y0 + 0.25, y1 - 0.25, F - 0.045, F - 0.03, 0.004);
+          for (let i = 0; i < 9; i++) K.put("paint", new T.BoxGeometry(b - a - 0.36, 0.012, 0.07), 0x7c96a4, s * mid, y0 + 0.33 + i * (y1 - y0 - 0.62) / 8, -(F - 0.06), 0.6);
+        } else if (kind === 1) {                           // oblò col forno acceso
+          const y = (y0 + y1) / 2;
+          K.cyl("steel", STEEL, s * mid, y, F - 0.05, 0.36, 0.05, "z", 28);
+          K.cyl("glow", lamp(1.5, 0.52, 0.10), s * mid, y, F - 0.078, 0.27, 0.01, "z", 28);
+          for (let i = -2; i <= 2; i++) K.box("paint", DARK, s * mid + i * 0.1 - 0.008, s * mid + i * 0.1 + 0.008, y - 0.27, y + 0.27, F - 0.095, F - 0.082, 0);
+          for (let i = 0; i < 10; i++) K.cyl("steel", 0xc8ccd0, s * mid + 0.315 * Math.cos(i * 0.628), y + 0.315 * Math.sin(i * 0.628), F - 0.08, 0.016, 0.02, "z", 6);
+        } else if (kind === 2) {                           // sportello con cerniere e maniglia
+          bx("paint", 0x86a0ad, a + 0.12, b - 0.12, y0 + 0.14, y1 - 0.14, F - 0.06, F - 0.03, 0.014);
+          for (const y of [y0 + 0.35, y1 - 0.35]) K.cyl("steel", STEEL, s * (a + 0.12), y, F - 0.07, 0.02, 0.14, "y", 8);
+          K.rod("steel", STEEL, [s * (b - 0.24), (y0 + y1) / 2 - 0.11, F - 0.10], [s * (b - 0.24), (y0 + y1) / 2 + 0.11, F - 0.10], 0.014);
+          K.decal("sign", r ? "attenzione" : "tensione", s * mid, (y0 + y1) / 2 + 0.18, F - 0.063, 0.34, 0.34);
+        } else if (kind === 3) {                           // quadro di comando acceso
+          bx("paint", DARK, a + 0.14, b - 0.14, y0 + 0.16, y1 - 0.16, F - 0.11, F - 0.03, 0.02);
+          K.decal("screen", "quadro", s * mid, (y0 + y1) / 2, F - 0.113, b - a - 0.38, y1 - y0 - 0.42);
+        } else if (kind === 4) {                           // manometri e tubi
+          for (const u of [-0.26, 0.26]) {
+            K.cyl("steel", STEEL, s * mid + u, y1 - 0.42, F - 0.07, 0.17, 0.08, "z", 22);
+            K.decal("sign", "manometro", s * mid + u, y1 - 0.42, F - 0.112, 0.31, 0.31);
+            K.pipe("steel", 0xd9b27a, [[s * mid + u, y1 - 0.58, F - 0.08], [s * mid + u, y0 + 0.4, F - 0.08], [s * mid + u * 0.3, y0 + 0.4, F - 0.08], [s * mid + u * 0.3, y0 + 0.02, F - 0.08]], 0.018, 8);
+          }
+          K.cyl("paint", RED, s * mid, y0 + 0.62, F - 0.10, 0.085, 0.022, "z", 18);
+        } else {                                           // costole di rinforzo
+          for (let i = 1; i < 4; i++) bx("paint", 0x7892a0, a + i * (b - a) / 4 - 0.02, a + i * (b - a) / 4 + 0.02, y0 + 0.1, y1 - 0.1, F - 0.075, F - 0.03, 0.01);
+        }
+      }
+    });
+    bx("hazard", 0xffffff, M, W, t.h - 0.3, t.h, F - 0.05, F, 0.012);
+    bx("paint", DARK, M, W, 0, 0.12, F - 0.05, F, 0.01);
+    // canalina e tubi grossi in facciata
+    K.pipe("paint", 0x2d74b8, [[s * (M + 0.3), t.h + 0.35, F + 0.2], [s * (M + 0.3), t.h + 0.35, F - 0.12], [s * (M + 0.3), 3.2, F - 0.12], [s * (W - 0.4), 3.2, F - 0.12], [s * (W - 0.4), t.h + 0.35, F - 0.12], [s * (W - 0.4), t.h + 0.35, F + 0.2]], 0.045);
+
+    // sul tetto: parapetto, camini, motori
+    for (let x = M + 0.1; x < W; x += 1.05) K.rod("paint", YELLOW, [s * x, t.h, F + 0.1], [s * x, t.h + 0.95, F + 0.1], 0.02);
+    for (const y of [0.5, 0.95]) K.rod("paint", YELLOW, [s * (M + 0.1), t.h + y, F + 0.1], [s * W, t.h + y, F + 0.1], 0.02);
+    K.cyl("steel", STEEL, s * 9.0, 6.5, 7.6, 0.32, 3, "y", 22);
+    for (const y of [5.2, 6.1, 7.0]) K.cyl("steel", 0xd0d4d8, s * 9.0, y, 7.6, 0.36, 0.06, "y", 22);
+    bx("paint", GREEN, 7.2, 8.1, t.h, t.h + 0.5, 7.0, 7.8, 0.04);
+    K.cyl("paint", GREEN, s * 7.65, t.h + 0.62, 7.4, 0.24, 0.8, "x", 18);
+    for (let i = 0; i < 7; i++) K.cyl("paint", 0x4c9660, s * (7.32 + i * 0.11), t.h + 0.62, 7.4, 0.27, 0.02, "x", 18);
+    // basi dei due lampeggianti
+    for (const z of [t.z0 + 0.1, m.z1 + 0.1]) K.cyl("plain", DARK, s * (M - 0.02), t.h + 0.03, z, 0.085, 0.06, "y", 16);
+  }
+
+  /* ---------- nastro centrale: fianchi e piede ---------- */
+  function mainBelt(K, D) {
+    const m = D.MAIN, M = D.MOUTH;
+    K.box("rubber", 0xffffff, -M, M, 0, m.y - 0.012, m.z0, m.z1, 0);
+    for (const [z, face] of [[m.z0 - 0.08, m.z0 - 0.08], [m.z1, m.z1 + 0.08]]) {
+      for (let i = 0; i < 10; i++) {
+        const a = -M + i * 2 * M / 10;
+        K.box("paint", BLUE, a + 0.01, a + 2 * M / 10 - 0.01, 0.02, 0.245, z, z + 0.08, 0.014);
+        for (const u of [0.1, 1.2]) for (const y of [0.07, 0.2]) K.cyl("steel", STEEL, a + u, y, face, 0.014, 0.012, "z", 6);
+        if (z < m.z0) { K.box("plain", 0x17191c, a + 0.58, a + 0.72, 0.09, 0.17, z - 0.02, z, 0.006); K.box("glow", i % 3 === 1 ? AMBER : GREENL, a + 0.615, a + 0.685, 0.115, 0.145, z - 0.024, z - 0.018, 0); }
+      }
+      K.box("hazard", 0xffffff, -M, M, 0.25, m.y + 0.05, z, z + 0.08, 0.012);
+    }
+    K.box("steel", STEEL, -M, M, 0, 0.02, m.z0 - 0.12, m.z0 - 0.08, 0);
+    // a terra: fascia di sicurezza e corsia pedonale
+    K.box("hazard", 0xffffff, -M, M, -0.05, 0.005, 5.42, 5.72, 0);
+    for (const z of [0.05, 5.1]) K.line(0xd8a21a, -10.7, D.OFFICE.x - 0.4, z, z + 0.1);
+    K.line(0xd8a21a, -10.8, -10.7, 0.05, 5.2);
+    for (const x of [-9.2, 5.6]) for (let i = 0; i < 5; i++) K.line(0xcfd3d2, x - 0.5, x + 0.5, 3.0 + i * 0.36, 3.18 + i * 0.36);
+  }
+
+  /* ---------- nastri degli operai ---------- */
+  function lines(K, D) {
+    const R = D.ROOM, Y = D.LINE_Y;
+    D.LINES.forEach((L, li) => {
+      const a = L.z - D.LINE_W / 2, b = L.z + D.LINE_W / 2;
+      K.box("rubber", 0xffffff, -R.x, R.x, Y - 0.04, Y, a, b, 0);
+      K.box("rubber", 0xffffff, -R.x, R.x, Y - 0.26, Y - 0.235, a + 0.04, b - 0.04, 0);       // ritorno
+      for (const [z0, z1] of [[a - 0.06, a], [b, b + 0.06]])
+        for (let i = 0; i < 8; i++) K.box("paint", BLUE, -R.x + i * 3 + 0.005, -R.x + i * 3 + 2.995, Y - 0.17, Y + 0.035, z0, z1, 0.012);
+      for (let x = -10.8; x < 11; x += 0.9) K.cyl("steel", STEEL, x, Y - 0.19, L.z, 0.045, D.LINE_W, "z", 10);
+      // sponda di guida
+      for (const z of [a - 0.03, b + 0.03]) {
+        K.rod("steel", STEEL, [-R.x, Y + 0.12, z], [R.x, Y + 0.12, z], 0.011, 0, 6);
+        for (let x = -11.4; x < 12; x += 1.9) K.rod("steel", STEEL, [x, Y + 0.02, z], [x, Y + 0.12, z], 0.009, 0, 5);
+      }
+      // gambe: montanti, traverse, piedini, controvento
+      for (let x = -10.9; x < 11.2; x += 2.42) {
+        for (const z of [a - 0.02, b + 0.02]) {
+          K.box("paint", GREY, x - 0.035, x + 0.035, 0.03, Y - 0.15, z - 0.03, z + 0.03, 0.006);
+          K.box("steel", STEEL, x - 0.08, x + 0.08, 0, 0.03, z - 0.07, z + 0.07, 0.006);
+        }
+        K.box("paint", GREY, x - 0.02, x + 0.02, 0.28, 0.34, a, b, 0.004);
+        K.rod("paint", GREY, [x + 0.03, 0.3, a - 0.02], [x + 0.6, Y - 0.17, a - 0.02], 0.022);
+      }
+      // motoriduttore, pulsanti d'emergenza, fune rossa
+      const mx = [3.4, -3.6, 3.9][li];
+      K.box("paint", GREEN, mx - 0.18, mx + 0.18, Y - 0.62, Y - 0.27, a + 0.05, a + 0.4, 0.03);
+      K.cyl("paint", GREEN, mx + 0.42, Y - 0.45, a + 0.22, 0.13, 0.5, "x", 16);
+      for (let i = 0; i < 6; i++) K.cyl("paint", 0x4c9660, mx + 0.24 + i * 0.07, Y - 0.45, a + 0.22, 0.15, 0.014, "x", 16);
+      for (const wx of D.WORKER_X) {
+        const x = wx - 0.62;
+        K.box("paint", YELLOW, x - 0.06, x + 0.06, Y - 0.15, Y - 0.01, a - 0.13, a - 0.06, 0.012);
+        K.cyl("plain", RED, x, Y - 0.08, a - 0.15, 0.036, 0.035, "z", 16);
+        K.box("rubber", 0xffffff, wx - 0.55, wx + 0.55, 0, 0.018, L.z + D.STAND - 0.32, L.z + D.STAND + 0.42, 0.008);  // tappetino
+      }
+      // bocche nelle pareti laterali, con bandelle
+      for (const s of [-1, 1]) {
+        const X = (p, q) => [Math.min(s * p, s * q), Math.max(s * p, s * q)];
+        K.box("glow", 0x050607, ...X(R.x, R.x - 0.02), Y, Y + 0.62, a, b, 0);
+        K.box("hazard", 0xffffff, ...X(R.x, R.x - 0.08), Y + 0.62, Y + 0.74, a - 0.12, b + 0.12, 0.01);
+        for (const z of [a - 0.124, b + 0.004]) K.box("hazard", 0xffffff, ...X(R.x, R.x - 0.08), Y - 0.2, Y + 0.62, z, z + 0.12, 0.01);
+        for (let i = 0; i < 6; i++) K.box("plain", 0x1a1d20, ...X(R.x - 0.03, R.x - 0.045), Y + 0.34, Y + 0.62, a + i * 0.133 + 0.006, a + i * 0.133 + 0.127, 0);
+      }
+      // colonnina luminosa
+      const cx = [-4.3, 4.3, -0.3][li], cz = b + 0.12;
+      K.rod("steel", STEEL, [cx, Y - 0.1, cz], [cx, 1.95, cz], 0.016);
+      [[GREENL, 1], [AMBER, 0.22], [REDL, 0.2]].forEach(([c, k], i) => { K.cyl("glow", c.clone().multiplyScalar(k), cx, 1.99 + i * 0.09, cz, 0.036, 0.075, "y", 14); K.cyl("plain", DARK, cx, 2.035 + i * 0.09, cz, 0.038, 0.014, "y", 14); });
+      // portale di controllo: le scatole ci passano sotto la riga rossa
+      const sx = D.SCAN[li];
+      for (const z of [[a - 0.16, a - 0.06], [b + 0.06, b + 0.16]]) K.box("paint", WHITE, sx - 0.17, sx + 0.17, Y - 0.2, Y + 0.68, ...z, 0.02);
+      K.box("paint", WHITE, sx - 0.2, sx + 0.2, Y + 0.6, Y + 0.86, a - 0.16, b + 0.16, 0.03);
+      K.box("paint", ORANGE, sx - 0.205, sx + 0.205, Y + 0.63, Y + 0.67, a - 0.165, b + 0.165, 0.004);
+      K.decal("screen", li === 1 ? "grafico" : "stato", sx, Y + 0.75, a - 0.163, 0.26, 0.14);
+      K.box("glow", REDL, sx - 0.006, sx + 0.006, Y + 0.002, Y + 0.006, a, b, 0);
+      K.box("glow", REDL, sx - 0.05, sx + 0.05, Y + 0.585, Y + 0.6, a + 0.1, b - 0.1, 0);
+    });
+
+    // contenitori degli scarti (uno per ogni operaio che scarta) e casse degli altri
+    for (const w of D.workers) {
+      const x0 = w.x + D.BIN.dx - 0.3, x1 = x0 + 0.6, z0 = w.z - 0.05, z1 = z0 + 0.6, h = D.BIN.h;
+      if (w.toss) {
+        for (const [a, b, c, d] of [[x0, x1, z0, z0 + 0.03], [x0, x1, z1 - 0.03, z1], [x0, x0 + 0.03, z0, z1], [x1 - 0.03, x1, z0, z1]]) K.box("paint", GREEN, a, b, 0.1, h, c, d, 0.008);
+        K.box("paint", GREEN, x0, x1, 0.1, 0.14, z0, z1, 0.008);
+        K.box("paint", 0x57a468, x0 - 0.02, x1 + 0.02, h - 0.05, h, z0 - 0.02, z0 + 0.02, 0.008);
+        for (const [x, z] of [[x0 + 0.07, z0 + 0.07], [x1 - 0.07, z0 + 0.07], [x0 + 0.07, z1 - 0.07], [x1 - 0.07, z1 - 0.07]]) K.cyl("plain", 0x1a1c1f, x, 0.05, z, 0.05, 0.03, "x", 12);
+        K.decal("sign", "attenzione", (x0 + x1) / 2, 0.4, z0 - 0.004, 0.24, 0.24);
+        D.crates.push([w.x + D.BIN.dx - 0.08, h - 0.22, z0 + 0.22, 0.34, 0.2, 0.26, 0.4, 1], [w.x + D.BIN.dx + 0.1, h - 0.28, z0 + 0.4, 0.3, 0.2, 0.24, -0.6, 1]);
+      } else {
+        K.box("steel", STEEL, x0, x1, 0.56, 0.6, z0, z1, 0.008);
+        for (const [x, z] of [[x0 + 0.03, z0 + 0.03], [x1 - 0.03, z0 + 0.03], [x0 + 0.03, z1 - 0.03], [x1 - 0.03, z1 - 0.03]]) K.box("steel", STEEL, x - 0.02, x + 0.02, 0, 0.56, z - 0.02, z + 0.02, 0.004);
+        for (let i = 0; i < 2; i++) K.box("plain", [0x2a62a8, 0xb9bfc4][i], x0 + 0.06, x1 - 0.06, 0.6 + i * 0.17, 0.76 + i * 0.17, z0 + 0.08, z1 - 0.08, 0.02);
+      }
+    }
+  }
+
+  /* ---------- fondo del capannone ---------- */
+  function back(K, D) {
+    const Z = D.ROOM.zFar;
+    // serranda
+    K.box("paint", DARK, -2.3, 2.3, 0, 4.5, Z - 0.1, Z - 0.04, 0.01);
+    for (let i = 0; i < 20; i++) K.box("steel", 0xc9d0d5, -2.1, 2.1, 0.32 + i * 0.2, 0.505 + i * 0.2, Z - 0.16, Z - 0.1, 0.02);
+    K.box("hazard", 0xffffff, -2.1, 2.1, 0.04, 0.3, Z - 0.18, Z - 0.1, 0.02);
+    for (const x of [-2.3, 2.1]) K.box("hazard", 0xffffff, x, x + 0.2, 0, 4.4, Z - 0.2, Z - 0.04, 0.014);
+    K.box("paint", GREY, -2.35, 2.35, 4.35, 4.75, Z - 0.4, Z - 0.04, 0.03);
+    // scaffali carichi ai due lati
+    for (const s of [-1, 1]) {
+      const a = s > 0 ? 3.0 : -6.0, b = a + 3.0, z0 = Z - 1.0, z1 = Z - 0.25;
+      for (const x of [a, a + 1.5, b]) for (const z of [z0, z1]) K.box("paint", BLUE, x - 0.04, x + 0.04, 0, 3.7, z - 0.03, z + 0.03, 0.006);
+      for (const y of [0.35, 1.45, 2.55]) {
+        for (const z of [z0, z1]) K.box("paint", ORANGE, a, b, y - 0.06, y + 0.04, z - 0.02, z + 0.02, 0.006);
+        K.box("paint", GREY, a, b, y + 0.04, y + 0.06, z0, z1, 0);
+        for (let i = 0; i < 5; i++) {
+          const h = 0.42 + 0.3 * HumanKit.h3(i, y, s), w = 0.48;
+          D.crates.push([a + 0.34 + i * 0.58, y + 0.06 + h / 2, (z0 + z1) / 2, w, h, 0.52, (HumanKit.h3(i, y, s + 4) - 0.5) * 0.16, 0]);
+          if (h < 0.55) D.crates.push([a + 0.34 + i * 0.58, y + 0.06 + h + 0.13, (z0 + z1) / 2, 0.36, 0.26, 0.4, 0.2, 0]);
+        }
+      }
+      // quadri elettrici ai lati della serranda, più in fuori
+      for (let i = 0; i < 3; i++) {
+        const x = s > 0 ? 6.75 + i * 0.86 : -8.6 + i * 0.86 - 0.7;
+        K.box("paint", 0xb9c1c4, x, x + 0.82, 0.08, 2.15, Z - 0.62, Z - 0.08, 0.02);
+        K.box("paint", DARK, x + 0.02, x + 0.8, 0, 0.08, Z - 0.6, Z - 0.1, 0);
+        K.rod("plain", DARK, [x + 0.7, 1.05, Z - 0.65], [x + 0.7, 1.25, Z - 0.65], 0.014);
+        for (let k = 0; k < 6; k++) K.box("paint", 0x7e888c, x + 0.2, x + 0.62, 0.3 + k * 0.05, 0.32 + k * 0.05, Z - 0.63, Z - 0.61, 0);
+        K.decal(i === 1 ? "screen" : "sign", i === 1 ? "quadro" : "tensione", x + 0.41, 1.72, Z - 0.625, 0.3, 0.3);
+        K.pipe("steel", STEEL, [[x + 0.41, 2.15, Z - 0.3], [x + 0.41, 4.2, Z - 0.3]], 0.03, 8);
+      }
+    }
+    // ventole d'estrazione (le pale girano)
+    for (const x of D.FANS) {
+      K.box("paint", GREY, x - 0.95, x + 0.95, D.FAN_Y - 0.95, D.FAN_Y + 0.95, Z - 0.07, Z, 0.03);
+      K.cyl("glow", 0x0a0c0e, x, D.FAN_Y, Z - 0.075, 0.8, 0.02, "z", 32);
+      K.put("paint", new T.TorusGeometry(0.82, 0.06, 8, 36), YELLOW, x, D.FAN_Y, -(Z - 0.12));
+      for (const r of [0.3, 0.52, 0.72]) K.put("steel", new T.TorusGeometry(r, 0.007, 4, 30), STEEL, x, D.FAN_Y, -(Z - 0.25));
+      for (let i = 0; i < 4; i++) { const a = i * Math.PI / 4 + 0.2, c = 0.84 * Math.cos(a), q = 0.84 * Math.sin(a); K.rod("steel", STEEL, [x - c, D.FAN_Y - q, Z - 0.25], [x + c, D.FAN_Y + q, Z - 0.25], 0.008, 0, 5); }
+    }
+    // cartelli
+    K.decal("sign", "uscita", -2.95, 2.9, Z - 0.205, 0.5, 0.5);
+    [["elmetto", 2.72], ["cuffie", 3.12], ["guanti", 3.52]].forEach(([n, y]) => K.decal("sign", n, 2.6, y - 0.25, Z - 0.205, 0.34, 0.34));
+    // cornice del tabellone
+    K.box("plain", 0x15171a, -1.5, 1.5, 4.95, 5.75, Z - 0.3, Z - 0.12, 0.03);
+  }
+
+  /* ---------- zona attrezzi, a sinistra del giocatore ---------- */
+  function tools(K, D, solids) {
+    const X = -D.ROOM.x;
+    // scaffale con le vaschette
+    const z0 = 0.7, z1 = 3.0, d = 0.55;
+    for (const z of [z0, z1]) for (const x of [X + 0.06, X + d]) K.box("paint", GREY, x - 0.025, x + 0.025, 0, 2.15, z - 0.025, z + 0.025, 0.005);
+    const CB = [0x2660b0, 0xc82c22, 0xe2ae1a, 0x2f8f4c];
+    for (let r = 0; r < 5; r++) {
+      const y = 0.16 + r * 0.43;
+      K.box("steel", STEEL, X + 0.04, X + d + 0.02, y - 0.02, y, z0, z1, 0.004);
+      if (r === 4) break;
+      for (let i = 0; i < 6; i++) {
+        const a = z0 + 0.05 + i * 0.372, c = CB[(i + r * 3 + (i * r) % 2) % 4];
+        K.box("plain", c, X + 0.08, X + d, y, y + 0.2, a, a + 0.34, 0.015);
+        K.box("plain", 0x14161a, X + 0.3, X + d - 0.02, y + 0.17, y + 0.203, a + 0.03, a + 0.31, 0);
+        K.box("plain", 0xf0f0ea, X + d, X + d + 0.004, y + 0.05, y + 0.11, a + 0.09, a + 0.25, 0);
+        for (let k = 0; k < 3; k++) K.cyl("steel", [0xffffff, 0xd9b27a, 0xffffff][k], X + 0.37 + k * 0.05, y + 0.215, a + 0.08 + ((k * 5 + i) % 4) * 0.05, 0.018, 0.03, k % 2 ? "x" : "y", 6);
+      }
+    }
+    D.crates.push([X + 0.3, 2.04, 1.1, 0.42, 0.28, 0.5, 0.1, 0], [X + 0.3, 2.02, 1.8, 0.4, 0.24, 0.42, -0.12, 0], [X + 0.3, 2.06, 2.5, 0.42, 0.32, 0.46, 0.05, 0]);
+    solids.push([X, X + d + 0.03, 0, 2.2, z0 - 0.03, z1 + 0.03]);
+
+    // armadietti degli operai
+    for (let i = 0; i < 5; i++) {
+      const a = -2.85 + i * 0.54, c = [0x4a6f8c, 0x4a6f8c, 0xc47a2c, 0x4a6f8c, 0x4a6f8c][i];
+      K.box("paint", 0x3a4a56, X, X + 0.48, 0.08, 1.9, a, a + 0.53, 0.01);
+      K.box("paint", c, X + 0.47, X + 0.5, 0.1, 1.88, a + 0.015, a + 0.515, 0.01);
+      for (let k = 0; k < 4; k++) K.box("plain", 0x1c2227, X + 0.499, X + 0.503, 1.6 + k * 0.04, 1.615 + k * 0.04, a + 0.14, a + 0.39, 0);
+      K.box("steel", STEEL, X + 0.5, X + 0.525, 0.95, 1.07, a + 0.44, a + 0.465, 0.005);
+      K.box("plain", 0xeceae2, X + 0.499, X + 0.503, 1.42, 1.5, a + 0.19, a + 0.34, 0);
+    }
+    K.box("plain", 0x17191c, X, X + 0.46, 0, 0.08, -2.83, -0.17, 0);
+    solids.push([X, X + 0.5, 0, 1.9, -2.85, -0.15]);
+
+    // banco da lavoro con morsa, cassetti e pannello degli attrezzi
+    const b0 = 3.3, b1 = 5.4, t = 0.7;
+    K.box("plain", 0x9a6f42, X, X + t, 0.86, 0.92, b0, b1, 0.012);
+    K.box("steel", STEEL, X + t - 0.01, X + t + 0.01, 0.855, 0.925, b0, b1, 0.004);
+    for (const z of [b0 + 0.05, b1 - 0.05]) K.box("paint", BLUE, X + 0.06, X + t - 0.05, 0, 0.86, z - 0.03, z + 0.03, 0.008);
+    K.box("paint", BLUE, X + 0.05, X + t - 0.04, 0.12, 0.84, b0 + 0.15, b0 + 0.85, 0.012);
+    for (let i = 0; i < 4; i++) { K.box("paint", RED, X + t - 0.04, X + t - 0.015, 0.15 + i * 0.17, 0.3 + i * 0.17, b0 + 0.18, b0 + 0.82, 0.01); K.rod("steel", STEEL, [X + t, 0.255 + i * 0.17, b0 + 0.35], [X + t, 0.255 + i * 0.17, b0 + 0.65], 0.009); }
+    K.box("paint", 0x36506a, X + 0.38, X + 0.62, 0.92, 1.02, b1 - 0.5, b1 - 0.26, 0.02);          // morsa
+    for (const u of [0.40, 0.54]) K.box("steel", 0xc9ccd0, X + u, X + u + 0.05, 1.0, 1.12, b1 - 0.52, b1 - 0.24, 0.008);
+    K.rod("steel", STEEL, [X + 0.58, 1.05, b1 - 0.38], [X + 0.80, 1.05, b1 - 0.38], 0.012);
+    K.rod("steel", STEEL, [X + 0.79, 0.95, b1 - 0.38], [X + 0.79, 1.15, b1 - 0.38], 0.007);
+    K.cyl("plain", 0xe8e6df, X + 0.3, 0.97, b0 + 0.4, 0.04, 0.1, "y", 16);
+    solids.push([X, X + t + 0.02, 0, 0.93, b0, b1]);
+    K.box("paint", 0x44525e, X, X + 0.03, 1.15, 2.35, b0 + 0.05, b1 - 0.05, 0.008);
+    const w = (z) => z;                                    // chiavi, martelli, cacciaviti, seghetto
+    for (let i = 0; i < 6; i++) {
+      const z = b0 + 0.2 + i * 0.13, h = 0.34 - i * 0.035;
+      K.rod("steel", STEEL, [X + 0.045, 2.2 - h, w(z)], [X + 0.045, 2.2, w(z)], 0.018, 0.008);
+      for (const y of [2.2, 2.2 - h]) K.cyl("steel", STEEL, X + 0.045, y, z, 0.024 - i * 0.002, 0.012, "x", 10);
+    }
+    for (let i = 0; i < 5; i++) { const z = b0 + 0.22 + i * 0.12; K.rod("plain", [RED, 0xe2ae1a, 0x2660b0, RED, 0x2f8f4c][i], [X + 0.05, 1.55, z], [X + 0.05, 1.67, z], 0.016); K.rod("steel", STEEL, [X + 0.05, 1.36, z], [X + 0.05, 1.55, z], 0.005); }
+    for (let i = 0; i < 2; i++) { const z = b0 + 1.12 + i * 0.26; K.rod("plain", 0x9a6f42, [X + 0.05, 1.75, z], [X + 0.05, 2.12, z], 0.015); K.box("steel", 0xb8bcc0, X + 0.03, X + 0.075, 2.1, 2.16, z - 0.075, z + 0.07, 0.01); }
+    K.tube("steel", STEEL, [[X + 0.045, 1.5, b0 + 1.1], [X + 0.045, 1.62, b0 + 1.1], [X + 0.045, 1.62, b0 + 1.5], [X + 0.045, 1.45, b0 + 1.52]], 0.007);
+    K.box("plain", 0xe2ae1a, X + 0.03, X + 0.07, 1.36, 1.5, b0 + 1.48, b0 + 1.56, 0.01);
+    K.put("plain", new T.TorusGeometry(0.12, 0.018, 8, 24), 0xe0641c, X + 0.05, 1.5, -(b0 + 1.8), 0, Math.PI / 2);  // prolunga
+    K.put("plain", new T.TorusGeometry(0.09, 0.018, 8, 24), 0xe0641c, X + 0.06, 1.5, -(b0 + 1.8), 0, Math.PI / 2);
+    K.box("paint", WHITE, X, X + 0.22, 2.46, 2.52, b0 + 0.3, b1 - 0.3, 0.012);
+    K.box("glow", LED, X + 0.04, X + 0.2, 2.448, 2.462, b0 + 0.34, b1 - 0.34, 0);
+
+    // cartelli e lavagna sopra lo scaffale, estintore
+    [["elmetto", 0.95], ["cuffie", 1.5], ["guanti", 2.05], ["muletto", 2.62]].forEach(([n, z]) => {
+      K.box("plain", 0xeceeec, X, X + 0.012, 2.72, 3.2, z - 0.24, z + 0.24, 0.004);
+      K.decal("sign", n, X + 0.016, 2.96, z, 0.42, 0.42, Math.PI / 2);
+    });
+    K.box("steel", STEEL, X, X + 0.03, 2.72, 3.72, 3.5, 5.0, 0.01);
+    K.decal("sign", "lavagna", X + 0.034, 3.22, 4.25, 1.42, 0.92, Math.PI / 2);
+    K.cyl("paint", 0xd0201a, X + 0.14, 0.62, 3.16, 0.075, 0.42, "y", 18);
+    K.put("paint", new T.SphereGeometry(0.075, 16, 8, 0, 7, 0, Math.PI / 2), 0xd0201a, X + 0.14, 0.83, -3.16);
+    K.cyl("plain", 0x17191c, X + 0.14, 0.93, 3.16, 0.022, 0.08, "y", 10);
+    K.tube("plain", 0x17191c, [[X + 0.14, 0.95, 3.16], [X + 0.25, 0.88, 3.16], [X + 0.25, 0.62, 3.15], [X + 0.22, 0.45, 3.15]], 0.011);
+    K.decal("sign", "estintore", X + 0.02, 1.68, 3.16, 0.28, 0.28, Math.PI / 2);
+  }
+
+  /* ---------- carroponte: la trave ferma (il carrello è fra le parti mobili) ---------- */
+  const zB = 12.3, yB = 6.2;
+  function craneBeam(K) {
+    for (const z of [zB - 0.35, zB + 0.35]) K.box("paint", YELLOW, -11.7, 11.7, yB - 0.2, yB + 0.2, z - 0.09, z + 0.09, 0.016);
+    for (const s of [-1, 1]) {
+      K.box("paint", YELLOW, s * 11.5 - 0.15, s * 11.5 + 0.15, yB - 0.22, yB + 0.22, zB - 0.8, zB + 0.8, 0.02);
+      K.box("paint", BEAM, s * 11.55 - 0.1, s * 11.55 + 0.1, yB - 0.45, yB - 0.22, 6, 18, 0.01);
+    }
+  }
+
+  /* ---------- parti in movimento ---------- */
+  function moving(K, world, D) {
+    const ups = [];
+    const group = (x, y, z, parent) => { const g = new T.Group(); g.position.set(x, y, -z); (parent || world).add(g); return g; };
+
+    K.flush(world);                                        // PRIMA dei pezzi mobili: tutto il fisso accodato finora, un disegno per materiale
+
+    // ventole
+    for (const x of D.FANS) {
+      for (let i = 0; i < 6; i++) {
+        const b = new T.BoxGeometry(0.24, 0.6, 0.012); b.translate(0, 0.42, 0); b.rotateY(0.5); b.rotateZ(i * Math.PI / 3);
+        K.put("paint", b, 0x9aa4aa, 0, 0, 0);
+      }
+      K.cyl("paint", DARK, 0, 0, 0, 0.13, 0.12, "z", 16);
+      const g = group(x, D.FAN_Y, D.ROOM.zFar - 0.16);
+      K.flush(g, { shadow: false, ao: false });
+      ups.push((dt) => { g.rotation.z -= dt * (x < 0 ? 3.1 : 2.6); });
+    }
+
+    // carrello del carroponte
+    K.box("paint", 0xc9921a, -0.45, 0.45, 0.2, 0.55, -0.5, 0.5, 0.03);
+    K.cyl("paint", DARK, 0, 0.42, 0, 0.2, 0.9, "x", 18);
+    for (const x of [-0.07, 0.07]) K.rod("steel", STEEL, [x, 0.2, 0], [x, -0.95, 0], 0.01, 0, 5);
+    K.box("hazard", 0xffffff, -0.13, 0.13, -1.2, -0.92, -0.07, 0.07, 0.02);
+    K.put("steel", new T.TorusGeometry(0.1, 0.026, 8, 20, 4.4), 0x9aa0a6, 0, -1.36, 0, 0, 0, 2.6);
+    K.rod("steel", 0x9aa0a6, [0, -1.18, 0], [0, -1.27, 0], 0.024);
+    const trolley = group(0, yB, zB);
+    K.flush(trolley, { shadow: false, ao: false });
+    ups.push((dt, t) => { trolley.position.x = 7.5 * Math.sin(t * 0.11); });
+
+    // robot antropomorfi ai lati dell'ultimo nastro
+    for (const s of [-1, 1]) {
+      const base = group(s * 8.5, 0, 14.55);
+      K.cyl("paint", DARK, 0, 0.06, 0, 0.42, 0.12, "y", 24); K.cyl("paint", GREY, 0, 0.3, 0, 0.27, 0.4, "y", 24);
+      K.flush(base);
+      const turn = group(0, 0.5, 0, base);
+      K.cyl("paint", ORANGE, 0, 0.1, 0, 0.28, 0.24, "y", 24); K.box("paint", ORANGE, -0.2, 0.2, 0.15, 0.55, -0.17, 0.17, 0.05); K.cyl("paint", DARK, 0, 0.42, 0, 0.17, 0.5, "x", 22);
+      K.flush(turn, { ao: false });
+      const upper = group(0, 0.42, 0, turn);
+      K.box("paint", ORANGE, -0.11, 0.11, 0, 0.95, -0.13, 0.13, 0.05); K.cyl("paint", DARK, 0, 0.95, 0, 0.15, 0.36, "x", 22);
+      K.tube("plain", 0x1a1c1f, [[0.15, 0.05, 0.1], [0.2, 0.45, 0.22], [0.15, 0.95, 0.12]], 0.022);
+      K.flush(upper, { ao: false });
+      const fore = group(0, 0.95, 0, upper);
+      K.box("paint", ORANGE, -0.09, 0.09, -0.02, 0.75, -0.1, 0.1, 0.04); K.cyl("paint", DARK, 0, 0.8, 0, 0.085, 0.2, "x", 18);
+      K.box("plain", 0xeceeec, -0.093, 0.093, 0.28, 0.46, -0.06, 0.06, 0.004);
+      K.flush(fore, { ao: false });
+      const hand = group(0, 0.8, 0, fore);
+      K.cyl("steel", STEEL, 0, 0.1, 0, 0.055, 0.16, "y", 16); K.box("paint", DARK, -0.17, 0.17, 0.17, 0.23, -0.06, 0.06, 0.012);
+      for (const x of [-0.15, 0.13]) K.box("steel", STEEL, x, x + 0.02, 0.22, 0.42, -0.05, 0.05, 0.004);
+      K.flush(hand, { ao: false });
+      const ph = s > 0 ? 0 : 3.3;
+      // ciclo di 7 s: verso il nastro, giù, su, verso il bancale
+      const key = (u, a) => { const k = a.length, i = Math.floor(u * k), f = sstep(0, 1, u * k - i); return a[i % k] + (a[(i + 1) % k] - a[i % k]) * f; };
+      ups.push((dt, t) => {
+        const u = ((t + ph) / 7) % 1;
+        turn.rotation.y = s * key(u, [0, 0, 0, 1.5, 1.5, 1.5]);
+        const a = key(u, [-0.35, -0.85, -0.3, -0.3, -0.8, -0.3]), b = key(u, [-1.35, -1.25, -1.3, -1.3, -1.35, -1.3]);
+        upper.rotation.x = a; fore.rotation.x = b; hand.rotation.x = -Math.PI - a - b;    // la pinza resta verticale
+      });
+    }
+
+    // lampeggianti sui tunnel: calotta ferma, parabola che gira
+    const caps = [];
+    for (const s of [-1, 1]) for (const z of [D.TUNNEL.z0 + 0.1, D.MAIN.z1 + 0.1]) caps.push([s * (D.MOUTH - 0.02), D.TUNNEL.h + 0.06, z]);
+    for (const [x, y, z] of caps) {
+      const g = group(x, y, z);
+      K.put("glow", new T.CylinderGeometry(0.05, 0.065, 0.11, 14), lamp(0.5, 0.17, 0.02), 0, 0.055, 0);
+      K.put("glow", new T.SphereGeometry(0.05, 14, 6, 0, 7, 0, Math.PI / 2), lamp(0.5, 0.17, 0.02), 0, 0.11, 0);
+      const b = new T.CylinderGeometry(0.068, 0.068, 0.085, 10, 1, true, 0, 1.6);
+      K.put("glow", b, lamp(2.4, 1.0, 0.12), 0, 0.058, 0);
+      K.flush(g, { shadow: false, ao: false });
+      ups.push((dt) => { g.rotation.y += dt * 5.5; });
+    }
+
+    // tende a bandelle: pendono dall'alto, il canestro le scosta passando
+    const nS = 12, geo = FactoryKit.bevelBox(0.012, 1, 1, 0.004); geo.translate(0, -0.5, 0);
+    const hS = D.TUNNEL.h - 0.3 - D.MAIN.y - 0.04, wS = (D.MAIN.z1 - D.MAIN.z0) / nS;
+    const strips = new T.InstancedMesh(geo, new T.MeshStandardMaterial({ color: 0x2a3036, roughness: 0.65, envMapIntensity: 0.4 }), nS * 2);
+    strips.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    strips.frustumCulled = false; strips.receiveShadow = true;
+    world.add(strips);
+    const _m = new T.Matrix4(), _q = new T.Quaternion(), _p = new T.Vector3(), _s = new T.Vector3(1, hS, wS * 1.12), AZ = new T.Vector3(0, 0, 1);
+    const ang = new Float32Array(nS * 2);
+    ups.push((dt, t, hoopX) => {
+      for (let k = 0; k < nS * 2; k++) {
+        const s = k < nS ? -1 : 1, i = k % nS, z = D.MAIN.z0 + (i + 0.5) * wS, d = (hoopX - s * D.MOUTH) * Math.sign(D.HOOP_SPEED);
+        const push = sstep(-1.0, -0.4, d) * (1 - sstep(0.75, 1.15, d)) * Math.exp(-(((z - D.HOOP_Z - 0.35) / 0.75) ** 2));
+        const a = Math.sign(D.HOOP_SPEED) * 0.42 * push + 0.005 * Math.sin(t * 1.3 + i * 1.9 + s);
+        ang[k] += (a - ang[k]) * (1 - Math.exp(-7 * dt));
+        _q.setFromAxisAngle(AZ, ang[k]);
+        strips.setMatrixAt(k, _m.compose(_p.set(s * (D.MOUTH - 0.07 - (i % 2) * 0.016), D.TUNNEL.h - 0.3, -z), _q, _s));
+      }
+      strips.instanceMatrix.needsUpdate = true;
+    });
+    return ups;
+  }
+
+  /* ---------- tabellone a led: i canestri fatti (utente 2026-12-27) ---------- */
+  function counter(world, D) {
+    const c = makeCanvas(256, 64), g = c.getContext("2d"), tex = canvasTexture(c, true);
+    const SEG = [0x77, 0x24, 0x5d, 0x6d, 0x2e, 0x6b, 0x7b, 0x25, 0x7f, 0x6f];   // sette segmenti per cifra
+    const BARS = [[4, 0, 20, 5], [0, 4, 5, 20], [23, 4, 5, 20], [4, 23, 20, 5], [0, 28, 5, 20], [23, 28, 5, 20], [4, 47, 20, 5]];
+    const draw = (n) => {
+      const s = String(n), x0 = 128 - (s.length * 39 - 11) / 2;
+      g.fillStyle = "#0a0505"; g.fillRect(0, 0, 256, 64);
+      s.split("").forEach((d, i) => BARS.forEach((b, k) => {
+        g.fillStyle = SEG[+d] >> k & 1 ? "#ff5a22" : "#241009";
+        g.fillRect(x0 + i * 39 + b[0], 6 + b[1], b[2], b[3]);
+      }));
+      tex.needsUpdate = true;
+    };
+    draw(0);
+    const m = new T.Mesh(new T.PlaneGeometry(2.8, 0.7), new T.MeshBasicMaterial({ map: tex }));
+    m.name = "fac_tabellone";
+    m.position.set(0, 5.35, -(D.ROOM.zFar - 0.31));
+    world.add(m);
+    return draw;
+  }
+
+  function build(K, world, D) {
+    const solids = [];
+    D.FANS = [-4.45, 4.45]; D.FAN_Y = 5.9;
+    D.SCAN = [4, 0, -4];                                   // x del portale di controllo su ogni nastro: lontano dagli operai
+    shell(K, D);
+    services(K, D);
+    craneBeam(K);
+    K.flush(world, { shadow: false });           // involucro, travi, tubi e lampade stanno sopra le luci: niente ombre
+    machine(K, D, -1); machine(K, D, 1);
+    mainBelt(K, D);
+    lines(K, D);
+    back(K, D);
+    tools(K, D, solids);
+    const ups = moving(K, world, D);
+    const count = counter(world, D);
+    return { solids, count, update(dt, t, hoopX) { for (const f of ups) f(dt, t, hoopX); } };
+  }
+
+  return { build };
+})();
+
+yield;
+/* ============================================================
+   CATENA DI MONTAGGIO — l'ufficio dietro la vetrata
+   ------------------------------------------------------------
+   A destra del giocatore. Dentro, un operaio (20d5) dorme sulla sedia con le
+   gambe sulla console, che ha due tasti grandi: STOP ferma il nastro centrale col
+   canestro dov'è, START lo fa ripartire (utente 2026-12-27; li collega 20d-level-factory).
+   Pareti, tetto e telaio non fanno ombra: dentro resta chiaro.
+
+   Col NINJA ci si entra, in un solo punto: davanti ai tasti (OFFICE_SPOT, 20d-level-factory).
+
+   FactoryOffice.build(K, world, D) → { set, panel, solids, buttons }
+     set    gruppo di sedia, console e operaio: origine a terra sotto la sedia,
+            davanti = -z (z fisica positiva), vetrata dalla parte di -x
+     panel  pannello dei tasti
+     buttons { start, stop }: { cap, hit, press(), update(dt) }; hit = riquadro invisibile da toccare
+     solids console, pannello e schedari per la palla: { x, z, ry, box }, x e z fisiche del
+            perno, ry il suo giro, box [x0, x1, y0, y1, z0, z1] nel suo riquadro
+   ============================================================ */
+const FactoryOffice = (function () {
+  const FRAME = 0x333c46, WALL = 0xcfd2cf, DARK = 0x23282e, GREY = 0x8a949c, STEEL = 0xffffff, TOP = 0x3b444d, BODY = 0x6d7a86;
+  const lamp = (r, g, b) => new T.Color(r, g, b);
+  const LED = lamp(0.80, 0.78, 0.72), WARM = lamp(1.1, 0.8, 0.45), GREENL = lamp(0.16, 1.4, 0.34), AMBER = lamp(1.7, 0.75, 0.08), REDL = lamp(1.6, 0.1, 0.06);
+
+  /* ---------- stanza ---------- */
+  function room(K, world, D) {
+    const O = D.OFFICE, X1 = D.ROOM.x, zi = O.z1 - 0.12;    // zi = faccia interna della parete di fondo
+    K.box("plain", 0x6f665a, O.x, X1, 0, 0.02, O.z0, O.z1, 0);
+    K.box("paint", WALL, O.x, X1, 0, O.h, O.z0, O.z0 + 0.12, 0.01);
+    K.box("paint", WALL, O.x, X1, 0, O.h, zi, O.z1, 0.01);
+    K.box("paint", WALL, X1 - 0.05, X1, 0.02, O.h, O.z0 + 0.12, zi, 0.004);                 // a destra copre la parete del capannone
+    for (const [a, b, c, d] of [[O.x + 0.05, X1 - 0.05, zi - 0.012, zi], [O.x + 0.05, X1 - 0.05, O.z0 + 0.12, O.z0 + 0.132], [X1 - 0.062, X1 - 0.05, O.z0 + 0.132, zi - 0.012]]) {
+      K.box("paint", 0x5d7f93, a, b, 0.02, 0.95, c, d, 0.004);                             // zoccolo colorato
+      K.box("paint", FRAME, a, b, 0.95, 0.98, c, d, 0.004);
+    }
+    // tetto con il bordo, e sopra il condizionatore e due scatoloni dimenticati
+    K.box("paint", FRAME, O.x - 0.07, X1, O.h, O.h + 0.15, O.z0 - 0.02, O.z1, 0.02);
+    K.box("paint", 0xd4d8d9, 8.4, 9.6, O.h + 0.17, O.h + 0.82, 3.0, 3.8, 0.03);
+    K.cyl("plain", DARK, 9.0, O.h + 0.5, 2.995, 0.25, 0.02, "z", 24);
+    for (let i = 0; i < 4; i++) K.put("steel", new T.TorusGeometry(0.07 + i * 0.055, 0.005, 4, 24), STEEL, 9.0, O.h + 0.5, -2.98);
+    K.pipe("steel", STEEL, [[9.6, O.h + 0.6, 3.4], [10.6, O.h + 0.6, 3.4], [10.6, 6.1, 3.4]], 0.06);
+    D.crates.push([7.75, O.h + 0.37, 5.1, 0.6, 0.42, 0.5, 0.2, 0], [7.7, O.h + 0.33, 4.3, 0.5, 0.34, 0.44, -0.3, 0]);
+
+    // telaio della vetrata
+    K.box("paint", FRAME, O.x - 0.05, O.x + 0.05, 0, 0.25, O.z0, O.z1, 0.012);
+    K.box("paint", FRAME, O.x - 0.05, O.x + 0.05, O.h - 0.2, O.h, O.z0, O.z1, 0.012);
+    for (const z of [O.z0 + 0.06, 1.7, 5.1, O.z1 - 0.06]) K.box("paint", FRAME, O.x - 0.05, O.x + 0.05, 0.25, O.h - 0.2, z - 0.06, z + 0.06, 0.012);
+    for (const y of [0.25, O.h - 0.212]) K.box("rubber", 0xffffff, O.x - 0.016, O.x + 0.016, y, y + 0.012, O.z0 + 0.12, O.z1 - 0.12, 0);   // guarnizioni
+    K.box("hazard", 0xffffff, O.x - 0.062, O.x - 0.048, 0.02, 0.14, O.z0 + 0.02, O.z1 - 0.02, 0.004);
+
+    // luce: pannello a soffitto e veneziana raccolta
+    K.box("plain", 0xe8eaea, 8.2, 10.6, O.h - 0.06, O.h - 0.005, 2.9, 3.5, 0.01);
+    K.box("glow", LED, 8.26, 10.54, O.h - 0.066, O.h - 0.058, 2.96, 3.44, 0);
+    for (let i = 0; i < 9; i++) K.box("plain", 0xb9c0c2, O.x + 0.07, O.x + 0.13, O.h - 0.215 - i * 0.017, O.h - 0.205 - i * 0.017, 1.8, 5.0, 0);
+
+    // parete di fondo: monitor delle telecamere, orologio, lavagna, schedari
+    ["camera", "camera2", "grafico"].forEach((n, i) => {
+      const x = 8.55 + i * 0.86, y = 2.16;
+      K.box("plain", 0x16191c, x - 0.40, x + 0.40, y - 0.27, y + 0.27, zi - 0.13, zi - 0.08, 0.012);
+      K.box("steel", STEEL, x - 0.05, x + 0.05, y - 0.05, y + 0.05, zi - 0.08, zi, 0.004);
+      K.decal("screen", n, x, y + 0.008, zi - 0.133, 0.74, 0.47);
+      K.box("glow", GREENL, x + 0.34, x + 0.355, y - 0.258, y - 0.248, zi - 0.133, zi - 0.129, 0);
+    });
+    K.box("plain", 0x16191c, 8.2, 10.7, 1.80, 1.85, zi - 0.05, zi, 0.008);                  // canalina
+    K.cyl("plain", 0x202428, 11.45, 2.5, zi - 0.02, 0.17, 0.04, "z", 28);
+    K.cyl("plain", 0xf1f1ec, 11.45, 2.5, zi - 0.042, 0.15, 0.006, "z", 28);
+    for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; K.box("plain", 0x202428, 11.445 + 0.125 * Math.cos(a), 11.455 + 0.125 * Math.cos(a), 2.49 + 0.125 * Math.sin(a), 2.51 + 0.125 * Math.sin(a), zi - 0.047, zi - 0.045, 0); }
+    K.rod("plain", 0x202428, [11.45, 2.5, zi - 0.05], [11.38, 2.55, zi - 0.05], 0.007); K.rod("plain", 0x202428, [11.45, 2.5, zi - 0.05], [11.50, 2.61, zi - 0.05], 0.005);
+    K.box("steel", STEEL, 10.93, 11.93, 1.35, 2.10, zi - 0.03, zi, 0.008);
+    K.decal("sign", "lavagna", 11.43, 1.725, zi - 0.033, 0.94, 0.69);
+    for (let i = 0; i < 3; i++) {                          // schedari a cassetti con i raccoglitori sopra
+      const x = 10.1 + i * 0.6;
+      K.box("paint", GREY, x, x + 0.58, 0.02, 1.12, zi - 0.5, zi - 0.02, 0.012);
+      for (let k = 0; k < 4; k++) {
+        K.box("paint", 0x9aa4ab, x + 0.03, x + 0.55, 0.06 + k * 0.265, 0.30 + k * 0.265, zi - 0.515, zi - 0.49, 0.008);
+        K.box("steel", STEEL, x + 0.2, x + 0.38, 0.215 + k * 0.265, 0.235 + k * 0.265, zi - 0.535, zi - 0.51, 0.004);
+      }
+    }
+    for (let i = 0; i < 7; i++) K.box("plain", [0x24406e, 0x24406e, 0x8a2a22, 0xd9d5c8, 0x2c5a3c, 0x24406e, 0x8a2a22][i], 10.16 + i * 0.075, 10.225 + i * 0.075, 1.12, 1.42, zi - 0.36, zi - 0.08, 0.006);
+    // pianta nel vaso, vicino al vetro
+    K.cyl("plain", 0xa8583a, 7.5, 0.18, 5.45, 0.13, 0.32, "y", 18, 0.17);
+    K.cyl("plain", 0x2a1d14, 7.5, 0.335, 5.45, 0.155, 0.01, "y", 18);
+    for (let i = 0; i < 15; i++) {
+      const a = i * 2.4, r = 0.10 + 0.022 * (i % 7), h = 0.55 + 0.045 * i;
+      const g = new T.SphereGeometry(1, 8, 6); g.scale(0.055, 0.17, 0.012); g.translate(0, 0.16, 0); g.rotateX(0.35 + 0.08 * (i % 5)); g.rotateY(a);
+      K.rod("plain", 0x3d5a2a, [7.5, 0.33, 5.45], [7.5 + r * Math.sin(a), h, 5.45 - r * Math.cos(a)], 0.006, 0, 5);
+      K.put("plain", g, [0x3f7a35, 0x4c8a3c, 0x356a30][i % 3], 7.5 + r * Math.sin(a), h - 0.02, -5.45 + r * Math.cos(a));
+    }
+    K.flush(world, { shadow: false });
+
+    // vetro: un velo appena azzurro coi riflessi del capannone
+    const glass = new T.Mesh(new T.PlaneGeometry(O.z1 - O.z0, O.h - 0.45), new T.MeshStandardMaterial({
+      color: 0xbfe0ea, transparent: true, opacity: 0.08, roughness: 0.25, metalness: 0, envMapIntensity: 0.4, depthWrite: false, side: T.DoubleSide }));
+    glass.name = "fac_vetro";
+    glass.position.set(O.x, 0.25 + (O.h - 0.45) / 2, -(O.z0 + O.z1) / 2);
+    glass.rotation.y = -Math.PI / 2;
+    world.add(glass);
+    const l = new T.PointLight(0xfff0d8, 3.2, 7, 2);
+    l.position.set(9.0, O.h - 0.8, -3.2);
+    world.add(l);
+  }
+
+  /* ---------- sedia, console e pannello dei tasti ---------- */
+  function desk(K, world, D) {
+    const set = new T.Group(), Y = D.CONSOLE_Y;
+    set.position.set(8.85, 0, -3.3);
+    set.rotation.y = 0.36;
+    world.add(set);
+    // sedia da ufficio: razze con le ruote, pistone, seduta e schienale imbottiti (reclinata)
+    const cz = -0.02, SEAT = 0x24282d;                      // z fisica: davanti = +
+    for (let i = 0; i < 5; i++) {
+      const a = i * Math.PI * 2 / 5 + 0.3, x = 0.29 * Math.sin(a), z = cz + 0.29 * Math.cos(a);
+      K.rod("plain", 0x17191c, [0, 0.11, cz], [x, 0.085, z], 0.022);
+      K.cyl("plain", 0x101214, x, 0.05, z, 0.03, 0.045, "x", 12);
+    }
+    K.cyl("steel", STEEL, 0, 0.26, cz, 0.025, 0.3, "y", 14); K.cyl("plain", 0x17191c, 0, 0.18, cz, 0.042, 0.16, "y", 14);
+    K.box("plain", 0x17191c, -0.14, 0.14, 0.385, 0.415, cz - 0.14, cz + 0.14, 0.01);
+    K.box("plain", SEAT, -0.25, 0.25, 0.41, 0.49, cz - 0.24, cz + 0.25, 0.035);
+    const back = (w, h, d, y, off, c, b) => {               // pezzi dello schienale, inclinati con chi ci dorme
+      const g = FactoryKit.bevelBox(w, h, d, b); g.translate(0, y, off); g.rotateX(0.58);
+      K.put("plain", g, c, 0, 0.47, -(cz - 0.22));
+    };
+    back(0.46, 0.62, 0.07, 0.42, 0.02, SEAT, 0.03); back(0.40, 0.54, 0.02, 0.42, -0.02, 0x343a41, 0.008); back(0.07, 0.4, 0.03, 0.14, 0.07, 0x17191c, 0.008);
+    // bracciolo solo dalla parte del muro: da quella del vetro il braccio penzola
+    K.rod("plain", 0x17191c, [0.27, 0.42, cz], [0.31, 0.66, cz - 0.02], 0.02, 0.05); K.box("plain", 0x17191c, 0.27, 0.35, 0.66, 0.69, cz - 0.14, cz + 0.13, 0.012);
+
+    // console: mobile con sportelli, piano, bordo d'acciaio
+    K.box("paint", BODY, -0.9, 0.9, 0.08, Y - 0.05, 0.70, 2.03, 0.02);
+    K.box("plain", 0x17191c, -0.86, 0.86, 0, 0.08, 0.76, 2.0, 0);
+    for (let i = 0; i < 3; i++) {
+      const x = -0.86 + i * 0.58;
+      K.box("paint", 0x7c8a96, x, x + 0.56, 0.13, Y - 0.10, 0.68, 0.70, 0.01);
+      K.box("steel", STEEL, x + 0.47, x + 0.49, 0.36, 0.5, 0.655, 0.68, 0.004);
+    }
+    for (let i = 0; i < 2; i++) K.box("paint", 0x7c8a96, -0.92, -0.9, 0.13, Y - 0.10, 0.76 + i * 0.63, 1.34 + i * 0.63, 0.008);
+    for (let i = 0; i < 7; i++) K.box("plain", 0x20252a, -0.926, -0.918, 0.22 + i * 0.035, 0.24 + i * 0.035, 0.84, 1.26, 0);
+    K.decal("sign", "tensione", -0.922, 0.5, 1.68, 0.2, 0.2, -Math.PI / 2);
+    K.box("plain", TOP, -0.95, 0.95, Y - 0.05, Y, 0.635, 2.085, 0.012);
+    K.box("steel", STEEL, -0.955, 0.955, Y - 0.045, Y - 0.005, 0.625, 0.64, 0.004);
+    // sul piano, basso davanti ai tasti: tastierino, levette, spie
+    K.box("paint", DARK, -0.86, -0.38, Y, Y + 0.035, 1.02, 1.30, 0.01);
+    for (let r = 0; r < 3; r++) for (let i = 0; i < 6; i++) K.box("plain", [0xd8dcdc, 0xd8dcdc, 0xe2ae1a, 0xd8dcdc, 0x3f8450, 0xd8dcdc][(i + r) % 6], -0.83 + i * 0.075, -0.775 + i * 0.075, Y + 0.035, Y + 0.05, 1.05 + r * 0.08, 1.105 + r * 0.08, 0.004);
+    K.box("paint", DARK, 0.28, 0.86, Y, Y + 0.05, 0.98, 1.36, 0.01);
+    for (let i = 0; i < 4; i++) { const x = 0.36 + i * 0.13; K.cyl("steel", STEEL, x, Y + 0.055, 1.10, 0.018, 0.012, "y", 12); K.rod("steel", STEEL, [x, Y + 0.05, 1.10], [x, Y + 0.10, 1.10 + (i % 2 ? 0.025 : -0.025)], 0.006); K.put("glow", new T.SphereGeometry(0.012, 8, 6), [GREENL, GREENL, AMBER, REDL][i], x, Y + 0.052, -1.24); }
+    // tazza, giornale, telefono, lampada da tavolo
+    K.cyl("plain", 0xe9e6de, 0.5, Y + 0.05, 0.80, 0.042, 0.10, "y", 20); K.cyl("plain", 0x2a160c, 0.5, Y + 0.101, 0.80, 0.036, 0.002, "y", 18);
+    K.put("plain", new T.TorusGeometry(0.028, 0.007, 6, 14), 0xe9e6de, 0.548, Y + 0.05, -0.80);
+    K.box("plain", 0xdedbd0, 0.60, 0.88, Y, Y + 0.012, 0.68, 0.94, 0.002); K.box("plain", 0x3a3a38, 0.63, 0.85, Y + 0.012, Y + 0.013, 0.89, 0.92, 0); K.box("plain", 0x8d8b84, 0.63, 0.73, Y + 0.012, Y + 0.013, 0.72, 0.87, 0);
+    K.cyl("plain", 0x7a1f1a, 0.76, Y + 0.012, 1.72, 0.085, 0.024, "y", 20);
+    K.rod("plain", 0x7a1f1a, [0.76, Y + 0.02, 1.72], [0.86, Y + 0.34, 1.80], 0.011); K.rod("plain", 0x7a1f1a, [0.86, Y + 0.34, 1.80], [0.68, Y + 0.54, 1.62], 0.011);
+    const sh = new T.CylinderGeometry(0.035, 0.095, 0.13, 20, 1, false); sh.rotateZ(-0.5); K.put("plain", sh, 0x7a1f1a, 0.65, Y + 0.52, -1.60);
+    const bulb = new T.SphereGeometry(0.04, 12, 8); K.put("glow", bulb, WARM, 0.62, Y + 0.465, -1.60);
+    K.flush(set);
+
+    // pannello coi due tasti
+    const panel = new T.Group();
+    panel.position.set(0, Y + 0.37, -1.5);
+    panel.rotation.order = "YXZ";
+    panel.rotation.set(-0.2, -0.75, 0);
+    set.add(panel);
+    const put = (m, g, c, x, y, z, rx) => K.put(m, g, c, x, y, z, rx);
+    put("paint", FactoryKit.bevelBox(1.4, 0.76, 0.12, 0.018), 0x2b3138, 0, 0, 0);
+    put("steel", FactoryKit.bevelBox(1.44, 0.8, 0.05, 0.012), STEEL, 0, 0, -0.045);
+    for (const x of [-0.65, 0.65]) for (const y of [-0.33, 0.33]) put("steel", new T.CylinderGeometry(0.016, 0.016, 0.014, 6), STEEL, x, y, 0.064, Math.PI / 2);
+    const buttons = {}, hitGeo = new T.BoxGeometry(0.66, 0.74, 0.2), hitMat = new T.MeshBasicMaterial({ visible: false });
+    const SPOTS = [["start", -0.34, 0x2fae4a, 0x4fd06a], ["stop", 0.34, 0xd42a20, 0xf0483a]];
+    SPOTS.forEach(([, x]) => {
+      put("hazard", FactoryKit.bevelBox(0.54, 0.54, 0.012, 0.004), 0xffffff, x, -0.09, 0.062);
+      put("plain", new T.CylinderGeometry(0.235, 0.245, 0.05, 36), 0xd9a520, x, -0.09, 0.08, Math.PI / 2);
+      put("steel", new T.TorusGeometry(0.212, 0.012, 8, 36), STEEL, x, -0.09, 0.106);
+    });
+    put("glow", new T.SphereGeometry(0.02, 10, 8), GREENL, 0, 0.1, 0.064); put("plain", new T.CylinderGeometry(0.035, 0.035, 0.02, 18), 0xb9bfc4, 0, -0.12, 0.068, Math.PI / 2);
+    put("steel", FactoryKit.bevelBox(0.012, 0.045, 0.03, 0.003), STEEL, 0, -0.12, 0.085);   // chiave
+    const legs = [-0.5, 0.5]; for (const x of legs) put("paint", FactoryKit.bevelBox(0.08, 0.06, 0.14, 0.01), 0x2b3138, x, -0.37, -0.02);
+    K.flush(panel, { ao: false });
+    // i due tasti veri: staccati dal pannello, premuti rientrano e tornano su
+    SPOTS.forEach(([name, x, c, hi]) => {
+      const cap = new T.Group(), dome = new T.SphereGeometry(0.19, 36, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+      dome.scale(1, 0.18, 1);
+      put("plain", new T.CylinderGeometry(0.19, 0.20, 0.09, 36), c, x, -0.09, 0.14, Math.PI / 2);
+      put("plain", dome, hi, x, -0.09, 0.185, Math.PI / 2);
+      K.flush(cap, { ao: false });
+      const hit = new T.Mesh(hitGeo, hitMat);
+      hit.position.set(x, 0, 0.12);
+      panel.add(cap, hit);
+      let t = 1;                                 // 0 = appena premuto, 1 = fermo
+      buttons[name] = { cap, hit, press() { t = 0; }, update(dt) {
+        if (t >= 1) return;
+        t = Math.min(1, t + dt / 0.3);
+        cap.position.z = -0.05 * Math.sin(Math.PI * t);
+      } };
+    });
+
+    const c = makeCanvas(512, 72), g = c.getContext("2d");
+    g.fillStyle = "#15191d"; g.fillRect(0, 0, 512, 72);
+    g.fillStyle = "#ffffff"; g.font = "bold 60px Arial, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText("START", 256 - 512 * 0.34 / 1.36, 38); g.fillText("STOP", 256 + 512 * 0.34 / 1.36, 38);
+    const label = new T.Mesh(new T.PlaneGeometry(1.24, 0.174), new T.MeshBasicMaterial({ map: canvasTexture(c, true) }));
+    label.name = "fac_tasti";
+    label.position.set(0, 0.268, 0.0635);
+    panel.add(label);
+    const s = Math.sin(set.rotation.y), k = Math.cos(set.rotation.y), sx = set.position.x, sz = -set.position.z;
+    const solids = [
+      { x: sx, z: sz, ry: set.rotation.y, box: [-0.95, 0.95, 0, Y, 0.625, 2.085] },
+      { x: sx + panel.position.z * s, z: sz - panel.position.z * k, ry: set.rotation.y + panel.rotation.y, box: [-0.72, 0.72, Y, Y + 0.76, -0.12, 0.2] },
+      { x: 0, z: 0, ry: 0, box: [10.1, 11.9, 0, 1.12, D.OFFICE.z1 - 0.62, D.OFFICE.z1 - 0.12] }
+    ];
+    return { set, panel, solids, buttons };
+  }
+
+  function build(K, world, D) { room(K, world, D); return desk(K, world, D); }
+  return { build };
+})();
+
+yield;
+/* ============================================================
+   CATENA DI MONTAGGIO — gli operai (fatti in UNREAL)
+   ------------------------------------------------------------
+   Volti e mani MetaHuman, tuta, elmetto e scarpe scolpiti e cotti in
+   BasketVerse_Lab/Script/operai → assets/da-unreal/modelli/operai_pelle.glb.
+   Stesso scheletro dei ballerini del techno (05v3): RaverModel.corpo monta la
+   pelle sulle ossa, RaverModel.aim mette mani e piedi dove servono.
+
+   FactoryWorkers.crew(world, workers)  operai ai nastri; il livello decide dove
+        vanno le mani (w.hands, coordinate di three) e quanto si girano (w.turn)
+     → { pose(w, dt, guarda) }          guarda = punto da fissare, o null
+   FactoryWorkers.sleeper(set)          quello che dorme in ufficio
+     → { update(dt), testa, stivale }
+   Se il file non è nel build tornano null: la fabbrica gira senza persone.
+   ============================================================ */
+const FactoryWorkers = (function () {
+  const ORANGE = 0xe07b28, BLUE = 0x2f4a78;                 // la divisa
+  const TIPI = ["gilet", "capo", "salopette", "coda", "tee", "cuffie"];
+  const PELLI = { gilet: [0xe2ad8a, 0xd29a74], capo: [0xf0cdb4, 0xe2ad8a], salopette: [0xeec3a5, 0xe2ad8a], coda: [0xd8a17c, 0xbf8560],
+                  tee: [0x8a5a3c, 0xa06a45], cuffie: [0xa06a45, 0x87573a], dorme: [0xe8b898] };
+  const ANKLE = 0.09;
+  let kit;
+  const load = () => {
+    if (kit === undefined) {
+      kit = null;
+      try { if (RaverModel.corpo && PelleCotta.has("operai")) kit = PelleCotta.persone("operai"); }
+      catch (e) { console.warn("operai unreal:", e); }
+    }
+    return kit;
+  };
+  const body = (tipo, k, lod) => RaverModel.corpo(kit, { file: "operai", tipo, shirt: ORANGE, pants: BLUE, skin: PELLI[tipo][k % PELLI[tipo].length], lod });
+
+  const _v = new T.Vector3(), _p = new T.Vector3(), _w = new T.Vector3(), _i = new T.Matrix4(), _iq = new T.Quaternion();
+  // punto del mondo (o del gruppo) → spazio del corpo
+  const local = (x, y, z) => _v.set(x, y, z).applyMatrix4(_i);
+
+  function crew(world, workers) {
+    if (!load()) return null;
+    workers.forEach((w, n) => {
+      const xi = Math.floor(n / 3), l = w.line, k = l * 4 + xi;
+      const tipo = TIPI[k % TIPI.length];
+      const u = body(tipo, k >= TIPI.length ? 1 : 0, l < (LOW ? 1 : 2) ? "hi" : "lo");
+      const s = 0.97 + 0.06 * HumanKit.h3(k, 3, 7);
+      u.root.scale.setScalar(s);
+      u.root.position.set(w.x, 0, -w.z);
+      u.skin.castShadow = l < 2 || !LOW;
+      u.skin.receiveShadow = !LOW;
+      world.add(u.root);
+      w.u = u;
+      w.life = { s, ph: k * 1.7, lean: 0.1, nx: 0.3, ny: 0, glance: 0, next: 2 + k * 0.9 % 5, t: 0 };
+    });
+
+    function pose(w, dt, look) {
+      const u = w.u, m = w.life, root = u.root, ease = 1 - Math.exp(-7 * dt);
+      m.t += dt;
+      // chinato in avanti sul pezzo, quasi dritto quando aspetta; il peso passa da un piede all'altro
+      const work = look ? 1 : 0, reach = w.toss && w.turn > 0.25 ? 0.4 : 1;
+      m.lean += ((0.07 + 0.09 * work * reach) - m.lean) * ease;
+      const sway = Math.sin(m.t * 0.9 + m.ph), br = Math.sin(m.t * 1.7 + m.ph);
+      root.rotation.set(m.lean + 0.006 * br, w.turn + 0.03 * sway, 0.012 * sway, "YXZ");
+      root.position.set(w.x + 0.018 * sway, 0, -w.z);
+      root.updateMatrix();
+      _i.copy(root.matrix).invert();                        // il mondo della fabbrica sta nell'origine
+      _iq.copy(root.quaternion).invert();
+
+      // piedi piantati: quando si gira per scartare il piede fa perno a metà
+      const ft = w.turn * 0.55, c = Math.cos(ft), n = Math.sin(ft);
+      for (const a of u.legs) {
+        const fx = a.side * 0.125, fz = a.side < 0 ? 0.05 : -0.03;
+        local(w.x + fx * c + fz * n, ANKLE * m.s, -w.z - fx * n + fz * c);
+        a.fyaw = ft - root.rotation.y;
+        RaverModel.aim(a, _v.x, _v.y, _v.z, a.side * 0.12, 0, 1);
+      }
+      // mani dove dice il livello
+      u.arms.forEach((a, k) => {
+        const h = w.hands[k];
+        local(h.x, h.y, h.z);
+        RaverModel.aim(a, _v.x, _v.y, _v.z, a.side * 0.75, -0.55, -0.45);
+      });
+      // testa: segue il pezzo; se non ce n'è guarda il nastro, e ogni tanto si guarda intorno
+      let nx = 0.34, ny = 0;
+      if (look) {
+        local(look.x, look.y, look.z);
+        const d = _v.sub(_w.copy(u.neck.position).addScaledVector(HEAD, 1));
+        ny = Math.max(-0.75, Math.min(0.75, Math.atan2(d.x, d.z)));
+        nx = Math.max(-0.2, Math.min(0.62, Math.atan2(-d.y, Math.hypot(d.x, d.z)) * 0.72));
+        m.next = m.t + 1.5 + 2.5 * HumanKit.h3(m.t, m.ph, 1);
+      } else if (m.t > m.next) {
+        if (m.t > m.next + 1.8) { m.next = m.t + 4 + 6 * HumanKit.h3(m.t, m.ph, 2); m.glance = HumanKit.h3(m.t, m.ph, 5) - 0.5; }
+        nx = 0.02; ny = m.glance * 1.5;
+      }
+      m.nx += (nx - m.nx) * ease; m.ny += (ny - m.ny) * ease;
+      u.neck.rotation.set(m.nx, m.ny, -0.12 * m.ny, "YXZ");
+    }
+    return { pose };
+  }
+  const HEAD = new T.Vector3(0, 0.2, 0.05);                 // occhi rispetto alla base del collo
+
+  /* ---------- il dormiglione ----------
+     Bacino sulla seduta, schiena sullo schienale, talloni sulla console. Coordinate
+     del gruppo dell'ufficio (20d4): davanti = -z, vetrata dalla parte di -x. */
+  function sleeper(set) {
+    if (!load()) return null;
+    const u = body("dorme", 0, "hi"), root = u.root, HIP = new T.Vector3(0, 0.605, 0.04);
+    set.add(root);
+    u.skin.castShadow = true;
+    if (u.skin.morphTargetInfluences) { u.skin.onBeforeRender = function () { this.morphTargetInfluences[1] = 1; }; u.skin.morphTargetInfluences[1] = 1; }   // occhi chiusi
+    const at = (x, y, z) => local(x, y, z), pole = (x, y, z) => _p.set(x, y, z).applyQuaternion(_iq);
+    let t = 0;
+    const aim = (a, x, y, z, px, py, pz) => { pole(px, py, pz); at(x, y, z); RaverModel.aim(a, _v.x, _v.y, _v.z, _p.x, _p.y, _p.z); };
+    function update(dt) {
+      t += dt;
+      const br = Math.sin(t * 1.5);                         // respiro lento
+      root.rotation.set(-0.58 + 0.012 * br, Math.PI, 0, "YXZ");
+      root.position.set(0, 0, 0);
+      root.position.copy(HIP).sub(_w.set(0, 0.94, 0).applyEuler(root.rotation));
+      root.updateMatrix();
+      _i.copy(root.matrix).invert(); _iq.copy(root.quaternion).invert();
+      for (const a of u.legs) {                             // caviglie accavallate appena, punte in su
+        const s = -a.side;                                  // il corpo è girato: destra e sinistra si scambiano
+        a.dy = 0; a.toe = 1.12; a.fyaw = 0.12 * a.side;
+        aim(a, s * 0.10, 0.892, -0.72, s * 0.25, 1, 0);
+      }
+      const [R, L] = u.arms;
+      aim(L, -0.37, 0.42, 0.22, -0.6, 0, 0.6);              // verso il vetro: penzola
+      _v.set(-0.02, 1.075 + 0.006 * br, 0.205); _p.set(-0.8, -0.5, -0.1);
+      RaverModel.aim(R, _v.x, _v.y, _v.z, _p.x, _p.y, _p.z);   // l'altra: mano sulla pancia, che sale e scende
+      u.neck.rotation.set(0.44 + 0.025 * br, 0.34, -0.26, "YXZ");   // mento sul petto, testa piegata verso il vetro
+    }
+    update(0);
+    return { update, root, u, testa: u.mouth, stivale: u.legs[1].ft };
+  }
+
+  return { crew, sleeper };
 })();
 
 yield;
@@ -83167,8 +87201,8 @@ yield;
    I tasti dell'HUD restano spenti (tut-lock) in ogni sezione.
 
    LEZIONE A PARTE — LA RUOTA DELLE PALLE (WHEEL, utente 2026-12-23): parte da sola,
-   in qualsiasi livello, appena il giocatore sblocca una SECONDA palla
-   (SaveSlots.unlockBall, 11d3), al primo momento libero: palla in mano, niente
+   in qualsiasi livello, appena il giocatore ha una SECONDA palla
+   (comprata in YOUR BALLS, 11d7), al primo momento libero: palla in mano, niente
    dialoghi, cutscene o boss (GhennonTalk.canStart). Una volta per salvataggio e
    solo coi consigli accesi; interrotta a metà (cambio di livello, boss), riparte
    dopo. Solo sul telefono: sul PC il gesto non c'è e il gioco resterebbe bloccato.
@@ -83472,7 +87506,7 @@ const HubTutorial = (function () {
   let auto = false, wait = 0;                      // auto = partita da sola (non dal tasto DEV)
   let told = false;                                // già fatta, partita senza salvataggio
   function wheelDue() {
-    if (!MOBILE_CAM || SaveSlots.ballsUnlocked() < 2) return false;
+    if (!MOBILE_CAM || BallSelect.usableCount() < 2) return false;
     if (SaveSlots.running() ? SaveSlots.tipSeen(WHEEL_KEY) : told) return false;
     return tipsEnabled();
   }
