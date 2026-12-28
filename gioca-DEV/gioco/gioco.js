@@ -356,19 +356,8 @@ function showCrowdAlert(text) {
    OGGETTI: mazzafionda e minigun NON consumano tiri; per ora l'unico oggetto
    che li consuma è la palla di pietra (tiro normale, solo più pesante). */
 function spendShot() {
-  game.shotSpent = false;          // il tiro in corso ha davvero tolto un tiro dal pool?
   if (shotsAreInfinite() || game.slingshotOn) return;
   game.shotsAvailable = Math.max(0, game.shotsAvailable - 1);
-  game.shotSpent = true;
-}
-
-/* TIRO ANNULLATO — restituisce il tiro speso dal lancio in corso (solo se
-   spendShot l'aveva davvero tolto: niente regali con mazzafionda, negozio,
-   sfida). Oggi la usa la raccolta dei potenziamenti volanti (10b). */
-function refundSpentShot() {
-  if (!game.shotSpent) return;
-  game.shotSpent = false;
-  game.shotsAvailable += 1;
 }
 
 /* TIRI REGALATI — aggiunge n tiri al pool condiviso, UNO ALLA VOLTA dal
@@ -11816,7 +11805,7 @@ const AlienSlime = (function () {
 yield;
 /* ============================================================
    PELLE COTTA IN UNREAL (alieno 05j, braccio del vortice 05f, palle Ivo 08k e Dominique 08k2,
-   balestra 05r, drago 05q)
+   balestra 05r, drago 05q, base del cannone 15d)
    ------------------------------------------------------------
    assets/da-unreal/modelli/<nome>_pelle.glb: un glb con le sole IMMAGINI
    (nessuna mesh, tranne la balestra) scritto da BasketVerse_Lab/Script/alieni/decodifica.py
@@ -11871,7 +11860,8 @@ const PelleCotta = (function () {
     tifosi: "bvasset:tifosi_pelle.glb",        // i tifosi della palestra (05y): 14 pelli, si caricano una per volta con set()
     stregone: "bvasset:stregone_pelle.glb",    // lo stregone del medioevo (05t2): ossa ed espressioni come il giostraio
     ballerini: "bvasset:ballerini_pelle.glb",  // i ballerini del techno e il DJ (05v3): 13 pelli come i tifosi, set() una per volta
-    operai: "bvasset:operai_pelle.glb"         // gli operai della catena di montaggio (20d5): 7 pelli, stesso scheletro dei ballerini
+    operai: "bvasset:operai_pelle.glb",        // gli operai della catena di montaggio (20d5): 7 pelli, stesso scheletro dei ballerini
+    cannone: "bvasset:cannone_pelle.glb"       // base del cannone del mare (15d): mesh "fisso" e "girevole"
   };
   const cache = new Map();
   const NEUTRO = { colore: "#8a8c78", normali: "#8080ff", orm: "#ff9900", fuoco: "#000000", fumo: "#000000" };
@@ -21392,53 +21382,9 @@ scene.add(aimDots);
 
 
 yield;
-const dummy = new T.Object3D();
 /* ------------------------------------------------------------
-   PARTICELLE: coriandoli (instanced) + scintille/polvere (Points)
+   PARTICELLE: scintille/polvere (Points)
    ------------------------------------------------------------ */
-/* Su mobile i coriandoli dimezzati: meno istanze → meno matrici da
-   caricare sulla GPU a ogni frame e meno overdraw additivo. */
-const CONF_N = LOW ? 60 : 150;
-const confetti = [];
-const confMesh = new T.InstancedMesh(
-  new T.PlaneGeometry(0.055, 0.03),
-  new T.MeshBasicMaterial({ side: T.DoubleSide }),
-  CONF_N
-);
-confMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
-{
-  const cols = [0xffd24a, 0xff8a3c, 0xffffff, 0x7bd88f, 0x6ab7ff];
-  const c = new T.Color();
-  for (let i = 0; i < CONF_N; i++) {
-    confetti.push({ alive: false, x: 0, y: -10, z: 0, vx: 0, vy: 0, vz: 0,
-                    life: 0, age: 0, rx: 0, rz: 0, wx: 0, wz: 0 });
-    confMesh.setColorAt(i, c.setHex(cols[i % 5]));
-  }
-}
-scene.add(confMesh);
-
-function spawnConfetti() {
-  const batchSize = Math.ceil((LOW ? 24 : 60) * Quality.particles);   // meno sui gradini bassi
-  let n = 0;
-  for (let i = 0; i < CONF_N && n < batchSize; i++) {
-    const p = confetti[i];
-    if (p.alive) continue;
-    n++;
-    const a = Math.random() * Math.PI * 2;
-    p.alive = true;
-    p.x = rimCX() + Math.cos(a) * rimR() * 0.8;
-    p.y = hoop.y + 0.15;
-    p.z = rimCZ() + Math.sin(a) * rimR() * 0.8;
-    p.vx = (Math.random() - 0.5) * 2.6;
-    p.vy = 1.6 + Math.random() * 2.6;
-    p.vz = (Math.random() - 0.5) * 2.6;
-    p.life = 1.7 + Math.random() * 0.8;
-    p.age = 0;
-    p.rx = Math.random() * 6; p.rz = Math.random() * 6;
-    p.wx = (Math.random() - 0.5) * 12; p.wz = (Math.random() - 0.5) * 12;
-  }
-}
-
 const SPARK_N = LOW ? 36 : 90;
 const sparkData = [];
 const sparkGeo = new T.BufferGeometry();
@@ -21479,36 +21425,9 @@ function spawnSparks(x, y, z, n, dust) {
 // GPU: questi flag ricordano se il frame precedente aveva particelle, cosi'
 // l'upload del buffer avviene solo quando qualcosa si muove davvero (e sul
 // frame in cui l'ultima particella si spegne, per posarla fuori campo).
-let confWasActive = false, sparkWasActive = false;
+let sparkWasActive = false;
 
 function updateParticles(dt) {
-  // coriandoli
-  let confAlive = 0;
-  for (let i = 0; i < CONF_N; i++) {
-    const p = confetti[i];
-    if (!p.alive) continue;
-    p.age += dt;
-    p.vy -= 3.5 * dt;
-    const drag = Math.exp(-1.2 * dt);
-    p.vx *= drag; p.vy *= drag; p.vz *= drag;
-    p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
-    p.rx += p.wx * dt; p.rz += p.wz * dt;
-    if (p.age >= p.life || p.y < 0.01) { p.alive = false; }
-    if (p.alive) {
-      confAlive++;
-      dummy.position.set(p.x, p.y, -p.z);
-      dummy.rotation.set(p.rx, 0, p.rz);
-      dummy.scale.setScalar(Math.max(0.01, 1 - p.age / p.life * 0.4));
-    } else {
-      dummy.position.set(0, -50, 0);
-      dummy.scale.setScalar(0.001);
-      dummy.rotation.set(0, 0, 0);
-    }
-    dummy.updateMatrix();
-    confMesh.setMatrixAt(i, dummy.matrix);
-  }
-  if (confAlive > 0 || confWasActive) confMesh.instanceMatrix.needsUpdate = true;
-  confWasActive = confAlive > 0;
   // scintille / polvere
   const pos = sparkGeo.attributes.position.array;
   let sparkAlive = 0;
@@ -22294,7 +22213,7 @@ function _mgSimulate(p, dt) {
   try {
     const steps = Math.max(1, Math.ceil(dt / SUBSTEP)), h = dt / steps;
     for (let i = 0; i < steps; i++) stepPhysics(h);
-    checkPowerupHits(false);         // mira guidata / Sunny Shot (il pallone sparato non torna in mano)
+    checkPowerupHits();              // mira guidata / Sunny Shot
     checkShotEnd(dt);
   } finally {
     for (const k of _MG_BALL_KEYS) { p[k] = ball[k]; ball[k] = _mgSaved[k]; }
@@ -22670,7 +22589,7 @@ yield;
      (netRefit, 08-hoop-net); la bocca si allarga quanto il ferro, il fondo un
      po' meno, così continua ad abbracciare la palla;
    · il CONTROLLO del canestro: collisione col ferro, zona-punto, imbuto della
-     rete, linea di mira, magnete e coriandoli leggono rimR/rimCX/rimCZ/
+     rete, linea di mira e magnete leggono rimR/rimCX/rimCZ/
      netRadiusWide (01-config).
 
    Niente compenetrazione col tabellone: il ferro cresce IN AVANTI. Il suo
@@ -29849,8 +29768,7 @@ function onUp(e) {
     // un livello può trasformare il gesto in altro (mare: LANCIO DI MINA nella
     // boss fight) → onShot ritorna true e il tiro NON si conta né si consuma
     const notABallShot = !!(level.active && level.current && level.current.onShot && level.current.onShot());
-    if (notABallShot) game.shotSpent = false;
-    else { game.shots++; spendShot(); }
+    if (!notABallShot) { game.shots++; spendShot(); }
     game.shotTime = 0;
     game.stoneGravityRamp = 0;   // pietra: rampa del peso da capo a ogni lancio
     game.shotStartMs = performance.now();   // timer universale del tiro (vedi onDown: reset a comando dopo 3 s)
@@ -32886,7 +32804,6 @@ function despawnPowerup() {
 function collectPowerup() {
   game.aimGuideTimer = POWERUP.guideTime;
   spawnSparks(pu.x, pu.y, pu.z, 22, false);
-  spawnConfetti();
   game.shake = Math.max(game.shake, 0.8);
   showMessage("GUIDED AIM!", "#59d9ff");
   game.subMessage = "Aim line active for 30 seconds";
@@ -32994,7 +32911,6 @@ function despawnFirePowerup() {
 function collectFirePowerup() {
   game.fireballTimer = POWERUP_FIRE.fireDuration;
   spawnSparks(puFire.x, puFire.y, puFire.z, 22, false);
-  spawnConfetti();
   game.shake = Math.max(game.shake, 0.8);
   showMessage("SUNNY SHOT!", "#ff6620");
   game.subMessage = "Ball on fire — double points for 20 seconds!";
@@ -33107,7 +33023,6 @@ function despawnMagnetPowerup() {
 function collectMagnetPowerup() {
   game.magnetBoostTimer = POWERUP_MAGNET.boostDuration;
   spawnSparks(puMag.x, puMag.y, puMag.z, 22, false);
-  spawnConfetti();
   game.shake = Math.max(game.shake, 0.8);
   showMessage("MAGNET!", "#ff4a4a");
   game.subMessage = "The hoop pulls the ball in for 20 seconds!";
@@ -33186,7 +33101,6 @@ function despawnWidenPowerup() {
 function collectWidenPowerup() {
   game.hoopWidenTimer = POWERUP_WIDEN.widenDuration;
   spawnSparks(puWide.x, puWide.y, puWide.z, 22, false);
-  spawnConfetti();
   game.shake = Math.max(game.shake, 0.8);
   showMessage("WIDE HOOP!", "#4dff94");
   game.subMessage = "The hoop is wider for 20 seconds!";
@@ -33260,7 +33174,6 @@ function despawnTriplePowerup() {
 function collectTriplePowerup() {
   game.tripleHoopTimer = TRIPLE_HOOP.duration;
   spawnSparks(puTri.x, puTri.y, puTri.z, 22, false);
-  spawnConfetti();
   game.shake = Math.max(game.shake, 0.8);
   showMessage("TRIPLE HOOP!", "#b77bff");
   game.subMessage = "Two extra hoops for 20 seconds!";
@@ -33403,11 +33316,9 @@ function updateFlyingPowerups(dt, t) {
    la chiamano i loro update e anche la minigun (_mgSimulate, con `ball`
    scambiato col pallone sparato), così i colpi a raffica li prendono.
 
-   REGOLA: prendere un potenziamento volante BLOCCA il tiro corrente — la
-   palla torna subito in mano e il tiro speso viene restituito
-   (refundSpentShot, 01-config). Non vale per i palloni della minigun
-   (realShot = false): non consumano tiri e la palla vera resta dov'è. */
-function checkPowerupHits(realShot = true) {
+   REGOLA (2026-12-28): prendere un potenziamento volante NON interrompe il
+   tiro — la palla continua il suo volo (e il tiro resta speso). */
+function checkPowerupHits() {
   let got = false;
   if (pu.alive && ballHits(pu, POWERUP.hitR)) { collectPowerup(); got = true; }
   if (puFire.alive && ballHits(puFire, POWERUP_FIRE.hitR)) { collectFirePowerup(); got = true; }
@@ -33415,10 +33326,6 @@ function checkPowerupHits(realShot = true) {
   if (puWide.alive && ballHits(puWide, POWERUP_WIDEN.hitR)) { collectWidenPowerup(); got = true; }
   if (puTri.alive && ballHits(puTri, TRIPLE_HOOP.hitR)) { collectTriplePowerup(); got = true; }
   if (got) rearmPowerupSpawns();     // preso uno → tutte le cadenze ripartono da capo
-  if (got && realShot && !level.transitioning) {
-    refundSpentShot();
-    resetBall();
-  }
 }
 
 /* ============================================================
@@ -37079,6 +36986,7 @@ yield;
    palla ARRIVA.
      ShotGain.hit(x, y, z)    colpito   (punto di partenza, coord. three)
      ShotGain.kill(x, y, z)   abbattuto
+     ShotGain.fly(x, y, z, n) n tiri (gabbiani del mare, 15e7)
      ShotGain.pending()       tiri ancora in volo (game over e salvataggio li contano)
      ShotGain.clear()         via le palle in volo SENZA accreditarle (run caricata)
      ShotGain.update(dt)      dal loop (12), a camera già in posa
@@ -37192,7 +37100,7 @@ const ShotGain = (function () {
     }
   }
 
-  return { hit, kill, pending, clear, update };
+  return { hit, kill, fly, pending, clear, update };
 })();
 
 yield;
@@ -41606,7 +41514,7 @@ function loop(now) {
 /* Pre-compilazione degli shader. La prima volta che un materiale viene
    disegnato, three compila il suo programma GLSL in modo sincrono sul
    thread principale: un blocco di parecchi ms che si vede come uno
-   scatto proprio quando compare l'effetto (coriandoli al canestro,
+   scatto proprio quando compare l'effetto (un effetto al canestro,
    scintille sul ferro, palla infuocata, aura del tiro a parabola...).
    Compilandoli adesso, durante il caricamento, quegli scatti "la prima
    volta che succede X" spariscono. compile() non disegna nulla: nessun
@@ -43008,7 +42916,7 @@ yield;
    la palla, i suoi aiuti visivi e i sistemi di particelle */
 const HOME_KEEP = new Set([
   ballMesh, ballFireGroup, blobShadow, heightLine,
-  reticle, aimDots, confMesh, sparkPts, ballLight,
+  reticle, aimDots, sparkPts, ballLight,
   ballHandsGroup,   // le mani del tiratore: default ovunque
   minigunFxGroup,   // i palloni sparati dalla minigun (08f)
   // potenziamenti volanti (10b): compaiono in ogni livello, visibilità propria
@@ -43313,7 +43221,6 @@ function onLevelBasket() {
   const fireActive = game.fireballTimer > 0;
   game.score += pts;
   updateScoreboards();               // aggiorna il cartellino punti sul tabellone
-  spawnConfetti();
   spawnSparks(hoop.x, hoop.y, hoop.z, 20, false);
   AudioFX.playSwish();
   AudioFX.playCheer(0.85);
@@ -44417,6 +44324,7 @@ const boatLevel = (function () {
     /* ---- BARCA ---- */
     buildBoat();
     buildHarpoon();                  // pedana con lo spara arpioni, lato sinistro (15e4)
+    buildGulls();                    // gabbiani in volo (15e7)
 
     /* ---- BALENA ---- */
     buildWhale();
@@ -47306,6 +47214,9 @@ const boatLevel = (function () {
   /* ---------- BALENA ---------- */
   // rimpicciolimento della sola balena: il canestro resta a grandezza vera
   const WHALE_SCALE = 0.75;
+  // balena immersa del 30% della parte emersa (colmo del dorso a 2.4 locali):
+  // scende tutto insieme (canestro, granchio, barile) e il ferro cala di ~54 cm
+  const WHALE_SINK = 2.4 * WHALE_SCALE * 0.3;
 
   /* Quanto la base del canestro affonda nel dorso della balena lungo la normale
      alla pelle. Il dorso scende ai lati: se la base d'imbottitura (raggio ~0.19)
@@ -48114,6 +48025,9 @@ const boatLevel = (function () {
     // ---- PEDANA e SPARA ARPIONI sul lato sinistro (15e4) ----
     collideHarpoon();
 
+    // ---- GABBIANI (15e7): colpiti restituiscono 2 tiri ----
+    collideGulls();
+
     // ---- SCAFO: murata + capo di banda (perimetro della barca) ----
     // Legno duro ma non metallico: rimbalzo contenuto.
     bounceBoatWall(0.45);
@@ -48206,6 +48120,7 @@ const boatLevel = (function () {
 
     // scoglio di Stakanov: solo se si arriva con quella palla (15e3)
     rockEnter();
+    resetGulls();           // gabbiani di nuovo tutti in volo (15e7)
 
     // reset stato dinamico
     resetFinale();          // barile integro, polpo nel barile, gigante nascosto
@@ -48502,8 +48417,8 @@ const boatLevel = (function () {
      CANNONE NAVALE — copia fedele dell'immagine O7yfF.jpg
      ---------------------------------------------------------
      Pezzo da ponte in ghisa brunita e consumata, in tre blocchi:
-     - BASE fissa (zoccolo squadrato imbullonato)
-     - AFFUSTO che BRANDEGGIA (yawGrp, rotation.y): ralla, piastra,
+     - BASE fissa (piedistallo navale fatto in Unreal, cannonBaseModel)
+     - AFFUSTO che BRANDEGGIA (yawGrp, rotation.y): piattaforma,
        fiancate con mozzi e orecchioni, targhe con marcature rosse
      - MASSA che ALZA (gun, rotation.x attorno agli orecchioni):
        grosso blocco di culatta cilindrico con vano di caricamento
@@ -48606,6 +48521,18 @@ const boatLevel = (function () {
     return canvasTexture(c, true);
   }
 
+  // base del cannone cotta in Unreal: mesh e materiale (null se il file non c'è)
+  function cannonBaseModel(env) {
+    const S = PelleCotta.get("cannone");
+    if (!S) return null;
+    const G = PelleCotta.mesh("cannone");
+    const mat = new T.MeshStandardMaterial({
+      map: S.map, aoMap: S.orm, roughnessMap: S.orm, metalnessMap: S.orm,
+      roughness: 1, metalness: 1, envMap: env, envMapIntensity: 1.2
+    });
+    return { fisso: G.fisso, girevole: G.girevole, mat };
+  }
+
   function buildCannon() {
     const grp = new T.Group();
     // riflessi del CIELO VERO del mare (skyEnv, come mare/balena/barca): senza,
@@ -48674,25 +48601,16 @@ const boatLevel = (function () {
     };
 
     // ---------------- BASE FISSA ----------------
-    box(grp, 0.74, 0.13, 0.80, 0, -0.335, 0, ironDark);              // zoccolo
-    // NB: i pezzi impilati si COMPENETRANO di qualche mm, mai faccia su faccia:
-    // facce coincidenti (anche nascoste) finiscono nella mappa d'ombra alla
-    // stessa profondità della superficie visibile → la ralla sfarfallava
-    box(grp, 0.66, 0.026, 0.72, 0, -0.262, 0, iron);                 // piastra superiore (-0.275..-0.249, entra nello zoccolo)
-    box(grp, 0.76, 0.03, 0.82, 0, -0.395, 0, iron);                  // battuta inferiore
-    {
-      const lst = [];
-      for (const sx of [-1, 1]) for (const sz of [-1, 1]) lst.push([sx * 0.30, -0.245, sz * 0.32, "y"]);
-      for (const sx of [-1, 1]) for (const z of [-0.2, 0.2]) lst.push([sx * 0.371, -0.335, z, "x"]);
-      for (const sz of [-1, 1]) for (const x of [-0.22, 0, 0.22]) lst.push([x, -0.335, sz * 0.401, "z"]);
-      bolts(grp, lst);
-    }
+    // affusto a piedistallo modellato in Unreal (BasketVerse_Lab/Script/cannone):
+    // "fisso" = flangia imbullonata, piedistallo coi fazzoletti, cremagliera (-0.41..-0.215);
+    // "girevole" = piattaforma che brandeggia, piano a -0.15 (ci siedono le fiancate)
+    const base = cannonBaseModel(env);
+    if (base) put(grp, base.fisso, base.mat, 0, 0, 0);
 
     // ---------------- AFFUSTO (brandeggio) ----------------
     const yawGrp = new T.Group();
     grp.add(yawGrp);
-    put(yawGrp, new T.CylinderGeometry(0.34, 0.35, 0.06, 48), ironDark, 0, -0.226, 0);  // ralla (-0.256..-0.196: entra in piastra sotto e sopra)
-    box(yawGrp, 0.62, 0.06, 0.66, 0, -0.18, 0, iron);                                    // piastra dell'affusto
+    if (base) put(yawGrp, base.girevole, base.mat, 0, 0, 0);
     const TY = CANNON_TRUNNION_Y;
     for (const s of [-1, 1]) {
       box(yawGrp, 0.06, 0.52, 0.34, s * 0.31, 0.10, 0, iron);                            // fiancata (-0.16..0.36, entra nella piastra)
@@ -49805,8 +49723,6 @@ const boatLevel = (function () {
     mineProj.active = false;
     if (!flyingMineMesh) buildFlyingMine();
     if (stuckMinePool.length === 0) buildStuckMinePool();
-    ballMesh.visible = false;
-    flyingMineMesh.visible = true;
     game.subMessage = "Lancia le mine al Kraken!";
     game.subTimer = 2.5;
   }
@@ -49886,6 +49802,8 @@ const boatLevel = (function () {
 
     // --- MINA NELLE MANI (nessun proiettile in volo) ---
     if (mineState.minesLeft > 0) {
+      // pickup preso in pieno volo: la palla finisce il suo tiro, poi arrivano le mine
+      if (ball.state === "flying") { flyingMineMesh.visible = false; return; }
       // in modalità cannone le mani del tiro sono nascoste: la mina aspetta
       flyingMineMesh.visible = !game.cannonMode;
       flyingMineMesh.position.set(ball.x, ball.y, -ball.z);
@@ -55782,6 +55700,286 @@ const boatLevel = (function () {
     }
   }
   /* =========================================================
+     GABBIANI CICCIOTTI — livello del mare (2026-12-28, richiesta utente)
+     ---------------------------------------------------------
+     Tre gabbiani che volano piano attorno al tabellone, a quote diverse.
+     Colpito dalla PALLA: restituisce 3 tiri (le palle volano al contatore,
+     ShotGain), perde qualche piuma, precipita e sparisce. Tornano tutti al
+     rientro nel livello (resetGulls in enter).
+     Agganci: buildGulls (build, 15), resetGulls + collideGulls (15c),
+     updateGulls (update, 15f).
+     ========================================================= */
+
+  const GULL_SHOTS = 3;
+  const GULL_SCALE = 1.35;
+  const GULL_HIT_R = 0.2 * GULL_SCALE;
+  // ovale attorno al tabellone (mezza larghezza 0.9): largo di lato quanto
+  // basta perché le ali non lo attraversino, stretto in profondità
+  const GULL_RX = 1.75, GULL_RZ = 1.15;
+  const GULL_W = 0.42;                  // rad/s: un giro in ~15 s
+  const GULL_HEIGHTS = [2.75, 3.6, 4.45];   // dal piede del palo (ferro = 3.05)
+  const gulls = [];
+
+  // unisce più forme in una sola geometria colorata per vertice (una draw call);
+  // color null = la forma ha già i suoi colori
+  function gullMerge(parts) {
+    const pos = [], nor = [], col = [];
+    for (const [geo, color] of parts) {
+      const g = geo.index ? geo.toNonIndexed() : geo;
+      const c = color === null ? null : new T.Color(color);
+      const p = g.attributes.position.array, n = g.attributes.normal.array;
+      for (let i = 0; i < p.length; i += 3) {
+        pos.push(p[i], p[i + 1], p[i + 2]);
+        nor.push(n[i], n[i + 1], n[i + 2]);
+        if (c) col.push(c.r, c.g, c.b);
+        else col.push(g.attributes.color.array[i], g.attributes.color.array[i + 1], g.attributes.color.array[i + 2]);
+      }
+    }
+    const out = new T.BufferGeometry();
+    out.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+    out.setAttribute("normal", new T.Float32BufferAttribute(nor, 3));
+    out.setAttribute("color", new T.Float32BufferAttribute(col, 3));
+    return out;
+  }
+
+  function gullBlob(ax, ay, az, x, y, z) {
+    const g = new T.SphereGeometry(1, 28, 20);
+    g.scale(ax, ay, az);
+    g.translate(x, y, z);
+    return g;
+  }
+
+  /* Pelle continua lungo z: sezioni ellittiche [z, quota, semilargo, semialto]
+     in ordine di z crescente, ammorbidite con Catmull-Rom. */
+  function gullLoft(sec, colorAt) {
+    const RAD = 32, SUB = 5, pos = [], col = [], idx = [];
+    const at = (i) => sec[Math.max(0, Math.min(sec.length - 1, i))];
+    const rings = (sec.length - 1) * SUB + 1;
+    for (let s = 0; s < rings; s++) {
+      const i = Math.min(sec.length - 2, Math.floor(s / SUB)), f = s / SUB - i;
+      const v = [0, 1, 2, 3].map((k) => _crSpline(at(i - 1)[k], at(i)[k], at(i + 1)[k], at(i + 2)[k], f));
+      for (let j = 0; j <= RAD; j++) {
+        const a = j / RAD * Math.PI * 2;
+        const x = Math.cos(a) * Math.max(0, v[2]), y = v[1] + Math.sin(a) * Math.max(0, v[3]);
+        pos.push(x, y, v[0]);
+        const c = colorAt(Math.sin(a), v[0]);
+        col.push(c.r, c.g, c.b);
+      }
+    }
+    for (let s = 0; s < rings - 1; s++) {
+      for (let j = 0; j < RAD; j++) {
+        const a = s * (RAD + 1) + j, b = a + RAD + 1;
+        idx.push(a, a + 1, b, a + 1, b + 1, b);
+      }
+    }
+    const g = new T.BufferGeometry();
+    g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+    g.setAttribute("color", new T.Float32BufferAttribute(col, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  }
+
+  /* Lamina smussata disegnata dall'alto: x = apertura, y = avanti. Ogni passo è
+     [x, y] (retta) o [cx, cy, x, y] (curva). */
+  function gullPlate(start, steps, thick, y = 0) {
+    const s = new T.Shape();
+    s.moveTo(start[0], start[1]);
+    for (const p of steps) {
+      if (p.length === 2) s.lineTo(p[0], p[1]);
+      else s.quadraticCurveTo(p[0], p[1], p[2], p[3]);
+    }
+    const g = new T.ExtrudeGeometry(s, { depth: thick, curveSegments: 8,
+      bevelThickness: thick * 0.4, bevelSize: 0.004, bevelSegments: 2 });
+    g.rotateX(Math.PI / 2);              // y del disegno → avanti (+z)
+    g.translate(0, thick / 2 + y, 0);
+    return g;
+  }
+
+  /* Gabbiano che guarda verso +z. Ali in due pezzi (braccio e mano) col perno
+     nell'origine, disegnate verso +x: la sinistra è la stessa specchiata. */
+  function gullGeometries() {
+    const WHITE = 0xfbfaf6, PALE = 0xc9d2da, GREY = 0x8796a5, DARK = 0x20252c;
+    const YELLOW = 0xffc21c, ORANGE = 0xf08418, RED = 0xd8321f;
+    const white = new T.Color(WHITE), grey = new T.Color(GREY), tmp = new T.Color();
+    const yellow = new T.Color(YELLOW);
+
+    const body = [];
+    // corpo a goccia: coda all'insù, pancione, petto, collo; dorso grigio
+    body.push([gullLoft([
+      [-0.31, 0.075, 0.004, 0.004], [-0.25, 0.05, 0.062, 0.038], [-0.16, 0.012, 0.128, 0.11],
+      [-0.04, -0.008, 0.175, 0.168], [0.07, -0.002, 0.168, 0.165], [0.14, 0.035, 0.125, 0.128],
+      [0.19, 0.085, 0.082, 0.085], [0.22, 0.105, 0.004, 0.004]
+    ], (up, z) => {
+      const k = Math.max(0, Math.min(1, (up - 0.35) / 0.3)) * Math.max(0, Math.min(1, (0.13 - z) / 0.06));
+      return tmp.copy(white).lerp(grey, k);
+    }), null]);
+    body.push([gullBlob(0.102, 0.1, 0.108, 0, 0.13, 0.19), WHITE]);     // testa
+
+    // becco: mandibola sopra uncinata, sotto col puntino rosso
+    body.push([gullLoft([
+      [0.265, 0.122, 0.042, 0.032], [0.31, 0.118, 0.03, 0.025], [0.36, 0.111, 0.018, 0.018],
+      [0.392, 0.102, 0.012, 0.015], [0.405, 0.084, 0.002, 0.002]
+    ], () => yellow), null]);
+    body.push([gullLoft([
+      [0.265, 0.09, 0.033, 0.017], [0.32, 0.086, 0.019, 0.012], [0.37, 0.09, 0.002, 0.002]
+    ], () => yellow), null]);
+
+    for (const s of [-1, 1]) {
+      body.push([gullBlob(0.011, 0.008, 0.012, s * 0.015, 0.082, 0.332), RED]);
+      body.push([gullBlob(0.029, 0.033, 0.022, s * 0.058, 0.152, 0.268), WHITE]);      // bulbo
+      body.push([gullBlob(0.018, 0.022, 0.012, s * 0.065, 0.151, 0.287), DARK]);       // pupilla
+      body.push([gullBlob(0.0065, 0.0065, 0.004, s * 0.059, 0.162, 0.299), 0xffffff]); // luccichio
+      body.push([gullBlob(0.033, 0.009, 0.014, s * 0.06, 0.19, 0.268), PALE]);         // palpebra
+      // zampette raccolte all'indietro, con la palma
+      const leg = new T.CylinderGeometry(0.012, 0.015, 0.11, 10);
+      leg.rotateX(1.0);
+      leg.translate(s * 0.065, -0.17, -0.09);
+      body.push([leg, ORANGE]);
+      const foot = gullPlate([0, 0], [
+        [0.045, -0.085], [0.025, -0.07, 0.012, -0.095], [0, -0.075, -0.012, -0.095],
+        [-0.025, -0.07, -0.045, -0.085], [0, 0]
+      ], 0.008);
+      foot.rotateX(0.25);
+      foot.translate(s * 0.065, -0.2, -0.13);
+      body.push([foot, ORANGE]);
+    }
+    // coda a ventaglio
+    const tail = gullPlate([-0.035, 0.05], [
+      [0.035, 0.05], [0.115, -0.11], [0.09, -0.14, 0.058, -0.128], [0.035, -0.162, 0, -0.142],
+      [-0.035, -0.162, -0.058, -0.128], [-0.09, -0.14, -0.115, -0.11], [-0.035, 0.05]
+    ], 0.012);
+    tail.rotateX(0.3);
+    tail.translate(0, 0.068, -0.27);
+    body.push([tail, WHITE]);
+
+    // braccio: bordo d'uscita bianco a penne tonde, copritrici grigie sopra
+    const arm = gullMerge([
+      [gullPlate([-0.03, 0.085], [
+        [0.13, 0.15, 0.3, 0.085], [0.3, -0.105], [0.272, -0.15, 0.228, -0.118],
+        [0.195, -0.162, 0.15, -0.126], [0.11, -0.165, 0.072, -0.124], [0.03, -0.155, -0.03, -0.1]
+      ], 0.02), WHITE],
+      [gullPlate([-0.03, 0.082], [
+        [0.13, 0.148, 0.298, 0.082], [0.298, -0.065], [0.15, -0.105, -0.03, -0.062]
+      ], 0.03), GREY],
+      [gullPlate([-0.02, 0.072], [
+        [0.12, 0.122, 0.27, 0.066], [0.24, 0.008], [0.14, -0.022, -0.02, 0.004]
+      ], 0.04), PALE]
+    ]);
+    // mano: penne "a dita", punta nera con le macchie bianche
+    const hand = gullMerge([
+      [gullPlate([-0.01, 0.083], [
+        [0.15, 0.105, 0.34, 0.012], [0.35, -0.012, 0.318, -0.022], [0.25, -0.028],
+        [0.292, -0.05, 0.268, -0.066], [0.19, -0.064], [0.225, -0.092, 0.195, -0.106],
+        [0.125, -0.09], [0.14, -0.126, 0.105, -0.134], [0.06, -0.104, -0.01, -0.105]
+      ], 0.017), GREY],
+      [gullPlate([0.17, 0.055], [
+        [0.26, 0.055, 0.34, 0.012], [0.35, -0.012, 0.318, -0.022], [0.25, -0.028],
+        [0.292, -0.05, 0.268, -0.066], [0.19, -0.064], [0.17, 0.055]
+      ], 0.025), DARK],
+      [gullBlob(0.022, 0.019, 0.013, 0.295, 0, 0.001), WHITE],
+      [gullBlob(0.018, 0.019, 0.011, 0.247, 0, -0.045), WHITE]
+    ]);
+    return { body: gullMerge(body), arm, hand };
+  }
+
+  function buildGulls() {
+    const geo = gullGeometries();
+    const mat = new T.MeshStandardMaterial({
+      vertexColors: true, roughness: 0.55, metalness: 0.0, envMap: skyEnv, envMapIntensity: 0.6
+    });
+    GULL_HEIGHTS.forEach((h, i) => {
+      const grp = new T.Group();
+      grp.name = "gull";
+      grp.rotation.order = "YXZ";
+      grp.scale.setScalar(GULL_SCALE);
+      grp.add(new T.Mesh(geo.body, mat));
+      const wings = [1, -1].map((s) => {
+        const side = new T.Group(), arm = new T.Group(), hand = new T.Group();
+        side.position.set(s * 0.13, 0.045, 0.01);
+        side.scale.x = s;
+        hand.position.x = 0.295;
+        hand.add(new T.Mesh(geo.hand, mat));
+        arm.add(new T.Mesh(geo.arm, mat), hand);
+        side.add(arm);
+        grp.add(side);
+        return { arm, hand };
+      });
+      world.add(grp);
+      gulls.push({ grp, wings, h, phase: i * Math.PI * 2 / 3,   // sfasati: non si toccano mai
+                   a: 0, flap: 0, hit: false, vy: 0, vx: 0, vz: 0 });
+    });
+    resetGulls();
+  }
+
+  // tutti di nuovo in volo
+  function resetGulls() {
+    for (const g of gulls) {
+      g.a = g.phase; g.flap = g.phase * 2;
+      g.hit = false;
+      g.grp.visible = true;
+      flyGull(g, 0, 0);
+    }
+  }
+
+  function poseGullWings(g, arm, hand) {
+    for (const w of g.wings) { w.arm.rotation.z = arm; w.hand.rotation.z = hand; }
+  }
+
+  function flyGull(g, dt, t) {
+    g.a += GULL_W * dt;
+    // assi del tabellone (fisica → three: z negata): lato e davanti
+    const fx = hoop.fx, fz = hoop.fz;
+    const cx = hoop.x + fx * hoop.boardOffs, cz = hoop.z + fz * hoop.boardOffs;
+    const u = Math.cos(g.a) * GULL_RX, v = Math.sin(g.a) * GULL_RZ;
+    g.grp.position.set(cx + fz * u + fx * v,
+      hoop.baseY + g.h + Math.sin(t * 0.8 + g.phase) * 0.1,
+      -(cz - fx * u + fz * v));
+    // muso nella direzione di volo, inclinato verso l'interno della virata
+    const du = -Math.sin(g.a) * GULL_RX, dv = Math.cos(g.a) * GULL_RZ;
+    g.grp.rotation.set(0, Math.atan2(fz * du + fx * dv, fx * du - fz * dv), -0.16);
+    // qualche colpo d'ala (la mano segue in ritardo), poi un tratto in planata
+    g.flap += dt * 7;
+    const beat = Math.max(0, Math.min(1, 0.5 + Math.sin(t * 0.55 + g.phase * 1.7) * 1.6));
+    poseGullWings(g, 0.16 + Math.sin(g.flap) * 0.5 * beat,
+                     -0.12 + Math.sin(g.flap - 1.0) * 0.45 * beat);
+  }
+
+  function updateGulls(dt, t) {
+    for (const g of gulls) {
+      if (!g.grp.visible) continue;
+      if (!g.hit) { flyGull(g, dt, t); continue; }
+      // colpito: ruzzola giù fino al mare
+      g.vy -= 6 * dt;
+      const p = g.grp.position;
+      p.x += g.vx * dt; p.y += g.vy * dt; p.z += g.vz * dt;
+      g.grp.rotation.x += dt * 5;
+      g.grp.rotation.z += dt * 7;
+      const f = 0.9 + Math.sin(t * 22) * 0.35;
+      poseGullWings(g, f, f * 0.5);
+      if (p.y < 0.05) {
+        g.grp.visible = false;
+        spawnSparks(p.x, 0.05, -p.z, 14, true);      // tonfo (coord. fisica)
+      }
+    }
+  }
+
+  // la palla colpisce un gabbiano: rimbalzo morbido e 3 tiri restituiti
+  function collideGulls() {
+    for (const g of gulls) {
+      if (g.hit || !g.grp.visible) continue;
+      const p = g.grp.position;                      // three: z = -z fisica
+      if (!bounceSphere(p.x, p.y, -p.z, GULL_HIT_R, 0.3)) continue;
+      g.hit = true;
+      g.vy = 1.2;
+      g.vx = ball.vx * 0.2; g.vz = -ball.vz * 0.2;
+      spawnSparks(p.x, p.y, -p.z, 22, true);         // nuvola di piume
+      AudioFX.playBounce(0.35);
+      ShotGain.fly(p.x, p.y, p.z, GULL_SHOTS);
+    }
+  }
+
+  /* =========================================================
      REGIA & CHIUSURA DEL LIVELLO
      ---------------------------------------------------------
      Coda del modulo boatLevel: reset dello stato (resetFinale), il
@@ -56106,7 +56304,7 @@ const boatLevel = (function () {
       wz = swim.z = wp.d;
       tow.on = false; tow.k = 0; tow.boss = false;   // rimorchio solo in boss fight
     }
-    const wy = Math.sin(t * 0.616) * 0.09;   // galleggiamento invariato
+    const wy = Math.sin(t * 0.616) * 0.09 - WHALE_SINK;   // galleggiamento + immersione
     whaleGroup.position.set(wx, wy, -wz);
     // profilo verso il giocatore (orizzontale, non frontale) + leggera oscillazione
     whaleGroup.rotation.y = Math.PI / 2 + Math.sin(t * 0.1694 + 1) * 0.06;
@@ -56172,6 +56370,9 @@ const boatLevel = (function () {
 
     // ---- scoglio di Stakanov: schiuma al bordo, lampeggio rosso (15e3) ----
     updateRock(dt, t);
+
+    // ---- gabbiani (15e7) ----
+    updateGulls(dt, t);
   }
 
   /* =========================================================
@@ -56209,7 +56410,7 @@ const boatLevel = (function () {
     }
 
     // posa: balena ferma di profilo, canestro sul dorso come in enter()
-    whaleGroup.position.set(VIEW.whale[0], 0, VIEW.whale[1]);
+    whaleGroup.position.set(VIEW.whale[0], -WHALE_SINK, VIEW.whale[1]);
     whaleGroup.rotation.set(0, Math.PI / 2, 0);
     const hp = { parent: hoopGroup.parent, pos: hoopGroup.position.clone(),
       rot: hoopGroup.rotation.clone(), vis: hoopGroup.visible };
@@ -61154,7 +61355,6 @@ function buildShopkeeper() {
     AudioFX.playSwish();
     game.shake = Math.max(game.shake, 0.5);
     AudioFX.playCheer(1);
-    spawnConfetti();
     showMessage("SWISH!", "#ffd24a");
   }
   /* ============================================================
@@ -61831,21 +62031,18 @@ float bnNoise( vec2 p ) {
     const v = wheel.prize;
     if (v.chiave) {                                       // chiave della porta oscura: salvata subito
       if (!SecretKeys.add("wheel")) SecretKeys.addNext();   // (la seconda solo dal tasto DEV, per provare la porta)
-      spawnConfetti();
       AudioFX.playCheer(1);
       game.shake = Math.max(game.shake, 0.6);
       return;
     }
     if (v.gemme) {                                        // spicchio diamantato: basketgems
       Gems.win(v.gemme);
-      spawnConfetti();
       AudioFX.playCheer(1);
       game.shake = Math.max(game.shake, 0.6);
       return;
     }
     game.score = (Number.isFinite(game.score) ? game.score : 0) + v;
     updateScoreboards();
-    spawnConfetti();
     AudioFX.playCheer(v >= 500 ? 1 : 0.7);
     game.shake = Math.max(game.shake, v >= 500 ? 0.6 : 0.3);
   }
@@ -61973,7 +62170,6 @@ float bnNoise( vec2 p ) {
     AudioFX.playSwish();
     game.shake = Math.max(game.shake, 0.5);
     AudioFX.playCheer(1);
-    spawnConfetti();
     spawnSparks(RB_X, RB_RIM_Y, RB_Z_PHYS, 22, false);
     showMessage("SWISH!", "#ffd24a");
   }
@@ -67509,7 +67705,6 @@ const arenaLevel = (function () {
 
     // festa riusando i sistemi esistenti
     game.crowdHype = 1;
-    spawnConfetti();
     spawnSparks(hoop.x, hoop.y, hoop.z, 20, false);
     AudioFX.playSwish();
     AudioFX.playCheer(0.85);
@@ -79483,7 +79678,6 @@ const gardenLevel = (function () {
     Gems.basket(swish);   // BASKETGEMS (11d8)
     game.score += pts;
     updateScoreboards();
-    spawnConfetti();
     spawnSparks(hoop.x, hoop.y, hoop.z, 20, false);
     AudioFX.playSwish();
     showMessage((swish ? "SWISH!  +" : "BASKET!  +") + pts, swish ? "#ffd24a" : "#7bd88f", swish);
