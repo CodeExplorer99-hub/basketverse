@@ -54142,7 +54142,7 @@ const boatLevel = (function () {
     axis: 0.55,              // asse della canna sopra il piano
     yaw: 0.65, pitch: 0.08   // posa di riposo: verso fuori bordo, fuori dalla vista del timone
   };
-  const harpoon = { grp: null, yaw: null, gun: null, reel: null, hits: [] };
+  const harpoon = { grp: null, yaw: null, gun: null, reel: null, hits: [], glow: [], blinkT: 0 };
   // tamburo della catena (riferimento della canna) e linea di mira: la visuale sta
   // EYE_B dietro il perno ed EYE_H sopra l'asse, e incontra l'asse a ZERO metri
   const HREEL = { y: -0.205, z: -0.33, r: 0.0926 };
@@ -54163,6 +54163,9 @@ const boatLevel = (function () {
     const iron = metal(0x9a9ca3, 0.7, 1.25), ironDark = metal(0x5e6066, 0.65, 1.0);
     const steel = new T.MeshStandardMaterial({ color: 0xaeb4ba, roughness: 0.3, metalness: 0.95, envMap: skyEnv, envMapIntensity: 1.3 });
     const brass = metal(0xa8813f, 0.85, 1.1);
+    // ferri suoi (non il legno, che è della barca): lampeggiano quando si può toccare (updateHarpoonCtl)
+    H.glow = [iron, ironDark, steel, brass];
+    for (const m of H.glow) { m.emissive.setHex(0xffb43c); m.emissiveIntensity = 0; }
     if (!anchor.built) buildAnchor();                // rampino e catena (15e2): pronti da subito, il ferro del tamburo è lo stesso
 
     const put = (parent, geo, mat, x, y, z) => {
@@ -54442,6 +54445,8 @@ const boatLevel = (function () {
     LOAD_Z: -0.72,             // baricentro del rampino in canna: i ganci stanno appena fuori dalla bocca
     TAP_PX: 14,                // tocco secco: quanto può muoversi il dito
     NEAR_PX: 34,               // tocco vicino a un suo punto (px)
+    AIM_SENS: CANNON_AIM_SENS * 1.5,   // mira: +50% rispetto al cannone (utente, 2026-12-28)
+    BLINK_HZ: 1.2, BLINK_I: 0.3,       // lampeggio d'invito: lampi al secondo, forza
     HOOK_WAIT: 0.8             // dopo l'aggancio si resta a guardare così a lungo (s)
   };
   const harpCtl = {
@@ -54510,6 +54515,11 @@ const boatLevel = (function () {
       else if (C.timer <= 0 && !busy) C.phase = "out";
       if (C.phase === "out") { C.aiming = false; crabBreak.watch = false; }
     }
+
+    // LAMPEGGIO leggero finché si può toccare (utente, 2026-12-28: "per fare capire che va toccato")
+    H.blinkT = dt > 0 && harpUsable() ? H.blinkT + dt : 0;
+    const glow = HGUN.BLINK_I * (0.5 - 0.5 * Math.cos(H.blinkT * HGUN.BLINK_HZ * Math.PI * 2));
+    for (const m of H.glow) m.emissiveIntensity = glow;
 
     // rinculo: stesse molle del cannone (15d)
     if (C.s || C.sv || C.p || C.pv) {
@@ -54620,7 +54630,7 @@ const boatLevel = (function () {
   function harpMove(p) {
     const C = harpCtl;
     if (C.phase !== "on" || !C.aiming) return;
-    const dx = p.x - C.dragX0, dy = p.y - C.dragY0, k = CANNON_AIM_SENS / (window.innerHeight * 0.5);
+    const dx = p.x - C.dragX0, dy = p.y - C.dragY0, k = HGUN.AIM_SENS / (window.innerHeight * 0.5);
     if (Math.hypot(dx, dy) > 8) C.moved = true;
     C.aimYaw = Math.max(-CANNON_AIM_YAW, Math.min(CANNON_AIM_YAW, C.aimYaw0 - dx * k));
     C.aimPitch = Math.max(HGUN.PITCH_MIN, Math.min(HGUN.PITCH_MAX, C.aimPitch0 - dy * k));
