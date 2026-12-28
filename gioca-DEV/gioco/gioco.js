@@ -2582,10 +2582,10 @@ const DESIGN_FOV = 62;
 const REF_ASPECT = 16 / 9;
 const MAX_FOV = 82;
 const _hfovTan = Math.tan((DESIGN_FOV * Math.PI / 180) / 2) * REF_ASPECT;
-/* Sui telefoni tutta la visuale è più larga del 79% (tan(fov/2), cioè il campo
-   inquadrato vero: +20%, poi +30%, poi +15%): si applica DOPO il tetto, altrimenti
+/* Sui telefoni tutta la visuale è più larga del 33% (tan(fov/2), cioè il campo
+   inquadrato vero: +20%, poi +30%, poi -15%): si applica DOPO il tetto, altrimenti
    in verticale non avrebbe effetto. */
-const PHONE_WIDE = Quality.mobile ? 1.794 : 1;
+const PHONE_WIDE = Quality.mobile ? 1.326 : 1;
 function baseFov(aspect) {
   let f = DESIGN_FOV;                                  // largo: come su PC
   if (aspect < REF_ASPECT) {                           // stretto: allarga, con tetto
