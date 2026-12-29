@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#04060a">
 <title>BasketVerse — Prima Persona</title>
 <link rel="preload" as="script" href="vendor/three.min.js">
-<link rel="preload" as="script" href="gioco/gioco.js?h=df3045f6f8">
+<link rel="preload" as="script" href="gioco/gioco.js?h=50358eecb9">
 <link rel="icon" href="icon/icon-64.png">
 <link rel="apple-touch-icon" href="icon/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -357,14 +357,13 @@ window.__BV_ASSETS_ALL.then(function(){window.__BV_ASSETS_DONE=true;},function()
   #mute:hover { background: rgba(30,40,60,.8); }
 
   /* MODALITÀ COMBATTIMENTO (09d2-combat-mode.js): palla sonica 3D (assets/ui/palla-sonica.png,
-     fatta in Unreal) piccola, subito a SINISTRA del pallone in mano e alla sua
-     altezza, senza mai toccarlo: --bx (px dal centro dello schermo al bordo destro
-     del pulsante), --by (px dal fondo al centro) e --w (larghezza) li calcola place() nel JS.
+     fatta in Unreal) nell'angolo IN BASSO A SINISTRA: --bx e --by (px dal bordo sinistro e
+     dal fondo) e --w (larghezza) li calcola place() nel JS.
      .on = accesa, .wait = in pausa (altro in mano, tutorial), .off = cutscene. */
   #combatbtn {
-    --h: max(44px, calc(var(--w, 62px) / 1.19));      /* da toccare: mai sotto 44px */
-    position: absolute; right: calc(50% + var(--bx, 112px));
-    bottom: max(72px, calc(var(--by, 150px) - var(--h) / 2));   /* mai sopra la fila di pulsanti in fondo (fino a 66px) */
+    --h: max(44px, calc(var(--w, 62px) / 1.1));       /* da toccare: mai sotto 44px */
+    position: absolute; left: calc(env(safe-area-inset-left, 0px) + var(--bx, 24px));
+    bottom: calc(env(safe-area-inset-bottom, 0px) + var(--by, 24px));
     width: var(--w, 62px); height: var(--h); padding: 0; border: 0; background: none; outline: none;
     display: flex; align-items: center; justify-content: center;
     cursor: pointer; pointer-events: auto; opacity: .92;
@@ -373,7 +372,7 @@ window.__BV_ASSETS_ALL.then(function(){window.__BV_ASSETS_DONE=true;},function()
   }
   #combatbtn img {
     position: relative; display: block; width: 100%; height: auto; pointer-events: none;
-    transform-origin: 100% 50%;                        /* accesa cresce verso sinistra, lontano dal pallone */
+    transform-origin: 0% 100%;                         /* accesa cresce verso l'interno dello schermo */
     filter: drop-shadow(0 4px 4px rgba(0,0,0,.55));
     transition: transform .22s cubic-bezier(.2, 1.6, .4, 1), filter .2s;
   }
@@ -1120,6 +1119,12 @@ window.__BV_ASSETS_ALL.then(function(){window.__BV_ASSETS_DONE=true;},function()
   }
   /* durante un passo del tutorial i tasti di gioco dell'HUD non rispondono */
   body.tut-lock #hud button:not(#closegame):not(#mute):not(#devbuy-tutorial) { pointer-events: none; }
+  /* ...tranne la palla sonica nelle sezioni in cui Ivo dice di toccarla: pulsa, e il
+     dialogo sale sopra di lei per non coprirla (--combat-top: place(), 09d2) */
+  body.tut-combat #hud #combatbtn { pointer-events: auto !important; animation: tutCombat 1.1s ease-in-out infinite; }
+  @keyframes tutCombat { 50% { transform: scale(1.14); } }
+  body.tut-combat #subtitles { bottom: max(calc(env(safe-area-inset-bottom, 0px) + 8vh), calc(env(safe-area-inset-bottom, 0px) + var(--combat-top, 86px) + 26px)); }
+  @media (pointer: fine) { body.tut-combat #tut-speaker { bottom: calc(max(8vh, var(--combat-top, 86px) + 26px)); } }
 
   #portalfx {
     position: fixed; inset: 0; z-index: 40;
@@ -2318,7 +2323,7 @@ html.ball-wheel #slingtoggle, html.ball-wheel #ultsprite { visibility: hidden !i
   <button id="ultsprite" class="ivo" aria-label="Ivo"><i class="us-aura"></i><i class="us-ring"></i><img alt=""></button>
   <button id="closegame" title="Close the game" onclick="window.close()">✕</button>
   <button id="mute">🔊</button>
-  <!-- MODALITÀ COMBATTIMENTO (09d2-combat-mode.js): palla sonica 3D a sinistra del pallone; tocco = entra, altro tocco = esce -->
+  <!-- MODALITÀ COMBATTIMENTO (09d2-combat-mode.js): palla sonica 3D in basso a sinistra; tocco = entra, altro tocco = esce -->
   <button id="combatbtn" class="off" aria-label="Combat mode" aria-pressed="false"><i></i><img alt="" draggable="false"></button>
   <!-- SALVA A MANO (11d3-save-slots.js): memory card con dentro una nuvoletta
        e la freccia verso l'alto (simbolo di salvataggio universale);
@@ -2645,6 +2650,6 @@ html.ball-wheel #slingtoggle, html.ball-wheel #ultsprite { visibility: hidden !i
   </div>
 </div>
 <script src="vendor/three.min.js"></script>
-<script src="gioco/gioco.js?h=df3045f6f8"></script>
+<script src="gioco/gioco.js?h=50358eecb9"></script>
 <script>if("serviceWorker" in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));</script>
 </body></html>
