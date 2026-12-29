@@ -13,7 +13,7 @@ window.__BV_MOBILE_CAM__=matchMedia("(pointer:coarse)").matches;})();</script>
 <meta name="theme-color" content="#04060a">
 <title>BasketVerse — Prima Persona</title>
 <link rel="preload" as="script" href="vendor/three.min.js">
-<link rel="preload" as="script" href="gioco/gioco.js?h=93501cfff8">
+<link rel="preload" as="script" href="gioco/gioco.js?h=00aeed0aea">
 <link rel="icon" href="icon/icon-64.png">
 <link rel="apple-touch-icon" href="icon/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -362,6 +362,45 @@ window.__BV_ASSETS_ALL.then(function(){window.__BV_ASSETS_DONE=true;},function()
     pointer-events: auto;
   }
   #mute:hover { background: rgba(30,40,60,.8); }
+
+  /* MODALITÀ COMBATTIMENTO (09d2-combat-mode.js): palla sonica 3D (assets/ui/palla-sonica.png,
+     fatta in Unreal) piccola, subito a SINISTRA del pallone in mano e alla sua
+     altezza, senza mai toccarlo: --bx (px dal centro dello schermo al bordo destro
+     del pulsante), --by (px dal fondo al centro) e --w (larghezza) li calcola place() nel JS.
+     .on = accesa, .wait = in pausa (altro in mano, tutorial), .off = cutscene. */
+  #combatbtn {
+    --h: max(44px, calc(var(--w, 62px) / 1.19));      /* da toccare: mai sotto 44px */
+    position: absolute; right: calc(50% + var(--bx, 112px));
+    bottom: max(72px, calc(var(--by, 150px) - var(--h) / 2));   /* mai sopra la fila di pulsanti in fondo (fino a 66px) */
+    width: var(--w, 62px); height: var(--h); padding: 0; border: 0; background: none; outline: none;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; pointer-events: auto; opacity: .92;
+    touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+    transition: opacity .2s;
+  }
+  #combatbtn img {
+    position: relative; display: block; width: 100%; height: auto; pointer-events: none;
+    transform-origin: 100% 50%;                        /* accesa cresce verso sinistra, lontano dal pallone */
+    filter: drop-shadow(0 4px 4px rgba(0,0,0,.55));
+    transition: transform .22s cubic-bezier(.2, 1.6, .4, 1), filter .2s;
+  }
+  /* bagliore dietro alla palla sonica, solo da accesa */
+  #combatbtn i {
+    position: absolute; inset: -9px -8px; border-radius: 50%; pointer-events: none;
+    background: radial-gradient(closest-side, rgba(255,120,40,.62) 0%, rgba(255,70,30,.30) 48%, rgba(255,60,30,0) 100%);
+    opacity: 0; transform: scale(.6); transition: opacity .2s, transform .25s;
+  }
+  #combatbtn:hover { opacity: 1; }
+  #combatbtn:active img { transform: scale(.92); }
+  #combatbtn.on { opacity: 1; }
+  #combatbtn.on i { opacity: 1; transform: none; }
+  #combatbtn.on img {
+    transform: translateY(-3px) scale(1.08);
+    filter: drop-shadow(0 0 2px rgba(255,226,160,.95)) drop-shadow(0 0 9px rgba(255,110,40,.9));
+  }
+  #combatbtn.on:active img { transform: translateY(-2px) scale(1); }
+  #combatbtn.wait { opacity: .5; }
+  #combatbtn.off { display: none; }
 
   /* SALVA A MANO (11d3-save-slots.js): memory card con nuvola + freccia, a sinistra
      sopra la colonna delle icone oggetto (stesso centro x=44). FISSO: sempre a
@@ -2216,6 +2255,7 @@ html.no-powers #minigun-badge, html.no-powers #minigun-ring,
 html.no-powers #trunk-badge, html.no-powers #trunk-ring, html.no-powers #trunk-undo,
 html.no-powers #slingtoggle, html.no-powers #devbuy-stone,
 html.no-powers #devbuy-minigun, html.no-powers #devbuy-trunk,
+html.no-powers #combatbtn,
 html.no-powers #ultsprite { display: none !important; }
 
 /* RUOTA DELLE PALLE (11f-ball-wheel.js): la ruota è disegnata nel canvas; questo
@@ -2241,7 +2281,8 @@ html.ball-wheel #slingtoggle, html.ball-wheel #ultsprite { visibility: hidden !i
   <button id="devjump-spaceboss" title="DEV: spazio + boss fight degli ALIENI (cutscene del 5° canestro)">🛸</button>
   <button id="devjump-medieval" title="DEV: entra nel livello MEDIOEVO">🏰</button>
   <button id="devjump-dragon" title="DEV: medioevo + boss fight del DRAGO (subito con la balestra in mano)"><span>🐉</span></button>
-  <button id="devjump-factory" title="DEV: entra nella CATENA DI MONTAGGIO">🏭</button>
+  <button id="devjump-factory" title="DEV: entra nella FABBRICA">🏭</button>
+  <button id="devjump-casino" title="DEV: entra nel CASINÒ (bozza)">🎰</button>
   <button id="devjump-bh" class="dj-img" title="DEV: DOMINIQUE con l'abilità carica (buco nero: tocca lo sprite sopra la barra del tiro, poi tira)"><img alt=""></button>
   <button id="devjump-stak" class="dj-img" title="DEV: STAKANOV con l'abilità carica (tocca lo sprite sopra la barra del tiro)"><img alt=""></button>
   <button id="devjump-ghennon" class="dj-img" title="DEV: GHENNON con l'abilità carica (tocca lo sprite sopra la barra del tiro, poi tira e trascina il dito per guidare la palla in volo)"><img alt=""></button>
@@ -2307,6 +2348,8 @@ html.ball-wheel #slingtoggle, html.ball-wheel #ultsprite { visibility: hidden !i
   <button id="ultsprite" class="ivo" aria-label="Ivo"><i class="us-aura"></i><i class="us-ring"></i><img alt=""></button>
   <button id="closegame" title="Close the game" onclick="window.close()">✕</button>
   <button id="mute">🔊</button>
+  <!-- MODALITÀ COMBATTIMENTO (09d2-combat-mode.js): palla sonica 3D a sinistra del pallone; tocco = entra, altro tocco = esce -->
+  <button id="combatbtn" class="off" aria-label="Combat mode" aria-pressed="false"><i></i><img alt="" draggable="false"></button>
   <!-- SALVA A MANO (11d3-save-slots.js): memory card con dentro una nuvoletta
        e la freccia verso l'alto (simbolo di salvataggio universale);
        tocco = sovrascrive lo slot della run in corso -->
@@ -2644,6 +2687,6 @@ html.ball-wheel #slingtoggle, html.ball-wheel #ultsprite { visibility: hidden !i
   </div>
 </div>
 <script src="vendor/three.min.js"></script>
-<script src="gioco/gioco.js?h=93501cfff8"></script>
+<script src="gioco/gioco.js?h=00aeed0aea"></script>
 <script>if("serviceWorker" in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));</script>
 </body></html>

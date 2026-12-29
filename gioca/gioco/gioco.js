@@ -139,7 +139,9 @@ const ball = {
   r: 0.121,
   state: "ready",
   touchedRim: false, touchedBoard: false,
-  scored: false, inNet: false
+  scored: false, inNet: false,
+  combat: false,           // tiro della MODALITÀ COMBATTIMENTO (09d2)
+  sling: false             // tiro della MAZZAFIONDA: danno doppio (ballPower, 05a)
 };
 
 const SHOTS_START = 50;           // tiri disponibili all'inizio della partita (pool condiviso)
@@ -210,6 +212,7 @@ const game = {
                     al giocatore (niente parabola), sempre direzionabile e con
                     la stessa barra di potenza. Vedi computeLaunch (09-input). */
   hasSlingshot: false, slingshotOn: false,
+  combatOn: false, combatK: 0, combatPull: 0,   // MODALITÀ COMBATTIMENTO (09d2): accesa dal giocatore / passaggio 0..1 delle mani / potenza del tiro in carica
   hasMinigun: false, minigunOn: false,       // MINIGUN (08f): posseduta / imbracciata (tieni premuto sulle mani: canne in rotazione, dopo 2 s raffica che NON consuma tiri)
   hasTrunk: false, trunkOn: false,          // SOSTITUZIONE (tronco, 05n-trunk): posseduta (canestro rotante del negozio) / accesa (il prossimo tiro teletrasporta: 13b-substitution).
   hasStoneBall: false, stoneBallOn: false,  // PALLA DI PIETRA: posseduta (acquistata nello shop) / attiva (mentre è accesa la palla pesa di più). Effetto e HUD: passi successivi.
@@ -353,10 +356,10 @@ function showCrowdAlert(text) {
    mai. È uno spazio di acquisto/pratica, non un livello con obiettivi: si può
    tirare a volontà agli scaffali e ai canestri-premio senza consumare il pool.
 
-   OGGETTI: mazzafionda e minigun NON consumano tiri; per ora l'unico oggetto
+   OGGETTI: mazzafionda, minigun e MODALITÀ COMBATTIMENTO (09d2) NON consumano tiri; per ora l'unico oggetto
    che li consuma è la palla di pietra (tiro normale, solo più pesante). */
 function spendShot() {
-  if (shotsAreInfinite() || game.slingshotOn) return;
+  if (shotsAreInfinite() || game.slingshotOn || combatActive()) return;
   game.shotsAvailable = Math.max(0, game.shotsAvailable - 1);
 }
 
@@ -379,7 +382,7 @@ function giftShots(n = 1) {
    pool non scende (spendShot esce subito) e il contatore in alto mostra il
    simbolo ∞ al posto del numero; usciti dal frangente riappare il totale che
    il giocatore aveva. Oggi: il negozio, la SFIDA 1 vs 1 (a tempo fisso), la boss fight del
-   MEDIOEVO e i livelli di INTERMEZZO (hub/palestra, techno, catena di montaggio: hook
+   MEDIOEVO e i livelli di INTERMEZZO (hub/palestra, techno, fabbrica: hook
    infiniteShots del livello). Per aggiungere un nuovo
    frangente in futuro, basta estendere questa condizione: è l'UNICO punto che
    definisce "adesso i tiri sono infiniti", così regola e simbolo restano
@@ -4490,7 +4493,7 @@ yield;
    Uso:
      BallDamage.init(c, hp)        → mette su c i campi hp/hitCD/flash/shake
      BallDamage.canHit(c)          → viva e fuori ricarica
-     BallDamage.hit(c, obj)        → −1 vita; true = morta (lampo spento)
+     BallDamage.hit(c, obj)        → −1 vita (−2 con la mazzafionda, ballPower); true = morta (lampo spento)
      BallDamage.flinch(c, obj)     → solo lampo + scossone + ricarica (boss)
      BallDamage.update(c, obj, dt, t, size) → ogni frame, DOPO la posa
      BallDamage.clear(c, obj)      → spegne lampo/scossone (reset livello)
@@ -4506,6 +4509,13 @@ yield;
    Phong. Copie che condividono i materiali lampeggiano tutte insieme:
    per il lampo per-istanza usare ownMaterials() (o un clone equivalente).
    ============================================================ */
+/* Forza del colpo di palla (scelta utente, 2026-12-29): 1 per il tiro normale e
+   per quello in MODALITÀ COMBATTIMENTO (09d2), il doppio con la MAZZAFIONDA.
+   Vale per ogni danno da palla, boss compresi. */
+const SLING_DAMAGE = 2;
+// i palloni della minigun passano per la stessa `ball` (08f): non ereditano il tiro di fionda di prima
+function ballPower() { return ball.sling && !mgSimulating ? SLING_DAMAGE : 1; }
+
 const BallDamage = (function () {
   const HP = 3;              // colpi per uccidere
   const FLASH = 0.45;        // durata del lampo rosso (s)
@@ -4528,7 +4538,7 @@ const BallDamage = (function () {
   function canHit(c) { return c.hp > 0 && c.hitCD <= 0; }
 
   function hit(c, obj) {
-    c.hp--;
+    c.hp -= ballPower();
     if (c.hp <= 0) { clear(c, obj); return true; }
     flinch(c, obj);
     return false;
@@ -11860,7 +11870,7 @@ const PelleCotta = (function () {
     tifosi: "bvasset:tifosi_pelle.glb",        // i tifosi della palestra (05y): 14 pelli, si caricano una per volta con set()
     stregone: "bvasset:stregone_pelle.glb",    // lo stregone del medioevo (05t2): ossa ed espressioni come il giostraio
     ballerini: "bvasset:ballerini_pelle.glb",  // i ballerini del techno e il DJ (05v3): 13 pelli come i tifosi, set() una per volta
-    operai: "bvasset:operai_pelle.glb",        // gli operai della catena di montaggio (20d5): 7 pelli, stesso scheletro dei ballerini
+    operai: "bvasset:operai_pelle.glb",        // gli operai della fabbrica (20d5): 7 pelli, stesso scheletro dei ballerini
     cannone: "bvasset:cannone_pelle.glb"       // base del cannone del mare (15d): mesh "fisso" e "girevole"
   };
   const cache = new Map();
@@ -20991,6 +21001,10 @@ function updateBallHands() {
       slingPitchPoint(_haRest, camera.position.x, camera.position.y, camera.position.z);
       px = _haRest.x; py = _haRest.y; pz = -_haRest.z;
     }
+    if (game.combatK > 0) {              // modalità combattimento (09d2)
+      combatRestPoint(_haRest.set(px, py, -pz));
+      px = _haRest.x; py = _haRest.y; pz = -_haRest.z;
+    }
   }
   // leggero respiro d'attesa mentre tieni la palla
   const breath = holding ? Math.sin(now * 0.0021) * 0.004 : 0;
@@ -21026,7 +21040,8 @@ function updateBallHands() {
       if (ballJustLaunched) {
         // La palla è appena partita: scatta il catapulta
         const spd = Math.hypot(ball.vx, ball.vy, ball.vz);
-        _ha.chargePow = _haPow(Math.max(0, Math.min(1, (spd - 3.5) / 10.0)));
+        // modalità combattimento: la palla va a metà potenza (09d2), il gesto segue la carica intera
+        _ha.chargePow = _haPow(Math.max(0, Math.min(1, ball.combat ? game.combatPull : (spd - 3.5) / 10.0)));
         _ha.launchAz  = game.aimAz || 0;   // direzione del tiro → dirige il gesto
         _ha.phase = 'launch'; _ha.t = 0;
       } else if (!dragActive) {
@@ -21112,6 +21127,9 @@ function updateBallHands() {
   // del tiro senza bisogno di coniugare qui. La mano sinistra resta ferma.
   _haRot(handRPivot, _haRightRx(_ha.phase, _ha.t, _ha.chargePow, cp), 0, 0);
 
+  // MODALITÀ COMBATTIMENTO: mani da quarterback, mescolate con la posa a coppa (08c2)
+  if (game.combatK > 0) poseCombatHands();
+
   // VOLO nella boss dello spazio (09e): al decollo pugni in avanti stile Superman
   // e pallone nascosto. JetFly è const in 09e (dopo di noi): TDZ al primo giro.
   let jf = null;
@@ -21141,6 +21159,120 @@ function _haRightRx(phase, t, p, cp) {
   return 0;
 }
 updateBallHands();
+
+yield;
+/* ============================================================
+   MANI DELLA MODALITÀ COMBATTIMENTO — il gesto del quarterback
+   ------------------------------------------------------------
+   Strato solo estetico, chiamato da updateBallHands (08c) dopo la posa a coppa
+   e mescolato con lei secondo il passaggio della modalità (09d2).
+   - DESTRA: tiene la palla da dietro, sulla destra; caricando la porta indietro
+     verso la spalla col polso piegato; al rilascio frusta in avanti, chiude il
+     polso, scende di traverso davanti al corpo e torna indietro.
+   - SINISTRA: braccio teso in avanti, palmo in giù, le dita indicano il
+     bersaglio sotto il mirino; caricando si allunga ancora, al rilascio si
+     raccoglie verso il fianco.
+   Le posizioni sono nel sistema della visuale (combatPoint: x in metri, fy in
+   frazione della mezza altezza dello schermo, d = distanza dagli occhi). La mano
+   destra è descritta dalla PALLA che tiene (vera o immaginaria dopo il lancio) e
+   da due rotazioni attorno al suo centro: rx (+ = polso indietro, − = polso
+   chiuso in avanti) e rz (di traverso). Così la presa resta sempre a contatto.
+   ============================================================ */
+const COMBAT_POSE = {
+  // mano destra (rest = anche il posto della palla in mano, combatRestPoint in 09d2)
+  rest:  { x: 0.34,  fy: -0.60, d: 1.00, rx: 0.10, rz: 0 },
+  draw:  { x: 0.38,  fy: -0.42, d: 0.78, rx: 0.45,  rz: 0 },
+  throw: { x: 0.14,  fy: -0.16, d: 1.22, rx: -0.95, rz: 0.15 },
+  end:   { x: -0.06, fy: -0.62, d: 1.02, rx: -1.75, rz: 0.55 },
+  // mano sinistra (polso)
+  aim:   { x: -0.17, fy: -0.44, d: 1.02 },
+  aimed: { x: -0.13, fy: -0.34, d: 1.14 },
+  tuck:  { x: -0.30, fy: -0.82, d: 0.80 }
+};
+const COMBAT_WHIP = 0.34, COMBAT_FOLLOW = 0.70;   // fasi del lancio: frustata, poi discesa di traverso
+// presa della palla: quella laterale della mano guida (HAND.holdL) sulla destra, girata dietro la palla
+const COMBAT_GRIP_YAW = -0.45;
+const _cbGrip = { q: null, dir: new T.Vector3(), dist: 0 };
+const _cbAimQ = new T.Quaternion();
+function _combatBasis(palmN, up, out) {
+  _vN.set(palmN[0], palmN[1], palmN[2]).normalize();
+  _vUp.set(up[0], up[1], up[2]);
+  _vUp.addScaledVector(_vN, -_vUp.dot(_vN)).normalize();
+  _vSide.copy(_vUp).cross(_vN);
+  return out.setFromRotationMatrix(_mBasis.makeBasis(_vSide, _vUp, _vN));
+}
+function _combatInit() {
+  const h = HAND.holdL, turn = new T.Quaternion().setFromAxisAngle(_haAY, COMBAT_GRIP_YAW);
+  _cbGrip.q = _combatBasis(h.palmN, h.up, new T.Quaternion()).premultiply(turn);
+  _cbGrip.dir.set(h.dir[0], h.dir[1], h.dir[2]).normalize().applyQuaternion(turn);
+  _cbGrip.dist = h.dist * _HAND_SCALE;
+  _combatBasis([0.62, -0.70, -0.10], [0.10, 0.42, -0.90], _cbAimQ);   // sinistra: dita in avanti, palmo in giù
+}
+
+const _cbR = { x: 0, fy: 0, d: 1, rx: 0, rz: 0 }, _cbL = { x: 0, fy: 0, d: 1 };   // posa del frame
+const _cbRelR = Object.assign({}, _cbR), _cbRelL = Object.assign({}, _cbL);       // ultima posa prima del lancio
+function _combatMix(a, b, t, out) {
+  for (const k in out) out[k] = a[k] + (b[k] - a[k]) * t;
+  return out;
+}
+const _cbRP = { x: 0, y: 0, d: 1 }, _cbLP = { x: 0, y: 0, d: 1 }, _cbR0 = { x: 0, y: 0, d: 1 };
+const _cbV = new T.Vector3(), _cbQ = new T.Quaternion(), _cbQ2 = new T.Quaternion();
+const _cbPull = new T.Vector3();       // spostamento della palla in mano rispetto al posto a riposo (render)
+
+function poseCombatHands() {
+  const k = combatPoseK();
+  _cbPull.set(0, 0, 0);
+  if (!k) return;
+  if (!_cbGrip.q) _combatInit();
+  const P = COMBAT_POSE, F = combatFrame();
+
+  // ── gesto ─────────────────────────────────────────────────
+  if (_ha.phase === "launch") {
+    const tn = _ha.t / _haLaunchDur();
+    if (tn < COMBAT_WHIP) {
+      const u = tn / COMBAT_WHIP;
+      _combatMix(_cbRelR, P.throw, u * u * (2 - u), _cbR);       // parte trattenuta e accelera
+    } else _combatMix(P.throw, P.end, _haSS((tn - COMBAT_WHIP) / (COMBAT_FOLLOW - COMBAT_WHIP)), _cbR);
+    _combatMix(_cbRelL, P.tuck, _haSS(tn / COMBAT_FOLLOW), _cbL);
+  } else if (_ha.phase === "followthrough") {
+    const u = _haSS(_ha.t / _haFtDur());
+    _combatMix(P.end, P.rest, u, _cbR);
+    _combatMix(P.tuck, P.aim, u, _cbL);
+  } else {
+    const pow = _ha.phase === "charge" ? game.combatPull || 0 : 0, e = _haSS(pow);
+    _combatMix(P.rest, P.draw, e, _cbR);
+    _combatMix(P.aim, P.aimed, e, _cbL);
+    Object.assign(_cbRelR, _cbR);
+    Object.assign(_cbRelL, _cbL);
+  }
+
+  // ── gruppo mani allineato alla visuale ────────────────────
+  const dy = F.yaw - ballHandsGroup.rotation.y;
+  ballHandsGroup.rotation.y += Math.atan2(Math.sin(dy), Math.cos(dy)) * k;
+  ballHandsGroup.rotation.x += (F.pitch - ballHandsGroup.rotation.x) * k;
+  combatPoint(F, P.rest.x, P.rest.fy, P.rest.d, COMBAT_KEEP, _cbR0);   // origine del gruppo (combatRestPoint)
+
+  // ── mano destra, attorno alla palla ───────────────────────
+  combatPoint(F, _cbR.x, _cbR.fy, _cbR.d, COMBAT_KEEP, _cbRP);
+  _cbQ.setFromAxisAngle(_haAZ, _cbR.rz).multiply(_cbQ2.setFromAxisAngle(_haAX, _cbR.rx));
+  _cbV.copy(_cbGrip.dir).multiplyScalar(_cbGrip.dist).applyQuaternion(_cbQ);
+  _cbV.x += _cbRP.x - _cbR0.x; _cbV.y += _cbRP.y - _cbR0.y; _cbV.z -= _cbRP.d - _cbR0.d;
+  handRPivot.position.lerp(_cbV, k);
+  handRPivot.quaternion.slerp(_cbQ.multiply(_cbGrip.q), k);
+
+  // ── mano sinistra: mira ───────────────────────────────────
+  combatPoint(F, _cbL.x, _cbL.fy, _cbL.d, 0.05, _cbLP);
+  _cbV.set(_cbLP.x - _cbR0.x, _cbLP.y - _cbR0.y, _cbR0.d - _cbLP.d);
+  handLPivot.position.lerp(_cbV, k);
+  handLPivot.quaternion.slerp(_cbAimQ, k);
+
+  // ── la palla resta nella mano mentre si carica ────────────
+  if (ball.state === "ready") {
+    _cbPull.addScaledVector(F.r, (_cbRP.x - _cbR0.x) * k).addScaledVector(F.u, (_cbRP.y - _cbR0.y) * k)
+           .addScaledVector(F.f, (_cbRP.d - _cbR0.d) * k);
+    ballMesh.position.add(_cbPull);
+  }
+}
 
 yield;
 // fuoco attorno alla palla (SUNNY SHOT) — motore in 05i-fire-fx.js.
@@ -28829,7 +28961,7 @@ if (devDragonEl) devDragonEl.addEventListener("click", (e) => {
     if (level.current === medieval) window.devMedievalBoss(true);
   }, 100);
 });
-/* DEV 🏭: salta direttamente nella CATENA DI MONTAGGIO (20d-level-factory.js). */
+/* DEV 🏭: salta direttamente nella FABBRICA (20d-level-factory.js). */
 const devFactoryEl = document.getElementById("devjump-factory");
 if (devFactoryEl) devFactoryEl.addEventListener("click", (e) => {
   e.stopPropagation();
@@ -28837,7 +28969,14 @@ if (devFactoryEl) devFactoryEl.addEventListener("click", (e) => {
   runTransition(() => {
     if (!game.hasTrunk) window.grantTrunk({ silent: true });   // come arrivandoci dal medioevo, che lo dà in premio
     switchLevel(factoryLevel);
-  }, "CATENA DI MONTAGGIO");
+  }, "FABBRICA");
+});
+/* DEV 🎰: salta direttamente nel CASINÒ (20e-level-casino.js), bozza ancora fuori dal percorso. */
+const devCasinoEl = document.getElementById("devjump-casino");
+if (devCasinoEl) devCasinoEl.addEventListener("click", (e) => {
+  e.stopPropagation();
+  if (level.transitioning || level.current === casinoLevel) return;
+  runTransition(() => switchLevel(casinoLevel), "CASINO");
 });
 const devPointsEl = document.getElementById("devjump-points");
 if (devPointsEl) devPointsEl.addEventListener("click", (e) => {
@@ -29247,7 +29386,7 @@ function addTrunkCharge() {
   }
   if (game.trunkWarmupTimer >= WARMUP_FILL_SECS) refreshTrunkHud();
 }
-/* Carica PIENA subito, spento e pronto da toccare (catena di montaggio, 20d). */
+/* Carica PIENA subito, spento e pronto da toccare (fabbrica, 20d). */
 function fillTrunkCharge() {
   if (!game.hasTrunk) return;
   game.trunkWarmupTimer = WARMUP_FILL_SECS;
@@ -29644,7 +29783,7 @@ function aimCamera() {
 const SLING_PITCH_UP = 1.30;
 const SLING_PITCH_DN = 1.40;
 function viewPitchClamp(p) {
-  if (slingFollowsView()) return Math.max(-SLING_PITCH_DN, Math.min(SLING_PITCH_UP, p));
+  if (slingFollowsView() || combatActive()) return Math.max(-SLING_PITCH_DN, Math.min(SLING_PITCH_UP, p));
   return Math.max(-AIM_EL_MAX, Math.min(handsPitchUpMax(), p));
 }
 
@@ -29754,6 +29893,8 @@ function onUp(e) {
     // MAZZAFIONDA: la palla vola DRITTA come un proiettile — niente gravità,
     // niente arco. La fisica salta caduta/attrito/Magnus finché è "straight".
     ball.straight = !!l.straight;
+    ball.combat = !!l.combat;       // MODALITÀ COMBATTIMENTO (09d2)
+    ball.sling = !!l.sling;         // MAZZAFIONDA: danno doppio (ballPower, 05a)
     // backspin di rilascio (vedi releaseSpin: la usa anche la linea di mira)
     {
       const w = releaseSpin(l);
@@ -29863,20 +30004,31 @@ function computeLaunch(flickOverride) {
     ? level.current.launchScale : 1;
 
   // ---- MAZZAFIONDA ACCESA: tiro DRITTO (niente gravità/arco) ----
+  // La MODALITÀ COMBATTIMENTO (09d2) tira allo stesso modo, a metà potenza e con metà dei suoi danni,
+  // ma più veloce a pari portata e con l'angolo che porta la palla sul punto del mirino (combatAim).
   // La DIREZIONE è quella del mirino, fisso al centro della visuale (09d-sling-aim):
   // si tira dove si guarda, il trascinamento della palla dà SOLO la potenza.
   // `straight` dice alla linea di mira di disegnarsi retta.
-  if (game.slingshotOn) {
-    const sd = SlingAim.shotDir(ball.x + off.x, ball.y + off.y, ball.z + off.z);
+  const combat = combatActive();
+  if (game.slingshotOn || combat) {
+    game.combatPull = 0;
+    // la palla parte da dove la mano la tiene davvero, caricata indietro (08c2): niente salto al rilascio
+    if (combat) { off.x += _cbPull.x; off.y += _cbPull.y; off.z -= _cbPull.z; }
+    let sd = SlingAim.shotDir(ball.x + off.x, ball.y + off.y, ball.z + off.z);
     // Esposti al rig mazzafionda per orientare la fionda verso il tiro (08b).
     game.aimAz = sd.az; game.aimEl = sd.el;
     if (len < 1) return { power: 0, vx: 0, vy: 0, vz: 0, ox: off.x, oy: off.y, oz: off.z };
     const downRoomS = Math.max(1, window.innerHeight - drag.startY - 6);
     const power = aimFromDrag(dx / MD, dy / (dy > 0 ? Math.min(MD, downRoomS) : MD)).power;
-    const sSpeed = (3.5 + power * Stats.launchGain()) * LV;      // stessa potenza del tiro normale (scala con POTENZA)
+    let sSpeed = (3.5 + power * (combat ? COMBAT_POWER : 1) * Stats.launchGain()) * LV;      // stessa potenza del tiro normale (scala con POTENZA)
+    game.combatPull = power;                                    // le mani caricano con la potenza vera (08c2)
+    if (combat) {
+      sd = combatAim(sd, sSpeed, ball.x + off.x, ball.y + off.y, ball.z + off.z, flickOverride === undefined);
+      sSpeed *= COMBAT_SPEED;
+    }
     const hor = sSpeed * Math.cos(sd.el);
     return { power, vx: -hor * Math.sin(sd.yaw), vy: sSpeed * Math.sin(sd.el), vz: hor * Math.cos(sd.yaw),
-             ox: off.x, oy: off.y, oz: off.z, straight: true };
+             ox: off.x, oy: off.y, oz: off.z, straight: true, combat, sling: !combat };
   }
 
   if (len < 1) { game.aimAz = 0; game.aimEl = 0; return { power: 0, vx: 0, vy: 0, vz: 0, ox: off.x, oy: off.y, oz: off.z }; }
@@ -30201,6 +30353,7 @@ function ballScreen(rest) {
     const ca = Math.cos(yaw), sa = Math.sin(yaw);
     m.set(px + ox * ca + oz * sa, BALL_START.y, pz - ox * sa + oz * ca);
     slingPitchPoint(m, px, camera.position.y, pz);   // mazzafionda: segue anche lo sguardo verticale (09d)
+    combatRestPoint(m);                              // modalità combattimento: palla tenuta indietro (09d2)
   }
   const wx = m.x, wy = m.y, wz = m.z;
   m.project(camera);
@@ -30374,7 +30527,7 @@ function mobileCamUpdate(dt) {
   const aiming = MOBILE_CAM && drag.active && !game.camMove && ball.state === "ready" && !level.transitioning;
   // Con la mazzafionda la mira È la visuale (mirino al centro, 09d): se la visuale
   // inseguisse la mira mentre carichi, il mirino scivolerebbe via dal bersaglio.
-  if (aiming && !game.slingshotOn && !jetFlying()) {   // in volo la mira la segue tutta 09e
+  if (aiming && !game.slingshotOn && !jetFlying() && !combatActive()) {   // in volo la mira la segue tutta 09e
     const k = 1 - Math.exp(-MOBILE_SHOT_EASE * dt);
     const pitchOff = Math.max(-MOBILE_SHOT_PITCH_DN,
       Math.min(MOBILE_SHOT_PITCH_UP, (game.aimEl || 0) * MOBILE_SHOT_PITCH));
@@ -30628,7 +30781,7 @@ yield;
    - Mirino a croce bianco, classico da FPS, fisso al centro dello schermo:
      non si aggancia mai a un punto del mondo. Giri lo sguardo, lui viene con te.
    - Il tiro parte dove guardi: trascinando la palla si carica SOLO la potenza.
-   - Visibile SOLO con la fionda.
+   - Visibile SOLO con la fionda e in MODALITÀ COMBATTIMENTO (09d2).
    Il punto mirato sta lungo l'asse della visuale a distanza canestro (3..25 m):
    la palla parte da sotto la camera e converge proprio lì.
    ============================================================ */
@@ -30667,8 +30820,75 @@ const SlingAim = (() => {
     return { yaw, el, az };
   }
 
+  /* COSA C'È SOTTO IL MIRINO (tiro in combattimento, 09d2): primo punto toccato
+     dalla linea di mira entro `far` metri in orizzontale, scritto in `out` (spazio three).
+     Conta quello che si vede: niente mani, palla, compagno, effetti luminosi e
+     veli trasparenti. Il suolo del livello (groundInfo) vale anche dove non c'è
+     una mesh solida (acqua). false = niente a portata. */
+  const _ray = new T.Raycaster(), _hits = [];
+  const LOOK_NEAR = 0.8;            // m: più vicino ci sono solo le mani e gli oggetti in mano
+  function solid(o) {
+    const m = Array.isArray(o.material) ? o.material[0] : o.material, g = o.geometry;
+    if (!m || !m.visible || m.colorWrite === false || m.blending === T.AdditiveBlending) return false;
+    if (m.transparent && (!m.depthWrite || m.opacity < 0.1)) return false;
+    return !g.isInstancedBufferGeometry && !!g.attributes.position && g.attributes.position.count > 0;
+  }
+  /* Personaggi con lo scheletro: triangolo per triangolo costano 30-60 ms l'uno,
+     quindi si prova la linea di mira contro le ossa (segmenti osso-genitore, con
+     uno spessore di carne che cresce con la lunghezza dell'osso). */
+  const _b0 = new T.Vector3(), _b1 = new T.Vector3(), _onRay = new T.Vector3();
+  const FLESH = 0.14, FLESH_K = 0.12, GRASS = 1000;   // m, quota della lunghezza, istanze oltre cui è erba o fogliame
+  function hitBones(o) {
+    for (const b of o.skeleton.bones) {
+      if (!b.parent || !b.parent.isBone) continue;
+      _b0.setFromMatrixPosition(b.parent.matrixWorld); _b1.setFromMatrixPosition(b.matrixWorld);
+      const r = FLESH + FLESH_K * _b0.distanceTo(_b1);
+      if (_ray.ray.distanceSqToSegment(_b0, _b1, _onRay) > r * r) continue;
+      const d = _onRay.distanceTo(_c) - r * 0.5;
+      if (d > LOOK_NEAR && d < _ray.far) _hits.push({ distance: d });
+    }
+  }
+  function gather(o) {
+    if (!o.visible || o === ballMesh || o === ballHandsGroup || o === Companion.group) return;
+    if (o.isMesh && solid(o)) {
+      if (o.isSkinnedMesh) hitBones(o);
+      else if (!(o.isInstancedMesh && o.count > GRASS)) o.raycast(_ray, _hits);
+    }
+    for (const c of o.children) gather(c);
+  }
+  function sight() {
+    camera.updateMatrixWorld();
+    _c.setFromMatrixPosition(camera.matrixWorld);
+    camera.getWorldDirection(_dir);
+  }
+  function lookPoint(far, out) {
+    sight();
+    far /= Math.max(0.2, Math.hypot(_dir.x, _dir.z));
+    let best = Infinity;
+    _ray.set(_c, _dir); _ray.near = LOOK_NEAR; _ray.far = far + 1; _ray.camera = camera;
+    _hits.length = 0;
+    gather(scene);
+    for (const h of _hits) if (h.distance < best) best = h.distance;
+    _hits.length = 0;
+    const under = (d) => _c.y + _dir.y * d < groundInfo(_c.x + _dir.x * d, -(_c.z + _dir.z * d)).y;
+    for (let d = LOOK_NEAR; d < Math.min(best, far + 1); d += 0.25) {
+      if (!under(d)) continue;
+      let lo = d - 0.25, hi = d;
+      for (let i = 0; i < 8; i++) { const m = (lo + hi) / 2; if (under(m)) hi = m; else lo = m; }
+      best = hi; break;
+    }
+    if (best > far + 1) return false;
+    out.copy(_c).addScaledVector(_dir, best);
+    return true;
+  }
+  /* Punto della linea di mira a `d` metri in orizzontale dagli occhi. */
+  function linePoint(d) {
+    sight();
+    return _tgt.copy(_c).addScaledVector(_dir, d / Math.max(0.05, Math.hypot(_dir.x, _dir.z)));
+  }
+
   function update() {
-    const show = game.slingshotOn && !game.menuOpen && !game.gameOver &&
+    const show = (game.slingshotOn || combatActive()) && !game.menuOpen && !game.gameOver &&
                  !game.invOpen && !level.transitioning;
     el.style.display = show ? "block" : "none";
     if (!show) return;
@@ -30679,7 +30899,7 @@ const SlingAim = (() => {
     }
   }
 
-  return { shotDir, update };
+  return { shotDir, lookPoint, linePoint, update };
 })();
 
 /* ============================================================
@@ -30720,6 +30940,215 @@ function slingPitchPoint(p, cx, cy, cz) {
   p.z = cz + sz + nh * fz;
   return p;
 }
+
+yield;
+/* ============================================================
+   MODALITÀ COMBATTIMENTO (2026-12-29, richiesta utente)
+   ------------------------------------------------------------
+   Il giocatore la accende e la spegne quando vuole con la PALLA
+   SONICA 3D a sinistra del pallone (#combatbtn; immagine assets/ui/palla-sonica.png,
+   fatta in Unreal: BasketVerse_Lab/Script/sonica). Accesa:
+   - la visuale è quella del tiro normale, zoom di mira compreso (09b);
+   - le mani diventano quelle di un QUARTERBACK: la destra trattiene la palla
+     indietro, la sinistra è tesa in avanti e prende la mira (08c2), con un
+     passaggio morbido (game.combatK);
+   - si mira con la visuale e il mirino al centro, come con la mazzafionda
+     (09d): trascinare la palla carica solo la potenza;
+   - il tiro è quello della mazzafionda a METÀ POTENZA (COMBAT_POWER) e con gli
+     STESSI DANNI del tiro normale (la mazzafionda fa il doppio: ballPower, 05a), più veloce a pari portata (COMBAT_SPEED) e diretto
+     al punto sotto il mirino (combatAim): la mazzafionda resta più potente;
+   - NON consuma tiri (spendShot, 01-config; scelta utente).
+   Con un altro oggetto in mano (mazzafionda, minigun, balestra, cannone, spara
+   arpioni, volo), nelle cutscene e nei tutorial la modalità resta in pausa e dopo
+   riprende com'era. Il pulsante è SEMPRE disponibile (scelta utente): in pausa resta
+   lì attenuata, sparisce solo nelle cutscene e nella sfida ONE SHOT (no-powers). Vale in ogni livello, non si salva.
+   Stato in `game`: combatOn (scelta del giocatore), combatK 0..1 (passaggio delle mani).
+   Le funzioni sono dichiarate (hoisted): 04, 08c e 09 le chiamano senza TDZ.
+   ============================================================ */
+
+/* Le mani sono occupate da un altro oggetto? */
+function combatHandsBusy() {
+  return !!(game.slingshotOn || game.minigunOn || game.crossbowOn || game.cannonMode) || jetFlying();
+}
+/* La modalità vale adesso? (accesa e non in pausa) */
+function combatActive() {
+  return !!game.combatOn && !combatHandsBusy() && !level.transitioning &&
+         !HubTutorial.active() && !HubTutorial.quiet();
+}
+/* Passaggio morbido 0..1 delle mani; si azzera subito se impugnano altro. */
+function combatEase() { const k = game.combatK; return k * k * (3 - 2 * k); }
+function combatPoseK() { return game.combatK > 0 && !combatHandsBusy() ? combatEase() : 0; }
+
+/* ---- IL SISTEMA DELLA VISUALE ----
+   Occhi del giocatore senza ondeggi e assi destra/su/avanti dello sguardo
+   (coordinate render), come cameraNormalLook (12-loop). `hh`/`hw` = mezza
+   altezza/larghezza inquadrata a 1 m: le mani si piazzano in proporzione allo
+   schermo, così stanno in quadro sia sul PC sia sul telefono in verticale. */
+const _cbF = { eye: new T.Vector3(), r: new T.Vector3(), u: new T.Vector3(), f: new T.Vector3(), yaw: 0, pitch: 0, hh: 1, hw: 1 };
+function combatFrame() {
+  const F = _cbF, cv = (level.active && level.current && level.current.camView) || null;
+  F.eye.set((cv ? cv.x : 0) + playerSpot.x,
+            1.70 + (cv ? cv.y : VIEW_LIFT) + playerSpot.y,
+            (cv ? cv.z : 0) - playerSpot.z);
+  const dx = camTargetCur.x - F.eye.x, dy = camTargetCur.y - F.eye.y, dz = camTargetCur.z - F.eye.z;
+  const yaw = (game.viewYaw || 0) + baseYaw(), ca = Math.cos(yaw), sa = Math.sin(yaw);
+  const nx = dx * ca + dz * sa, nz = -dx * sa + dz * ca;
+  F.yaw = Math.atan2(-nx, -nz);
+  F.pitch = Math.atan2(dy, Math.max(1e-6, Math.hypot(nx, nz))) + (game.viewPitch || 0);
+  const cy = Math.cos(F.yaw), sy = Math.sin(F.yaw), cp = Math.cos(F.pitch), sp = Math.sin(F.pitch);
+  F.f.set(-sy * cp, sp, -cy * cp);
+  F.r.set(cy, 0, -sy);
+  F.u.set(sy * sp, cp, cy * sp);
+  F.hh = Math.tan(viewFov(camera.aspect) * Math.PI / 360);
+  F.hw = F.hh * camera.aspect;
+  return F;
+}
+/* Punto della visuale: x in metri verso destra (mai oltre il bordo dello schermo,
+   `keep` = metri da tenere in quadro), fy = quota in frazione della mezza
+   altezza dello schermo, d = distanza dagli occhi. Scrive {x, y, d}. */
+function combatPoint(F, x, fy, d, keep, out) {
+  const lim = Math.max(0.05, F.hw * d - keep);
+  out.x = Math.max(-lim, Math.min(lim, x));
+  out.y = fy * F.hh * d;
+  out.d = d;
+  return out;
+}
+/* Palla in mano a riposo (COMBAT_POSE.rest, 08c2): a destra e in basso, tenuta indietro. */
+const COMBAT_KEEP = 0.17;                       // m fra il centro della palla e il bordo dello schermo: ci sta anche la mano
+const _cbRest = { x: 0, y: 0, d: 1 }, _cbP = new T.Vector3();
+/* Porta `p` (coordinate render, posto normale della palla in mano) verso il posto
+   della modalità combattimento, secondo il passaggio in corso. */
+function combatRestPoint(p) {
+  const k = combatPoseK();
+  if (!k) return p;
+  const F = combatFrame(), A = COMBAT_POSE.rest, R = combatPoint(F, A.x, A.fy, A.d, COMBAT_KEEP, _cbRest);
+  _cbP.copy(F.eye).addScaledVector(F.r, R.x).addScaledVector(F.u, R.y).addScaledVector(F.f, R.d);
+  return p.lerp(_cbP, k);
+}
+
+/* ---- TIRO ----
+   (2026-12-29, richiesta utente: "semplicemente il tiro della mazzafionda ma a
+   metà potenza".) Stesso lancio e stesso volo della mazzafionda (computeLaunch,
+   09-input_2; stepPhysics, 10-physics): la barra piena vale COMBAT_POWER della
+   potenza della mazzafionda.
+   VELOCITÀ (stesso giorno: "30% più veloce ma stessa portata"): velocità per
+   COMBAT_SPEED e gravità per il suo quadrato = la STESSA traiettoria, percorsa
+   prima. La gravità è costante lungo il volo, niente cali improvvisi.
+   PORTATA (stesso giorno: "+20% e più orizzontale"): gravità divisa per il
+   quadrato di COMBAT_REACH. A pari velocità il tiro in piano arriva COMBAT_REACH
+   volte più lontano e a ogni distanza la palla cala (e si alza) il 30% in meno.
+   MIRINO (stesso giorno: "deve seguire il mirino"): se quello che sta sotto il
+   mirino è a portata, l'angolo compensa il calo e la palla arriva proprio lì. */
+const COMBAT_POWER = 0.5;
+const COMBAT_SPEED = 1.3;
+const COMBAT_REACH = 1.2;
+/* La palla in volo è un tiro in combattimento? (i palloni della minigun, 08f, no) */
+function combatShot() { return ball.combat && !mgSimulating; }
+/* Quota della gravità del livello a `t` secondi dal lancio: quella ridotta della
+   mazzafionda, poi piena (combatStraightTime), sul tempo accorciato. */
+function combatGravity(t) {
+  const k = COMBAT_SPEED / COMBAT_REACH;
+  return k * k * (t * COMBAT_SPEED > combatStraightTime() ? 1 : Stats.straightGravity());
+}
+/* Secondi di volo teso (prima di COMBAT_SPEED): in proporzione alla portata, così
+   il tiro più lungo non incontra prima la gravità piena. */
+function combatStraightTime() { return Stats.straightTime() * COMBAT_REACH; }
+/* Strada in orizzontale fino a terra di un lancio a velocità `v` (prima di
+   COMBAT_SPEED) ed elevazione `el` da `h` metri: la PORTATA. */
+function combatRange(v, el, h) {
+  const g = activeGravity() / (COMBAT_REACH * COMBAT_REACH), gs = g * Stats.straightGravity(), ts = combatStraightTime();
+  const vh = v * Math.cos(el), vy = v * Math.sin(el);
+  const t = (vy + Math.sqrt(vy * vy + 2 * gs * h)) / gs;
+  if (t <= ts) return vh * t;
+  const y = h + vy * ts - gs * ts * ts / 2, w = vy - gs * ts;
+  return vh * (ts + (w + Math.sqrt(w * w + 2 * g * y)) / g);
+}
+/* Direzione del tiro { yaw, el, az } dal punto di partenza (coordinate FISICA).
+   `sd` = direzione della mazzafionda (SlingAim.shotDir), `v` = velocità prima di
+   COMBAT_SPEED. Cercare il bersaglio costa: si fa al rilascio (`fire`) e, per la
+   linea della MIRA GUIDATA, al massimo ogni COMBAT_LOOK_MS.
+   La portata è quella del tiro frontale anche guardando in basso (el0), così il
+   suolo e i nemici sotto l'orizzonte si raggiungono come gli altri. Bersaglio
+   più lontano: la palla atterra dove finisce la portata, in linea col mirino. */
+const COMBAT_LOOK_MS = 150;
+const _cbAim = { p: new T.Vector3(), hit: false, t: -1e9, range: 0 };
+function combatAim(sd, v, bx, by, bz, fire) {
+  const A = _cbAim, now = performance.now();
+  const far = Math.max(3, Math.min(25, Math.hypot(hoop.x - bx, hoop.z - bz) || 12));
+  const el0 = Math.max(sd.el, Math.atan2(camera.position.y - by, far));    // mai più corto di uno sguardo orizzontale
+  A.range = combatRange(v, el0, Math.max(0.1, by - ball.r - groundInfo(bx, bz).y));
+  if (fire || (game.aimGuideTimer > 0 && now - A.t > COMBAT_LOOK_MS)) { A.hit = SlingAim.lookPoint(A.range, A.p); A.t = now; }
+  else if (!(game.aimGuideTimer > 0)) return sd;
+  let el = el0, on = false;
+  if (A.hit) {
+    const dx = Math.hypot(A.p.x - bx, -A.p.z - bz), dy = A.p.y - by;
+    const V = v * COMBAT_SPEED, g = activeGravity() * combatGravity(0), q = V * V * V * V - g * (g * dx * dx + 2 * dy * V * V);
+    if (dx > 0.3 && dx <= A.range && q >= 0) {
+      const e = Math.atan((V * V - Math.sqrt(q)) / (g * dx));          // delle due parabole, la più tesa
+      if (dx / (V * Math.cos(e)) * COMBAT_SPEED <= combatStraightTime()) { el = e; on = true; }
+    }
+  }
+  const p = on ? A.p : SlingAim.linePoint(A.range);
+  const yaw = Math.atan2(-(p.x - bx), -p.z - bz), az = yaw - shotViewYaw() - baseYaw();
+  A.on = on;
+  return { yaw, el, az: Math.atan2(Math.sin(az), Math.cos(az)) };
+}
+
+/* ---- ACCESO / SPENTO ---- */
+function setCombat(on) {
+  if (!!on === !!game.combatOn) return;
+  if (drag.active && !game.camMove) shotCancel();   // tiro in caricamento: si annulla, non cambia tipo a metà
+  game.combatOn = !!on;
+}
+
+const CombatMode = (() => {
+  const EASE_T = 0.35;                 // s del passaggio delle mani
+  const btn = document.getElementById("combatbtn");
+  let state = "";
+  if (btn) btn.querySelector("img").src = "ui/palla-sonica.png?h=5e80436a0f";
+  if (btn) btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    AudioFX.init(); AudioFX.resume();
+    if (level.transitioning) return;
+    // dialogo o domanda sopra il pulsante: il tocco è suo (onDown salta i pulsanti, 09-input_2)
+    if (e.detail && Subtitles.tap({ x: e.clientX, y: e.clientY })) return;
+    setCombat(!game.combatOn);
+  });
+
+  /* Pulsante a sinistra del pallone in mano (visuale dritta), alla sua altezza.
+     Raggio e quota in pixel come li vede la camera; 1,5 raggi lasciano fuori
+     anche la mano. Schermo stretto: più piccolo e più vicino alla palla, ma mai
+     sopra (1,17 = palla ingrandita dallo zoom di mira), per finire il meno
+     possibile sulla barra del tiro (BAR px dal bordo sinistro). */
+  const SIZE = 62, SIZE_MIN = 46, BAR = 116;
+  function place() {
+    if (!btn) return;
+    const W = window.innerWidth, H = window.innerHeight;
+    const px = H / 2 / Math.tan(baseFov(W / H) * Math.PI / 360) / BALL_HOME.z;   // pixel per metro alla distanza della palla
+    const r = ball.r * px;
+    const free = W / 2 - BAR, bx = Math.max(r * 1.17 + 4, Math.min(r * 1.5 + 8, free - SIZE));
+    btn.style.setProperty("--bx", bx.toFixed(1) + "px");
+    btn.style.setProperty("--w", Math.max(SIZE_MIN, Math.min(SIZE, H * 0.17, free - bx)).toFixed(1) + "px");
+    btn.style.setProperty("--by", (H / 2 - (VIEW_EYE_Y - BALL_HOME.y) * px).toFixed(1) + "px");
+  }
+  place();
+  window.addEventListener("resize", place);
+
+  // dal loop, prima della palla a riposo; dt in secondi veri (come lo sguardo)
+  function update(dt) {
+    const to = combatActive() ? 1 : 0, step = dt / EASE_T;
+    // si ferma ESATTAMENTE su `to`: superandolo anche di poco le mani tremerebbero a ogni frame
+    game.combatK = to ? Math.min(1, game.combatK + step) : Math.max(0, game.combatK - step);
+    if (!btn) return;
+    const st = (level.transitioning ? "off " : "") + (game.combatOn ? "on " : "") +
+               (combatHandsBusy() || HubTutorial.active() || HubTutorial.quiet() ? "wait" : "");
+    if (st === state) return;
+    state = st;
+    btn.className = st.trim();
+    btn.setAttribute("aria-pressed", String(!!game.combatOn));
+  }
+  return { update };
+})();
 
 yield;
 /* ============================================================
@@ -31466,7 +31895,7 @@ function stepPhysics(dt) {
   // sicurezza: un proiettile mirato in alto che non tocca nulla ricadrebbe
   // mai (niente gravità). Dopo un po' di volo la gravità riprende comunque,
   // così il tiro mancato torna a terra e si resetta.
-  if (ball.straight && game.shotTime > Stats.straightTime()) ball.straight = false;   // GITTATA: volo dritto più lungo
+  if (ball.straight && !combatShot() && game.shotTime > Stats.straightTime()) ball.straight = false;   // GITTATA: volo dritto più lungo
 
   // MAZZAFIONDA: volo quasi rettilineo come un proiettile. Finché `ball.straight`
   // è attivo saltiamo attrito dell'aria e Magnus e la velocità resta quella di
@@ -31480,7 +31909,7 @@ function stepPhysics(dt) {
     // In questo caso combinato la gravità complessiva è ridotta del 25% (× 0.75).
     const stoneCombo = stoneActive();
     const gMul = stoneCombo ? 0.75 : 1;
-    ball.vy -= activeGravity() * Stats.straightGravity() * dt * gMul;   // GITTATA: la palla dritta "porta" di più (vedi 01b-stats)
+    ball.vy -= activeGravity() * (combatShot() ? combatGravity(game.shotTime) : Stats.straightGravity()) * dt * gMul;   // GITTATA: la palla dritta "porta" di più (vedi 01b-stats)
     if (stoneCombo) {
       game.stoneGravityRamp = stoneRampStep(game.stoneGravityRamp, ball.vy, dt);
       ball.vy -= activeGravity() * (STONE_GRAVITY_MULT - 1) * game.stoneGravityRamp * dt * gMul;
@@ -31896,12 +32325,12 @@ function predictPath(x, y, z, vx, vy, vz, st, stopOnRim) {
   const rimMin = b.r + hoop.tubeR;
   const steps = Math.ceil(PREDICT_T_MAX / dt);
   for (let i = 0; i < steps; i++) {
-    if (straight && t > straightT) straight = false;
+    if (straight && !st.combat && t > straightT) straight = false;
     t += dt;
     if (straight) {
       // mazzafionda: gravità ridotta, niente attrito/Magnus (vedi stepPhysics)
       const gMul = stone ? 0.75 : 1;
-      b.vy -= gPred * Stats.straightGravity() * dt * gMul;
+      b.vy -= gPred * (st.combat ? combatGravity(t - dt) : Stats.straightGravity()) * dt * gMul;
       if (stone) {
         stoneRamp = stoneRampStep(stoneRamp, b.vy, dt);
         b.vy -= gPred * (STONE_GRAVITY_MULT - 1) * stoneRamp * dt * gMul;
@@ -32084,7 +32513,7 @@ function showAimLine(mesh, l, reach, count, t) {
   if (l.straight) {
     const len = 3 * (0.55 + l.power * 0.9);
     const st = releaseSpin(l);
-    st.straight = true; st.t = 0;
+    st.straight = true; st.t = 0; st.combat = l.combat;
     predictPath(ox, oy, oz, l.vx, l.vy, l.vz, st, true);
     drawDashes(mesh, predictPts, ball.r + 0.04, len, len * 0.35, bright, t);
     return null;
@@ -32173,7 +32602,7 @@ function updateAimHelpers(t) {
   } else if (ball.state === "flying" && !ball.scored) {
     const res = predictPath(ball.x, ball.y, ball.z, ball.vx, ball.vy, ball.vz, {
       wx: ball.wx, wy: ball.wy, wz: ball.wz,
-      straight: ball.straight, t: game.shotTime, ramp: game.stoneGravityRamp,
+      straight: ball.straight, combat: ball.combat, t: game.shotTime, ramp: game.stoneGravityRamp,
     }, false);
     placeReticle(res, t);
   } else {
@@ -35041,7 +35470,7 @@ yield;
      sulla balena, si stacca da lei e poi ci torna;
    - spazio e arena 1vs1: DA DECIDERE. Altrove l'abilità c'è solo dove il livello
      dichiara `substBounds` (pavimento libero, come la NINJA, 13b) e non `kitOff`
-     (catena di montaggio: Stakanov lì non è ancora deciso).
+     (fabbrica: Stakanov lì non è ancora deciso).
 
    Si carica e si attiva come le altre palle (10c: canestri e tempo in mano, tocco
    sullo sprite sopra la barra del tiro, 10e).
@@ -38528,7 +38957,7 @@ yield;
      · tempo di gioco e data dell'ultimo salvataggio (per la scheda);
      · il LIVELLO in cui si trovava il giocatore (levelId).
    La run si riprende nel livello in cui era stata lasciata (giardino,
-   mare, techno, spazio, medioevo, catena di montaggio), ripartendo dall'INIZIO di quel
+   mare, techno, spazio, medioevo, fabbrica), ripartendo dall'INIZIO di quel
    livello: i progressi interni (canestri verso il 5°, boss a metà) si
    perdono, i tiri spesi no. Negozio, garage e livelli già vinti
    (salvataggio caduto durante il ritorno da campione) → hub.
@@ -38616,7 +39045,7 @@ const SaveSlots = (function () {
 
   /* Livello in cui riprendere la run salvata (null = resta nell'hub).
      Livello già vinto (salvataggio caduto durante l'uscita da campione): si va
-     dove porta la vittoria — mare → techno → medioevo → catena di montaggio
+     dove porta la vittoria — mare → techno → medioevo → fabbrica
      (15e-boat-kraken, 20x, 20b); dall'hub questi ultimi tre non si raggiungono. */
   const WIN_NEXT = { whale: "techno", techno: "medieval", medieval: "factory" };
   function resumeLevel(r) {
@@ -38644,7 +39073,7 @@ const SaveSlots = (function () {
     game.hasStoneBall = !!it.stone;
     game.hasMinigun = !!it.minigun;
     game.hasTrunk = !!it.trunk;
-    game.slingshotOn = game.stoneBallOn = game.minigunOn = game.trunkOn = false;
+    game.slingshotOn = game.stoneBallOn = game.minigunOn = game.trunkOn = game.combatOn = false;
     game.slingActiveTimer = game.stoneActiveTimer = game.minigunActiveTimer = game.trunkActiveTimer = 0;
     game.warmupTimer = num(ch.sling, 0, WARMUP_FILL_SECS);
     game.stoneWarmupTimer = num(ch.stone, 0, WARMUP_FILL_SECS);
@@ -41238,6 +41667,7 @@ function loop(now) {
   // resta dove l'hai lasciata e diventa la nuova base (camBaseYaw).
   // Doppio clic/tocco → base sul canestro (mobileCamHomeYaw, 09b), il ritorno lo fa il blocco qui sotto.
   mobileCamUpdate(realDt);   // sguardo a trascinamento (+ zoom di mira solo su telefono)
+  CombatMode.update(realDt);   // modalità combattimento: mani che passano da una posa all'altra (09d2)
   // Fionda riposta (scaduta, spenta o ceduta alla minigun) con lo sguardo oltre il
   // cono normale: la base torna dentro, così le mani a coppa restano in quadro.
   // Verso l'alto il tetto è il blocco delle mani (handsPitchUpMax, 09-input_2).
@@ -41298,6 +41728,11 @@ function loop(now) {
       _slRest.set(ball.x, ball.y, -ball.z);
       slingPitchPoint(_slRest, camera.position.x + playerSpot.x - _camSpot.x, camera.position.y,
                       camera.position.z - (playerSpot.z - _camSpot.z));
+      ball.x = _slRest.x; ball.y = _slRest.y; ball.z = -_slRest.z;
+    }
+    // MODALITÀ COMBATTIMENTO: palla tenuta indietro a destra, ferma nella visuale (09d2)
+    if (game.combatK > 0) {
+      combatRestPoint(_slRest.set(ball.x, ball.y, -ball.z));
       ball.x = _slRest.x; ball.y = _slRest.y; ball.z = -_slRest.z;
     }
   }
@@ -41771,7 +42206,7 @@ function shopPortalHere() {
 
 function openShopPortal() {
   if (shopPortal.alive || !shopPortalHere()) return;
-  if (level.current.noShopPortal && level.current.noShopPortal()) return;   // posto troppo stretto (ufficio della catena di montaggio): aspetta
+  if (level.current.noShopPortal && level.current.noShopPortal()) return;   // posto troppo stretto (ufficio della fabbrica): aspetta
   // davanti al giocatore, spostato di lato per non stare sulla traiettoria dei
   // tiri: a sinistra, oppure a destra se a sinistra non c'è posto (zona del parquet
   // dell'hub, shopPortalX = pareti del livello) o ci passa la linea verso il canestro.
@@ -42553,7 +42988,7 @@ yield;
    ingrandisce, così resta visibile e facile da prendere. Non esce mai dalla
    zona calpestabile del livello (substBounds) e segue la quota del terreno
    (prato del medioevo). Mentre lo si tiene smette di lampeggiare.
-   STANZA A POSTO UNICO (utente 2026-12-27, ufficio della catena di montaggio): se
+   STANZA A POSTO UNICO (utente 2026-12-27, ufficio della fabbrica): se
    il livello dichiara substRoom(ox, oz, x, z) e il dito punta lì dentro, il
    segnalino ci entra subito e sta solo nel punto che restituisce { x, z, yaw }.
 
@@ -49806,7 +50241,7 @@ const boatLevel = (function () {
       if (ball.state === "flying") { flyingMineMesh.visible = false; return; }
       // in modalità cannone le mani del tiro sono nascoste: la mina aspetta
       flyingMineMesh.visible = !game.cannonMode;
-      flyingMineMesh.position.set(ball.x, ball.y, -ball.z);
+      flyingMineMesh.position.set(ball.x, ball.y, -ball.z).add(_cbPull);   // modalità combattimento: segue la mano che carica (08c2)
       flyingMineMesh.scale.setScalar(0.5);   // metà dimensione in mano
       flyingMineMesh.rotation.set(0, 0, 0);  // statica come la palla
       ballMesh.visible = false;
@@ -51066,7 +51501,7 @@ const boatLevel = (function () {
   function ballHitKraken() {
     const fx = finale.krakenFx;
     if (fx.hitCD > 0 || !finale.shown || finale.krakenHP <= 0) return;
-    if (krakenHit(KRAKEN_BALL_DMG) > 0) BallDamage.flinch(fx, giantOcto);
+    if (krakenHit(KRAKEN_BALL_DMG * ballPower()) > 0) BallDamage.flinch(fx, giantOcto);
   }
 
 /* ▼ continua in 15e-boat-kraken_2.js */
@@ -58528,6 +58963,8 @@ const shopLevel = (function () {
     L.stone = !!game.stoneBallOn; L.stoneT = game.stoneActiveTimer;
     L.gun = !!game.minigunOn;     L.gunT = game.minigunActiveTimer;
     L.trunk = !!game.trunkOn;     L.trunkT = game.trunkActiveTimer;
+    L.combat = !!game.combatOn;
+    setCombat(false);                      // modalità combattimento (09d2)
     if (L.gun) setMinigun(false);
     if (L.sling) setSlingshot(false);
     if (L.stone) setStoneBall(false);
@@ -58549,6 +58986,7 @@ const shopLevel = (function () {
     game.tripleHoopTimer = Math.max(game.tripleHoopTimer, L.triple);
     // un oggetto a tempo scaduto durante la sfida resta spento (timer > 0 → 0);
     // con timer 0 già prima (tasti dev, senza scadenza) torna acceso
+    if (L.combat) setCombat(true);
     const alive = (was, now) => !(was > 0 && now <= 0);
     if (L.stone && alive(L.stoneT, game.stoneActiveTimer)) setStoneBall(true);
     if (L.trunk && alive(L.trunkT, game.trunkActiveTimer)) setTrunk(true);
@@ -71883,10 +72321,10 @@ const medievalLevel = (function () {
     setPhase("takeoff", TAKEOFF_T);
   }
 
-  // colpito: 1 (testa 2). Se stava caricando il fuoco resta stordito e il soffio salta
-  function dragonHit(head) {
+  // colpito: 1 (testa 2) per `power`, la forza del tiro di palla (ballPower, 05a). Se stava caricando il fuoco resta stordito e il soffio salta
+  function dragonHit(head, power = 1) {
     const B = bossArena;
-    B.hp = Math.max(0, B.hp - (head ? 2 : 1));
+    B.hp = Math.max(0, B.hp - (head ? 2 : 1) * power);
     B.barFlash = 0.3;
     drawBossBar();
     AudioFX.playBoard(1);
@@ -72244,7 +72682,7 @@ const medievalLevel = (function () {
     for (const h of B.hits) {
       if (!BallDamage.contact(ball, h.p.x, h.p.y, -h.p.z, 0, 0, 0, h.r, 0.4, _bc)) continue;
       // un tiro vale un colpo solo, e solo finché non tocca il prato
-      if (shotLive && _bc.vn < -0.5 && B.fx.hitCD <= 0) { shotLive = false; dragonHit(h.part === 2); }
+      if (shotLive && _bc.vn < -0.5 && B.fx.hitCD <= 0) { shotLive = false; dragonHit(h.part === 2, ballPower()); }
       break;
     }
   }
@@ -72986,7 +73424,7 @@ const medievalLevel = (function () {
   }
 
   /* PREMIO DEL LIVELLO: il NINJA (passamontagna, 08k4). Stessa schermata
-     della mazzafionda del mare; finita, il livello è vinto e si va alla catena di montaggio (20d). */
+     della mazzafionda del mare; finita, il livello è vinto e si va alla fabbrica (20d). */
   function startPrize() {
     bossArena.prizeT = 0;
     level.transitioning = true;        // niente tiri, portali o game over sotto la schermata
@@ -73002,7 +73440,7 @@ const medievalLevel = (function () {
     B.prizeT = -1;
     ItemShowcase.close();
     level.transitioning = false;       // runTransition parte solo a input sbloccato
-    completeLevel(factoryLevel);       // intermezzo: la catena di montaggio (20d)
+    completeLevel(factoryLevel);       // intermezzo: la fabbrica (20d)
   }
   // uscita dal livello a schermata aperta (menù, tasti dev)
   function clearPrize() {
@@ -74305,7 +74743,7 @@ const medievalLevel = (function () {
 
 yield;
 /* ============================================================
-   LIVELLO: CATENA DI MONTAGGIO — intermezzo dopo il medioevo
+   LIVELLO: FABBRICA — intermezzo dopo il medioevo
    ------------------------------------------------------------
    LIVELLO DEFINITIVO (2026-12-26): misure e gioco sono qui; la grafica sta in
      20d2 materiali e pezzi base   20d3 capannone, nastri, macchine, attrezzi
@@ -74328,9 +74766,11 @@ yield;
    NINJA (utente, 2026-12-26): entrando qui è già CARICO; si usa sul pavimento
    davanti al nastro centrale (SUBST_BOUNDS) e DENTRO l'ufficio, dove il segnalino
    entra appena il dito passa la vetrata e sta in un solo punto, davanti ai tasti
-   (OFFICE_SPOT, utente 2026-12-27): da lì la palla rimbalza su vetro, muri e console,
-   non esce. Da lì si premono i tasti: STOP ferma nastro centrale e canestro dove
-   sono, START li fa ripartire. Si riparte in moto a ogni ingresso nel livello.
+   (OFFICE_SPOT, utente 2026-12-27). Da lì si premono i tasti: STOP ferma nastro
+   centrale e canestro dove sono, START li fa ripartire. Si riparte in moto a ogni
+   ingresso nel livello.
+   SENZA NINJA (utente 2026-12-29): l'ufficio non ha il tetto e i tasti guardano in su;
+   la palla che li colpisce li preme, da ovunque sia tirata (scomodo: a campana sopra il vetro).
 
    Manopole: HOOP_SPEED (velocità e verso del canestro), HOOP_Z, MOUTH, LINES.
    Prova headless: FABBRICA=1 node tools/smoke-headless.cjs 0 src
@@ -74564,7 +75004,7 @@ const factoryLevel = (function () {
     hoopGroup.position.x = hoopX;
   }
 
-  /* ---------- tasti START e STOP: si premono solo da dentro l'ufficio ---------- */
+  /* ---------- tasti START e STOP: col dito solo da dentro l'ufficio, con la palla da ovunque ---------- */
   function buttonTouch(p) {                      // il pallone in mano sta davanti: lì vince lui
     if (!inOffice(playerSpot.x, 0, playerSpot.z)) return "no";
     const s = ballScreen();
@@ -74580,11 +75020,11 @@ const factoryLevel = (function () {
   }
 
   /* ---------- palla ---------- */
-  const BOUNCE = 0.5;
-  // scatola piena: la palla esce dalla faccia più vicina e rimbalza
+  const BOUNCE = 0.5, PRESS_V = 0.4;               // PRESS_V: m/s, urto minimo che preme un tasto (una palla ferma sopra non lo ripreme)
+  // scatola piena: la palla esce dalla faccia più vicina e rimbalza. Torna la velocità dell'urto (0 = nessuno)
   function hitBox(x0, x1, y0, y1, z0, z1) {
     const r = ball.r;
-    if (ball.x < x0 - r || ball.x > x1 + r || ball.y < y0 - r || ball.y > y1 + r || ball.z < z0 - r || ball.z > z1 + r) return;
+    if (ball.x < x0 - r || ball.x > x1 + r || ball.y < y0 - r || ball.y > y1 + r || ball.z < z0 - r || ball.z > z1 + r) return 0;
     const d = [ball.x - x0 + r, x1 + r - ball.x, y1 + r - ball.y, ball.z - z0 + r, z1 + r - ball.z];
     const k = d.indexOf(Math.min(...d));
     let vn = 0;
@@ -74594,6 +75034,7 @@ const factoryLevel = (function () {
     else if (k === 3) { ball.z = z0 - r; vn = ball.vz; if (vn > 0) ball.vz = -vn * BOUNCE; }
     else { ball.z = z1 + r; vn = -ball.vz; if (vn > 0) ball.vz = vn * BOUNCE; }
     if (vn > 0.5) AudioFX.playBounce(Math.min(0.8, vn / 8));
+    return Math.max(0, vn);
   }
   // scatola girata (arredi dell'ufficio): la palla passa nel suo riquadro e torna
   function hitTurned({ x, z, ry, box }) {
@@ -74604,23 +75045,11 @@ const factoryLevel = (function () {
     };
     [ball.x, ball.z] = turn(ball.x - x, ball.z - z, 1);
     [ball.vx, ball.vz] = turn(ball.vx, ball.vz, 1);
-    hitBox(...box);
+    const vn = hitBox(...box);
     back();
+    return vn;
   }
   const inOffice = (x, y, z) => x > OFFICE.x && x < ROOM.x && z > OFFICE.z0 && z < OFFICE.z1 && y < OFFICE.h;
-  // palla tirata da dentro l'ufficio: vetro, muri e soffitto la tengono dentro
-  function collideInside() {
-    const r = ball.r, O = OFFICE;
-    for (const [k, lo, hi] of [["x", O.x, ROOM.x - 0.05], ["y", -9, O.h - 0.07], ["z", O.z0 + 0.12, O.z1 - 0.12]]) {
-      const v = "v" + k, s = ball[k] < lo + r ? 1 : ball[k] > hi - r ? -1 : 0;
-      if (!s) continue;
-      ball[k] = s > 0 ? lo + r : hi - r;
-      const vn = -ball[v] * s;
-      if (vn > 0) ball[v] = s * vn * BOUNCE;
-      if (vn > 0.5) AudioFX.playBounce(Math.min(0.8, vn / 8));
-    }
-    for (const b of office.solids) hitTurned(b);
-  }
   function collideBall() {
     const r = ball.r, R = ROOM;
     if (ball.x < -R.x + r) { ball.x = -R.x + r; if (ball.vx < 0) ball.vx *= -BOUNCE; }
@@ -74628,11 +75057,11 @@ const factoryLevel = (function () {
     if (ball.z < R.zNear + r) { ball.z = R.zNear + r; if (ball.vz < 0) ball.vz *= -BOUNCE; }
     if (ball.z > R.zFar - r) { ball.z = R.zFar - r; if (ball.vz > 0) ball.vz *= -BOUNCE; }
     if (ball.y > R.h - r) { ball.y = R.h - r; if (ball.vy > 0) ball.vy *= -BOUNCE; }
-    if (inOffice(ball.x, ball.y, ball.z)) { collideInside(); return; }
     if (ball.inNet) return;                      // nella retina la tiene il canestro, anche mentre entra nel tunnel
     hitBox(MOUTH, R.x, 0, TUNNEL.h, TUNNEL.z0, TUNNEL.z1);
     hitBox(-R.x, -MOUTH, 0, TUNNEL.h, TUNNEL.z0, TUNNEL.z1);
-    hitBox(OFFICE.x, R.x, 0, OFFICE.h + 0.15, OFFICE.z0, OFFICE.z1);
+    if (ball.x > OFFICE.x - 1 && ball.z < OFFICE.z1 + 1 && ball.y < OFFICE.h + r)   // ufficio, aperto in alto: pareti, arredi, tasti
+      for (const b of office.solids) if (hitTurned(b) > PRESS_V && b.button) pressButton(b.button);
     for (const b of solids) hitBox(...b);        // scaffale e banco a sinistra
     // fianchi del nastro centrale (il piano è groundAt)
     if (ball.y < MAIN.y) hitBox(-MOUTH, MOUTH, -1, MAIN.y, MAIN.z0, MAIN.z1);
@@ -74714,7 +75143,7 @@ const factoryLevel = (function () {
   }
 
   const SUBST_BOUNDS = [-10.5, OFFICE.x - 1, 0.3, 4.6];  // NINJA: a destra si ferma prima della vetrata; in avanti fin dove la palla in mano (1,25 m avanti) non entra nei tunnel
-  const OFFICE_SPOT = { x: 7.64, z: 3.02, yaw: -0.39 };  // unico posto dell'ufficio: davanti ai tasti, rivolto alla console
+  const OFFICE_SPOT = { x: 7.62, z: 2.80, yaw: -0.775 };  // unico posto dell'ufficio: davanti ai tasti, rivolto in mezzo ai due
   // segnalino (13b1): la linea dall'occhio (ox, oz) al punto del dito passa il limite destro all'altezza dell'ufficio? Allora è dentro
   function substRoom(ox, oz, x, z) {
     const X = SUBST_BOUNDS[1];
@@ -74723,7 +75152,7 @@ const factoryLevel = (function () {
   }
   const mod = { id: "factory", enter, exit, update, groundAt, collideBall, camView: CAM_VIEW,
                 shopPortalX: [-ROOM.x + 1.6, OFFICE.x - 1.6],   // portale $ (13-portal): mai dentro le pareti
-                get debug() { return { items, workers, world, sleeper, office, solids, OFFICE, HIDDEN, MOUTH, HOOP_Z, belt: MAIN.y, running, spot: OFFICE_SPOT }; },   // sola lettura (test headless)
+                get debug() { return { items, workers, world, sleeper, office, solids, OFFICE, HIDDEN, MOUTH, HOOP_Z, belt: MAIN.y, running, spot: OFFICE_SPOT, press: pressButton }; },   // per i test headless
                 noShopPortal: () => inOffice(playerSpot.x, 0, playerSpot.z),   // il $ non ci sta: compare appena si esce
                 substRoom,
                 substBounds: SUBST_BOUNDS, kitOff: true,      // sì NINJA, no abilità di Stakanov (10d3)
@@ -74734,7 +75163,7 @@ const factoryLevel = (function () {
 
 yield;
 /* ============================================================
-   CATENA DI MONTAGGIO — materiali, disegni e pezzi base della fabbrica
+   FABBRICA — materiali, disegni e pezzi base
    ------------------------------------------------------------
    Usato da 20d3 (capannone e macchine), 20d4 (ufficio) e 20d-level-factory.
    Standard grafico del progetto (05h2): superfici cotte UNA volta sulla GPU
@@ -75053,7 +75482,7 @@ const FactoryKit = (function () {
 
 yield;
 /* ============================================================
-   CATENA DI MONTAGGIO — capannone, nastri, macchine
+   FABBRICA — capannone, nastri, macchine
    ------------------------------------------------------------
    Tutto ciò che non è gioco: involucro (lamiera, blocchetti, travi, lampade,
    condotti), i due macchinari-tunnel, i telai dei nastri, la parete di fondo,
@@ -75628,22 +76057,24 @@ const FactoryHall = (function () {
 
 yield;
 /* ============================================================
-   CATENA DI MONTAGGIO — l'ufficio dietro la vetrata
+   FABBRICA — l'ufficio dietro la vetrata
    ------------------------------------------------------------
    A destra del giocatore. Dentro, un operaio (20d5) dorme sulla sedia con le
    gambe sulla console, che ha due tasti grandi: STOP ferma il nastro centrale col
    canestro dov'è, START lo fa ripartire (utente 2026-12-27; li collega 20d-level-factory).
-   Pareti, tetto e telaio non fanno ombra: dentro resta chiaro.
+   TETTO APERTO e tasti rivolti in su, su due colonnine separate (utente 2026-12-29):
+   una palla lanciata a campana sopra la vetrata li può premere cadendoci sopra.
+   Pareti e telaio non fanno ombra: dentro resta chiaro.
 
    Col NINJA ci si entra, in un solo punto: davanti ai tasti (OFFICE_SPOT, 20d-level-factory).
 
-   FactoryOffice.build(K, world, D) → { set, panel, solids, buttons }
+   FactoryOffice.build(K, world, D) → { set, solids, buttons }
      set    gruppo di sedia, console e operaio: origine a terra sotto la sedia,
             davanti = -z (z fisica positiva), vetrata dalla parte di -x
-     panel  pannello dei tasti
-     buttons { start, stop }: { cap, hit, press(), update(dt) }; hit = riquadro invisibile da toccare
-     solids console, pannello e schedari per la palla: { x, z, ry, box }, x e z fisiche del
-            perno, ry il suo giro, box [x0, x1, y0, y1, z0, z1] nel suo riquadro
+     buttons { start, stop }: { cap, hit, label, press(), update(dt) }; hit = riquadro invisibile da toccare
+     solids pareti, console, colonnine, tasti e schedari per la palla: { x, z, ry, box, button },
+            x e z fisiche del perno, ry il suo giro, box [x0, x1, y0, y1, z0, z1] nel suo
+            riquadro; button = nome del tasto che la palla preme colpendolo
    ============================================================ */
 const FactoryOffice = (function () {
   const FRAME = 0x333c46, WALL = 0xcfd2cf, DARK = 0x23282e, GREY = 0x8a949c, STEEL = 0xffffff, TOP = 0x3b444d, BODY = 0x6d7a86;
@@ -75661,13 +76092,8 @@ const FactoryOffice = (function () {
       K.box("paint", 0x5d7f93, a, b, 0.02, 0.95, c, d, 0.004);                             // zoccolo colorato
       K.box("paint", FRAME, a, b, 0.95, 0.98, c, d, 0.004);
     }
-    // tetto con il bordo, e sopra il condizionatore e due scatoloni dimenticati
-    K.box("paint", FRAME, O.x - 0.07, X1, O.h, O.h + 0.15, O.z0 - 0.02, O.z1, 0.02);
-    K.box("paint", 0xd4d8d9, 8.4, 9.6, O.h + 0.17, O.h + 0.82, 3.0, 3.8, 0.03);
-    K.cyl("plain", DARK, 9.0, O.h + 0.5, 2.995, 0.25, 0.02, "z", 24);
-    for (let i = 0; i < 4; i++) K.put("steel", new T.TorusGeometry(0.07 + i * 0.055, 0.005, 4, 24), STEEL, 9.0, O.h + 0.5, -2.98);
-    K.pipe("steel", STEEL, [[9.6, O.h + 0.6, 3.4], [10.6, O.h + 0.6, 3.4], [10.6, 6.1, 3.4]], 0.06);
-    D.crates.push([7.75, O.h + 0.37, 5.1, 0.6, 0.42, 0.5, 0.2, 0], [7.7, O.h + 0.33, 4.3, 0.5, 0.34, 0.44, -0.3, 0]);
+    // tetto aperto: solo una cimasa sul muro di destra, dove poggiano le colonne del capannone
+    K.box("paint", FRAME, X1 - 0.24, X1, O.h, O.h + 0.16, O.z0, O.z1, 0.012);
 
     // telaio della vetrata
     K.box("paint", FRAME, O.x - 0.05, O.x + 0.05, 0, 0.25, O.z0, O.z1, 0.012);
@@ -75676,9 +76102,9 @@ const FactoryOffice = (function () {
     for (const y of [0.25, O.h - 0.212]) K.box("rubber", 0xffffff, O.x - 0.016, O.x + 0.016, y, y + 0.012, O.z0 + 0.12, O.z1 - 0.12, 0);   // guarnizioni
     K.box("hazard", 0xffffff, O.x - 0.062, O.x - 0.048, 0.02, 0.14, O.z0 + 0.02, O.z1 - 0.02, 0.004);
 
-    // luce: pannello a soffitto e veneziana raccolta
-    K.box("plain", 0xe8eaea, 8.2, 10.6, O.h - 0.06, O.h - 0.005, 2.9, 3.5, 0.01);
-    K.box("glow", LED, 8.26, 10.54, O.h - 0.066, O.h - 0.058, 2.96, 3.44, 0);
+    // luce: barra sulla parete di fondo e veneziana raccolta
+    K.box("plain", 0xe8eaea, 8.2, 10.6, O.h - 0.2, O.h - 0.1, zi - 0.16, zi, 0.01);
+    K.box("glow", LED, 8.26, 10.54, O.h - 0.206, O.h - 0.198, zi - 0.14, zi - 0.03, 0);
     for (let i = 0; i < 9; i++) K.box("plain", 0xb9c0c2, O.x + 0.07, O.x + 0.13, O.h - 0.215 - i * 0.017, O.h - 0.205 - i * 0.017, 1.8, 5.0, 0);
 
     // parete di fondo: monitor delle telecamere, orologio, lavagna, schedari
@@ -75728,11 +76154,13 @@ const FactoryOffice = (function () {
     world.add(l);
   }
 
-  /* ---------- sedia, console e pannello dei tasti ---------- */
+  /* ---------- sedia, console e colonnine dei tasti ----------
+     La console è lontana dalla vetrata: una palla che la scavalca deve avere spazio per cadere. */
+  const TOWER = { x: 0.74, z: 1.65, w: 0.56, h: 0.30, ry: -0.75 };   // colonnina: ± x e z nel gruppo, lato, altezza sul piano, giro (scritta verso il giocatore)
   function desk(K, world, D) {
     const set = new T.Group(), Y = D.CONSOLE_Y;
-    set.position.set(8.85, 0, -3.3);
-    set.rotation.y = 0.36;
+    set.position.set(9.3, 0, -3.0);
+    set.rotation.y = -0.15;                                 // dalla postazione i due tasti si vedono affiancati, non in fila
     world.add(set);
     // sedia da ufficio: razze con le ruote, pistone, seduta e schienale imbottiti (reclinata)
     const cz = -0.02, SEAT = 0x24282d;                      // z fisica: davanti = +
@@ -75753,87 +76181,86 @@ const FactoryOffice = (function () {
     K.rod("plain", 0x17191c, [0.27, 0.42, cz], [0.31, 0.66, cz - 0.02], 0.02, 0.05); K.box("plain", 0x17191c, 0.27, 0.35, 0.66, 0.69, cz - 0.14, cz + 0.13, 0.012);
 
     // console: mobile con sportelli, piano, bordo d'acciaio
-    K.box("paint", BODY, -0.9, 0.9, 0.08, Y - 0.05, 0.70, 2.03, 0.02);
-    K.box("plain", 0x17191c, -0.86, 0.86, 0, 0.08, 0.76, 2.0, 0);
-    for (let i = 0; i < 3; i++) {
-      const x = -0.86 + i * 0.58;
-      K.box("paint", 0x7c8a96, x, x + 0.56, 0.13, Y - 0.10, 0.68, 0.70, 0.01);
-      K.box("steel", STEEL, x + 0.47, x + 0.49, 0.36, 0.5, 0.655, 0.68, 0.004);
+    const W = 1.12;                                         // mezza larghezza del mobile
+    K.box("paint", BODY, -W, W, 0.08, Y - 0.05, 0.70, 2.03, 0.02);
+    K.box("plain", 0x17191c, -W + 0.04, W - 0.04, 0, 0.08, 0.76, 2.0, 0);
+    for (let i = 0; i < 4; i++) {
+      const x = -W + 0.04 + i * 0.543;
+      K.box("paint", 0x7c8a96, x, x + 0.525, 0.13, Y - 0.10, 0.68, 0.70, 0.01);
+      K.box("steel", STEEL, x + 0.44, x + 0.46, 0.36, 0.5, 0.655, 0.68, 0.004);
     }
-    for (let i = 0; i < 2; i++) K.box("paint", 0x7c8a96, -0.92, -0.9, 0.13, Y - 0.10, 0.76 + i * 0.63, 1.34 + i * 0.63, 0.008);
-    for (let i = 0; i < 7; i++) K.box("plain", 0x20252a, -0.926, -0.918, 0.22 + i * 0.035, 0.24 + i * 0.035, 0.84, 1.26, 0);
-    K.decal("sign", "tensione", -0.922, 0.5, 1.68, 0.2, 0.2, -Math.PI / 2);
-    K.box("plain", TOP, -0.95, 0.95, Y - 0.05, Y, 0.635, 2.085, 0.012);
-    K.box("steel", STEEL, -0.955, 0.955, Y - 0.045, Y - 0.005, 0.625, 0.64, 0.004);
-    // sul piano, basso davanti ai tasti: tastierino, levette, spie
-    K.box("paint", DARK, -0.86, -0.38, Y, Y + 0.035, 1.02, 1.30, 0.01);
-    for (let r = 0; r < 3; r++) for (let i = 0; i < 6; i++) K.box("plain", [0xd8dcdc, 0xd8dcdc, 0xe2ae1a, 0xd8dcdc, 0x3f8450, 0xd8dcdc][(i + r) % 6], -0.83 + i * 0.075, -0.775 + i * 0.075, Y + 0.035, Y + 0.05, 1.05 + r * 0.08, 1.105 + r * 0.08, 0.004);
-    K.box("paint", DARK, 0.28, 0.86, Y, Y + 0.05, 0.98, 1.36, 0.01);
-    for (let i = 0; i < 4; i++) { const x = 0.36 + i * 0.13; K.cyl("steel", STEEL, x, Y + 0.055, 1.10, 0.018, 0.012, "y", 12); K.rod("steel", STEEL, [x, Y + 0.05, 1.10], [x, Y + 0.10, 1.10 + (i % 2 ? 0.025 : -0.025)], 0.006); K.put("glow", new T.SphereGeometry(0.012, 8, 6), [GREENL, GREENL, AMBER, REDL][i], x, Y + 0.052, -1.24); }
-    // tazza, giornale, telefono, lampada da tavolo
-    K.cyl("plain", 0xe9e6de, 0.5, Y + 0.05, 0.80, 0.042, 0.10, "y", 20); K.cyl("plain", 0x2a160c, 0.5, Y + 0.101, 0.80, 0.036, 0.002, "y", 18);
-    K.put("plain", new T.TorusGeometry(0.028, 0.007, 6, 14), 0xe9e6de, 0.548, Y + 0.05, -0.80);
-    K.box("plain", 0xdedbd0, 0.60, 0.88, Y, Y + 0.012, 0.68, 0.94, 0.002); K.box("plain", 0x3a3a38, 0.63, 0.85, Y + 0.012, Y + 0.013, 0.89, 0.92, 0); K.box("plain", 0x8d8b84, 0.63, 0.73, Y + 0.012, Y + 0.013, 0.72, 0.87, 0);
-    K.cyl("plain", 0x7a1f1a, 0.76, Y + 0.012, 1.72, 0.085, 0.024, "y", 20);
-    K.rod("plain", 0x7a1f1a, [0.76, Y + 0.02, 1.72], [0.86, Y + 0.34, 1.80], 0.011); K.rod("plain", 0x7a1f1a, [0.86, Y + 0.34, 1.80], [0.68, Y + 0.54, 1.62], 0.011);
-    const sh = new T.CylinderGeometry(0.035, 0.095, 0.13, 20, 1, false); sh.rotateZ(-0.5); K.put("plain", sh, 0x7a1f1a, 0.65, Y + 0.52, -1.60);
-    const bulb = new T.SphereGeometry(0.04, 12, 8); K.put("glow", bulb, WARM, 0.62, Y + 0.465, -1.60);
+    for (let i = 0; i < 2; i++) K.box("paint", 0x7c8a96, -W - 0.02, -W, 0.13, Y - 0.10, 0.76 + i * 0.63, 1.34 + i * 0.63, 0.008);
+    for (let i = 0; i < 7; i++) K.box("plain", 0x20252a, -W - 0.026, -W - 0.018, 0.22 + i * 0.035, 0.24 + i * 0.035, 0.84, 1.26, 0);
+    K.decal("sign", "tensione", -W - 0.022, 0.5, 1.68, 0.2, 0.2, -Math.PI / 2);
+    K.box("plain", TOP, -W - 0.05, W + 0.05, Y - 0.05, Y, 0.635, 2.085, 0.012);
+    K.box("steel", STEEL, -W - 0.055, W + 0.055, Y - 0.045, Y - 0.005, 0.625, 0.64, 0.004);
+    // sul piano, fra le due colonnine: tastierino, levette, spie
+    K.box("paint", DARK, -0.24, 0.24, Y, Y + 0.035, 1.16, 1.44, 0.01);
+    for (let r = 0; r < 3; r++) for (let i = 0; i < 6; i++) K.box("plain", [0xd8dcdc, 0xd8dcdc, 0xe2ae1a, 0xd8dcdc, 0x3f8450, 0xd8dcdc][(i + r) % 6], -0.21 + i * 0.075, -0.155 + i * 0.075, Y + 0.035, Y + 0.05, 1.19 + r * 0.08, 1.245 + r * 0.08, 0.004);
+    K.box("paint", DARK, -0.29, 0.29, Y, Y + 0.05, 1.56, 1.94, 0.01);
+    for (let i = 0; i < 4; i++) { const x = -0.21 + i * 0.13; K.cyl("steel", STEEL, x, Y + 0.055, 1.68, 0.018, 0.012, "y", 12); K.rod("steel", STEEL, [x, Y + 0.05, 1.68], [x, Y + 0.10, 1.68 + (i % 2 ? 0.025 : -0.025)], 0.006); K.put("glow", new T.SphereGeometry(0.012, 8, 6), [GREENL, GREENL, AMBER, REDL][i], x, Y + 0.052, -1.82); }
+    // giornale e tazza a sinistra, telefono e lampada da tavolo a destra
+    K.cyl("plain", 0xe9e6de, -0.46, Y + 0.05, 0.80, 0.042, 0.10, "y", 20); K.cyl("plain", 0x2a160c, -0.46, Y + 0.101, 0.80, 0.036, 0.002, "y", 18);
+    K.put("plain", new T.TorusGeometry(0.028, 0.007, 6, 14), 0xe9e6de, -0.412, Y + 0.05, -0.80);
+    K.box("plain", 0xdedbd0, -0.98, -0.70, Y, Y + 0.012, 0.68, 0.94, 0.002); K.box("plain", 0x3a3a38, -0.95, -0.73, Y + 0.012, Y + 0.013, 0.89, 0.92, 0); K.box("plain", 0x8d8b84, -0.95, -0.85, Y + 0.012, Y + 0.013, 0.72, 0.87, 0);
+    K.cyl("plain", 0x7a1f1a, 0.92, Y + 0.012, 0.86, 0.085, 0.024, "y", 20);
+    K.rod("plain", 0x7a1f1a, [0.92, Y + 0.02, 0.86], [1.02, Y + 0.34, 0.94], 0.011); K.rod("plain", 0x7a1f1a, [1.02, Y + 0.34, 0.94], [0.84, Y + 0.54, 0.76], 0.011);
+    const sh = new T.CylinderGeometry(0.035, 0.095, 0.13, 20, 1, false); sh.rotateZ(-0.5); K.put("plain", sh, 0x7a1f1a, 0.81, Y + 0.52, -0.74);
+    const bulb = new T.SphereGeometry(0.04, 12, 8); K.put("glow", bulb, WARM, 0.78, Y + 0.465, -0.74);
+
+    // due colonnine, una per tasto: zoccolo, corpo, piastra a strisce, ghiera e anello
+    const SPOTS = [["start", -TOWER.x, 0x2fae4a, 0x4fd06a], ["stop", TOWER.x, 0xd42a20, 0xf0483a]], TY = Y + TOWER.h, w = TOWER.w;
+    const c = Math.cos(TOWER.ry), s = Math.sin(TOWER.ry);
+    for (const [, x] of SPOTS) {
+      const put = (m, g, col, y, dx = 0, dz = 0) => K.put(m, g, col, x + dx * c + dz * s, y, -TOWER.z - dx * s + dz * c, 0, TOWER.ry);   // dx, dz nel riquadro girato
+      put("steel", FactoryKit.bevelBox(w + 0.05, 0.04, w + 0.05, 0.01), STEEL, Y + 0.02);
+      put("paint", FactoryKit.bevelBox(w, TOWER.h, w, 0.018), 0x2b3138, Y + TOWER.h / 2);
+      put("hazard", FactoryKit.bevelBox(w - 0.03, 0.012, w - 0.03, 0.004), 0xffffff, TY + 0.004);
+      for (const a of [-0.235, 0.235]) for (const b of [-0.235, 0.235]) put("steel", new T.CylinderGeometry(0.014, 0.014, 0.014, 6), STEEL, TY + 0.014, a, b);
+      put("plain", new T.CylinderGeometry(0.235, 0.245, 0.05, 36), 0xd9a520, TY + 0.03);
+      const ring = new T.TorusGeometry(0.212, 0.012, 8, 36); ring.rotateX(Math.PI / 2); put("steel", ring, STEEL, TY + 0.056);
+    }
     K.flush(set);
 
-    // pannello coi due tasti
-    const panel = new T.Group();
-    panel.position.set(0, Y + 0.37, -1.5);
-    panel.rotation.order = "YXZ";
-    panel.rotation.set(-0.2, -0.75, 0);
-    set.add(panel);
-    const put = (m, g, c, x, y, z, rx) => K.put(m, g, c, x, y, z, rx);
-    put("paint", FactoryKit.bevelBox(1.4, 0.76, 0.12, 0.018), 0x2b3138, 0, 0, 0);
-    put("steel", FactoryKit.bevelBox(1.44, 0.8, 0.05, 0.012), STEEL, 0, 0, -0.045);
-    for (const x of [-0.65, 0.65]) for (const y of [-0.33, 0.33]) put("steel", new T.CylinderGeometry(0.016, 0.016, 0.014, 6), STEEL, x, y, 0.064, Math.PI / 2);
-    const buttons = {}, hitGeo = new T.BoxGeometry(0.66, 0.74, 0.2), hitMat = new T.MeshBasicMaterial({ visible: false });
-    const SPOTS = [["start", -0.34, 0x2fae4a, 0x4fd06a], ["stop", 0.34, 0xd42a20, 0xf0483a]];
-    SPOTS.forEach(([, x]) => {
-      put("hazard", FactoryKit.bevelBox(0.54, 0.54, 0.012, 0.004), 0xffffff, x, -0.09, 0.062);
-      put("plain", new T.CylinderGeometry(0.235, 0.245, 0.05, 36), 0xd9a520, x, -0.09, 0.08, Math.PI / 2);
-      put("steel", new T.TorusGeometry(0.212, 0.012, 8, 36), STEEL, x, -0.09, 0.106);
-    });
-    put("glow", new T.SphereGeometry(0.02, 10, 8), GREENL, 0, 0.1, 0.064); put("plain", new T.CylinderGeometry(0.035, 0.035, 0.02, 18), 0xb9bfc4, 0, -0.12, 0.068, Math.PI / 2);
-    put("steel", FactoryKit.bevelBox(0.012, 0.045, 0.03, 0.003), STEEL, 0, -0.12, 0.085);   // chiave
-    const legs = [-0.5, 0.5]; for (const x of legs) put("paint", FactoryKit.bevelBox(0.08, 0.06, 0.14, 0.01), 0x2b3138, x, -0.37, -0.02);
-    K.flush(panel, { ao: false });
-    // i due tasti veri: staccati dal pannello, premuti rientrano e tornano su
-    SPOTS.forEach(([name, x, c, hi]) => {
-      const cap = new T.Group(), dome = new T.SphereGeometry(0.19, 36, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+    // i due tasti veri: guardano in su, premuti rientrano e tornano su
+    const buttons = {}, turn = set.rotation.y, sx = set.position.x, sz = -set.position.z;
+    const solids = [{ x: sx, z: sz, ry: turn, box: [-W - 0.05, W + 0.05, 0, Y, 0.625, 2.085] },
+                    { x: 0, z: 0, ry: 0, box: [10.1, 11.9, 0, 1.12, D.OFFICE.z1 - 0.62, D.OFFICE.z1 - 0.12] }];
+    const hitGeo = new T.BoxGeometry(w + 0.06, TOWER.h + 0.26, w + 0.06), hitMat = new T.MeshBasicMaterial({ visible: false });
+    for (const [name, x, col, hi] of SPOTS) {
+      const tower = new T.Group(), cap = new T.Group(), dome = new T.SphereGeometry(0.19, 36, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+      tower.position.set(x, TY, -TOWER.z);                  // origine sul piano della colonnina
+      tower.rotation.y = TOWER.ry;
+      set.add(tower);
       dome.scale(1, 0.18, 1);
-      put("plain", new T.CylinderGeometry(0.19, 0.20, 0.09, 36), c, x, -0.09, 0.14, Math.PI / 2);
-      put("plain", dome, hi, x, -0.09, 0.185, Math.PI / 2);
+      K.put("plain", new T.CylinderGeometry(0.19, 0.20, 0.09, 36), col, 0, 0.09, 0);
+      K.put("plain", dome, hi, 0, 0.135, 0);
       K.flush(cap, { ao: false });
       const hit = new T.Mesh(hitGeo, hitMat);
-      hit.position.set(x, 0, 0.12);
-      panel.add(cap, hit);
+      hit.position.y = 0.11 - TOWER.h / 2;
+      const cv = makeCanvas(256, 96), g = cv.getContext("2d");
+      g.fillStyle = "#15191d"; g.fillRect(0, 0, 256, 96);
+      g.fillStyle = "#ffffff"; g.font = "bold 74px Arial, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText(name.toUpperCase(), 128, 51);
+      const label = new T.Mesh(new T.PlaneGeometry(0.5, 0.1875), new T.MeshBasicMaterial({ map: canvasTexture(cv, true) }));
+      label.name = "fac_tasto_" + name;
+      label.position.set(0, 0.015 - TOWER.h / 2, w / 2 + 0.003);
+      tower.add(cap, hit, label);
       let t = 1;                                 // 0 = appena premuto, 1 = fermo
-      buttons[name] = { cap, hit, press() { t = 0; }, update(dt) {
+      buttons[name] = { cap, hit, label, press() { t = 0; }, update(dt) {
         if (t >= 1) return;
         t = Math.min(1, t + dt / 0.3);
-        cap.position.z = -0.05 * Math.sin(Math.PI * t);
+        cap.position.y = -0.05 * Math.sin(Math.PI * t);
       } };
-    });
-
-    const c = makeCanvas(512, 72), g = c.getContext("2d");
-    g.fillStyle = "#15191d"; g.fillRect(0, 0, 512, 72);
-    g.fillStyle = "#ffffff"; g.font = "bold 60px Arial, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
-    g.fillText("START", 256 - 512 * 0.34 / 1.36, 38); g.fillText("STOP", 256 + 512 * 0.34 / 1.36, 38);
-    const label = new T.Mesh(new T.PlaneGeometry(1.24, 0.174), new T.MeshBasicMaterial({ map: canvasTexture(c, true) }));
-    label.name = "fac_tasti";
-    label.position.set(0, 0.268, 0.0635);
-    panel.add(label);
-    const s = Math.sin(set.rotation.y), k = Math.cos(set.rotation.y), sx = set.position.x, sz = -set.position.z;
-    const solids = [
-      { x: sx, z: sz, ry: set.rotation.y, box: [-0.95, 0.95, 0, Y, 0.625, 2.085] },
-      { x: sx + panel.position.z * s, z: sz - panel.position.z * k, ry: set.rotation.y + panel.rotation.y, box: [-0.72, 0.72, Y, Y + 0.76, -0.12, 0.2] },
-      { x: 0, z: 0, ry: 0, box: [10.1, 11.9, 0, 1.12, D.OFFICE.z1 - 0.62, D.OFFICE.z1 - 0.12] }
-    ];
-    return { set, panel, solids, buttons };
+      const px = sx + x * Math.cos(turn) - TOWER.z * Math.sin(turn), pz = sz + TOWER.z * Math.cos(turn) + x * Math.sin(turn), ry = turn + TOWER.ry;
+      solids.push({ x: px, z: pz, ry, box: [-w / 2, w / 2, Y, TY, -w / 2, w / 2] },
+                  { x: px, z: pz, ry, box: [-0.2, 0.2, TY, TY + 0.165, -0.2, 0.2], button: name });
+    }
+    // pareti e vetrata, alte O.h: sopra sono aperte
+    const O = D.OFFICE, X1 = D.ROOM.x;
+    for (const box of [[O.x - 0.05, O.x + 0.05, 0, O.h, O.z0, O.z1], [O.x, X1, 0, O.h, O.z0, O.z0 + 0.12], [O.x, X1, 0, O.h, O.z1 - 0.12, O.z1 + 0.5]])
+      solids.push({ x: 0, z: 0, ry: 0, box });
+    return { set, solids, buttons };
   }
 
   function build(K, world, D) { room(K, world, D); return desk(K, world, D); }
@@ -75842,7 +76269,7 @@ const FactoryOffice = (function () {
 
 yield;
 /* ============================================================
-   CATENA DI MONTAGGIO — gli operai (fatti in UNREAL)
+   FABBRICA — gli operai (fatti in UNREAL)
    ------------------------------------------------------------
    Volti e mani MetaHuman, tuta, elmetto e scarpe scolpiti e cotti in
    BasketVerse_Lab/Script/operai → assets/da-unreal/modelli/operai_pelle.glb.
@@ -75975,6 +76402,332 @@ const FactoryWorkers = (function () {
   }
 
   return { crew, sleeper };
+})();
+
+yield;
+/* ============================================================
+   LIVELLO: CASINÒ — BOZZA (2026-12-29)
+   ------------------------------------------------------------
+   Grafica temporanea: forme semplici e colori piatti, dall'immagine di
+   riferimento dell'utente (salone di marmo, colonne luminose, lampadari,
+   slot, tavoli rossi). Misure e canestri invece sono quelli veri.
+
+   SEI CANESTRI a distanze diverse, girati verso il giocatore. Sotto ogni
+   retina, ATTACCATO al suo bordo inferiore, pende un tendone nero a cupola
+   (come il telo di una gabbia); dal ferro scende la cordicella gialla.
+   Il telo è aperto in cima (la bocca è il bordo della retina) e in fondo:
+   la palla che segna ci cade dentro ed esce da sotto.
+
+   Il gioco ha UN canestro vero (hoop / hoopGroup: fisica, retina viva, punti).
+   Qui va sul canestro che si sta mirando; in volo passa a un altro solo se la
+   palla gli arriva addosso. Gli altri cinque sono copie ferme identiche.
+
+   DA DECIDERE (utente): cosa c'è sotto i tendoni, come si tira la cordicella,
+   come si vince, posto nel percorso. Fino ad allora: tendoni chiusi e solo
+   scena, tiri infiniti, 5 canestri e si torna in palestra.
+
+   Manopole: HOOPS (gradi a destra, metri dal giocatore), DRAPE.
+   Prova headless: CASINO=1 node tools/smoke-headless.cjs 0 src
+   ============================================================ */
+const casinoLevel = (function () {
+  let world = null, envTex = null, prevEnv = null;
+
+  /* ---------- misure (coordinate fisiche: z positivo = lontano dal giocatore) ---------- */
+  const ROOM = { x: 14, zNear: -6, zFar: 19, h: 9 };
+  // [gradi a destra, metri]: spaziati perché nessun tabellone ne copra un altro
+  const HOOPS = [[-34, 5.8], [-18, 8.2], [0, 4.6], [17, 9.0], [31, 6.6], [45, 8.6]].map(([deg, d]) => {
+    const a = deg * Math.PI / 180;
+    return { x: Math.sin(a) * d, z: Math.cos(a) * d, fx: Math.sin(a), fz: Math.cos(a), a };
+  });
+  // tendone: profilo [metri sotto il bordo della retina, raggio]; il primo punto è cucito alla retina
+  const DRAPE = [[0, netRadiusAt(1)], [0.03, 0.17], [0.10, 0.28], [0.22, 0.38], [0.40, 0.45], [0.70, 0.50], [1.05, 0.52]];
+  const NET_END = RIM_LOCAL_H - hoop.netLen;     // quota del bordo inferiore della retina
+  const FOLDS = 14, FOLD = 0.06;                 // pieghe del telo: quante e quanto profonde
+
+  const COL_X = [-6.6, 6.6, -12.6, 12.6], COL_Z = 13.5, COL = 0.8;   // colonne (mezzo lato COL)
+  const solids = [];                             // [x0, x1, y0, y1, z0, z1]
+
+  /* ---------- salone ---------- */
+  function buildRoom() {
+    const flat = [], glow = [];
+    const box = (list, w, h, d, x, y, z, c, ry) => HumanKit.putPart(list, new T.BoxGeometry(w, h, d), c, x, y, -z, 0, ry || 0, 0);
+    const W = ROOM.x * 2, D = ROOM.zFar - ROOM.zNear, zc = (ROOM.zFar + ROOM.zNear) / 2, H = ROOM.h;
+    const BEIGE = 0xb39878, DARK = 0x3d322b, WALL = 0x8a6f55, GOLD = 0xc99a4a, RED = 0x7a1f24, LAMP = 0xd8b070;
+
+    // pavimento, soffitto, pareti
+    box(flat, W, 0.2, D, 0, -0.1, zc, BEIGE);
+    box(flat, W, 0.2, D, 0, H + 0.1, zc, 0x5a4636);
+    box(flat, W, H, 0.2, 0, H / 2, ROOM.zFar + 0.1, WALL);
+    box(flat, W, H, 0.2, 0, H / 2, ROOM.zNear - 0.1, WALL);
+    for (const s of [-1, 1]) box(flat, 0.2, H, D, s * (ROOM.x + 0.1), H / 2, zc, WALL);
+    // fasce di marmo scuro attorno alla postazione
+    for (const [r0, r1] of [[2.6, 3.5], [6.4, 7.0], [10.2, 10.8]])
+      HumanKit.putPart(flat, new T.RingGeometry(r0, r1, 64), DARK, 0, 0.008, -2, -Math.PI / 2, 0, 0);
+    // travi e luci del soffitto
+    for (const z of [1, 7, 13]) box(flat, W, 0.45, 0.6, 0, H - 0.225, z, 0x74583f);
+    for (const z of [4, 10, 16]) for (const s of [-1, 1]) box(glow, W * 0.36, 0.05, 0.14, s * W * 0.26, H - 0.03, z, LAMP);
+
+    // colonne con le strisce luminose
+    for (const x of COL_X) {
+      box(flat, COL * 2, H, COL * 2, x, H / 2, COL_Z, 0x9c8265);
+      box(flat, COL * 2 + 0.3, 0.6, COL * 2 + 0.3, x, 0.3, COL_Z, DARK);
+      for (const dx of [-0.45, 0.45]) box(glow, 0.28, H - 2.2, 0.04, x + dx, H / 2 + 0.4, COL_Z - COL - 0.02, LAMP);
+      solids.push([x - COL, x + COL, 0, H, COL_Z - COL, COL_Z + COL]);
+    }
+
+    // slot in fila sul fondo
+    for (let i = 0; i < 20; i++) {
+      const x = -12.8 + i * 1.347, z = ROOM.zFar - 0.8;
+      box(flat, 0.95, 1.9, 0.8, x, 0.95, z, 0x241c33);
+      box(glow, 0.7, 0.62, 0.04, x, 1.35, z - 0.42, i % 2 ? 0x6a3fc8 : 0x3f62c8);
+      box(glow, 0.8, 0.24, 0.3, x, 2.02, z - 0.1, i % 3 ? 0xb04a9a : 0xc8963c);
+    }
+    solids.push([-ROOM.x, ROOM.x, 0, 2.1, ROOM.zFar - 1.2, ROOM.zFar]);
+
+    // tavoli con le sedie rosse
+    for (const x of [-10, -3.4, 3.4, 10]) {
+      const z = 16;
+      HumanKit.putPart(flat, new T.CylinderGeometry(0.95, 0.95, 0.1, 24), 0x1f4a34, x, 0.8, -z);
+      HumanKit.putPart(flat, new T.CylinderGeometry(0.16, 0.4, 0.75, 12), DARK, x, 0.375, -z);
+      for (const a of [-1.1, 0, 1.1]) {
+        const cx = x + Math.sin(a) * 1.45, cz = z - Math.cos(a) * 1.45;
+        box(flat, 0.5, 0.5, 0.5, cx, 0.25, cz, RED, a);
+        box(flat, 0.5, 0.5, 0.1, cx + Math.sin(a) * 0.2, 0.75, cz - Math.cos(a) * 0.2, RED, a);
+      }
+      solids.push([x - 0.95, x + 0.95, 0, 0.85, z - 0.95, z + 0.95]);
+    }
+
+    // piante accanto alle colonne
+    for (const s of [-1, 1]) {
+      const x = s * 4.9, z = 13.2;
+      HumanKit.putPart(flat, new T.CylinderGeometry(0.42, 0.32, 0.9, 16), GOLD, x, 0.45, -z);
+      for (let i = 0; i < 9; i++) {
+        const a = i * 2.4, r = 0.32;
+        HumanKit.putPart(flat, new T.ConeGeometry(0.16, 1.5, 5), 0x2f5a2e, x + Math.cos(a) * r, 1.55, -z + Math.sin(a) * r, Math.sin(a) * 0.4, 0, -Math.cos(a) * 0.4);
+      }
+      solids.push([x - 0.45, x + 0.45, 0, 1.6, z - 0.45, z + 0.45]);
+    }
+
+    // lampadari
+    for (const [x, z, k] of [[0, 11, 1], [-9.5, 9, 0.6], [9.5, 9, 0.6]]) {
+      HumanKit.putPart(flat, new T.CylinderGeometry(0.03, 0.03, 0.8, 6), GOLD, x, H - 0.4, -z);
+      for (const [r, y] of [[1.7, 0.9], [1.25, 1.35], [0.75, 1.75]]) {
+        HumanKit.putPart(glow, new T.CylinderGeometry(r * k, r * k * 0.86, 0.34 * k, 28), 0xd9b878, x, H - 0.45 - y * k, -z);
+        HumanKit.putPart(flat, new T.TorusGeometry(r * k, 0.05 * k, 6, 28), GOLD, x, H - 0.45 - y * k + 0.2 * k, -z, Math.PI / 2, 0, 0);
+      }
+    }
+
+    const room = new T.Mesh(HumanKit.mergeParts(flat), new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0, envMapIntensity: 0.5 }));
+    room.receiveShadow = true;
+    world.add(room, new T.Mesh(HumanKit.mergeParts(glow), new T.MeshBasicMaterial({ vertexColors: true })));
+  }
+
+  /* ---------- canestri: pezzi del canestro vero ripetuti per istanze ---------- */
+  const poses = [];                              // posa di ogni canestro nel mondo
+  const copies = [];                             // { mesh, local }: spariscono dove sta il canestro vero
+  const nets = [];
+  let drapes = null, active = -1;
+  const ZERO = new T.Matrix4().makeScale(0, 0, 0), _m = new T.Matrix4(), _sway = new T.Matrix4();
+
+  function drapeGeo() {
+    const curve = new T.CatmullRomCurve3(DRAPE.map(([d, r]) => new T.Vector3(r, NET_END - d, 0)));
+    const g = new T.LatheGeometry(curve.getPoints(18).map((p) => new T.Vector2(p.x, p.y)), FOLDS * 6);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {          // pieghe: nulle alla cucitura, piene in fondo
+      const x = p.getX(i), z = p.getZ(i), k = Math.min(1, (NET_END - p.getY(i)) / 0.4);
+      const f = 1 + FOLD * k * Math.cos(FOLDS * Math.atan2(z, x));
+      p.setX(i, x * f); p.setZ(i, z * f);
+    }
+    g.computeVertexNormals();
+    return g;
+  }
+  // cordicella: dal ferro, davanti al telo, con nodo e fiocchetto in fondo
+  function cordGeo() {
+    const out = 1 + FOLD, V = (y, z) => new T.Vector3(0, y, z);
+    const pts = [V(RIM_LOCAL_H - 0.01, hoop.R + hoop.tubeR), V(NET_END + 0.05, 0.27)];
+    for (const [d, r] of DRAPE.slice(3, 6)) pts.push(V(NET_END - d, r * out + 0.02));
+    const end = pts[pts.length - 1], list = [];
+    HumanKit.putPart(list, new T.TubeGeometry(new T.CatmullRomCurve3(pts), 28, 0.008, 6), 0xf2c21a, 0, 0, 0);
+    HumanKit.putPart(list, new T.SphereGeometry(0.022, 10, 8), 0xf2c21a, 0, end.y, end.z);
+    HumanKit.putPart(list, new T.ConeGeometry(0.024, 0.08, 10), 0xf2c21a, 0, end.y - 0.055, end.z);
+    return HumanKit.mergeParts(list);
+  }
+
+  function buildHoops() {
+    const up = new T.Vector3(0, 1, 0), one = new T.Vector3(1, 1, 1);
+    for (const h of HOOPS)
+      poses.push(new T.Matrix4().compose(new T.Vector3(h.x, 0, -h.z), new T.Quaternion().setFromAxisAngle(up, -h.a), one));
+    const inst = (geo, mat, shadow) => {
+      const m = new T.InstancedMesh(geo, mat, HOOPS.length);
+      m.frustumCulled = false;
+      m.castShadow = shadow;
+      world.add(m);
+      return m;
+    };
+    for (const o of [rimMesh, ...boardGroup.children.filter((c) => c.isMesh && c !== boardShadow), ...hoopPoleParts]) {
+      o.updateMatrix();
+      const mesh = inst(o.geometry, o.material, o.castShadow);
+      mesh.renderOrder = o.renderOrder;
+      copies.push({ mesh, local: o.matrix.clone() });
+      poses.forEach((p, i) => mesh.setMatrixAt(i, _m.multiplyMatrices(p, o.matrix)));
+    }
+    // retine ferme: la forma cucita di quella vera
+    const P = [];
+    for (let c = 0; c < NET_DRAWN * 3; c += 3)
+      for (const n of [netCon[c], netCon[c + 1]]) P.push(netRest[n * 3], netRest[n * 3 + 1], netRest[n * 3 + 2]);
+    const netG = new T.BufferGeometry();
+    netG.setAttribute("position", new T.Float32BufferAttribute(P, 3));
+    for (const p of poses) {
+      const n = new T.LineSegments(netG, hoopNetMesh.material);
+      n.matrixAutoUpdate = false;
+      n.matrix.copy(p);
+      n.renderOrder = 3;
+      nets.push(n);
+      world.add(n);
+    }
+    drapes = inst(drapeGeo(), new T.MeshStandardMaterial({ color: 0x141416, roughness: 0.95, metalness: 0, side: T.DoubleSide, envMapIntensity: 0.4 }), true);
+    const cords = inst(cordGeo(), new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0 }), false);
+    poses.forEach((p, i) => { drapes.setMatrixAt(i, p); cords.setMatrixAt(i, p); });
+  }
+
+  // porta il canestro vero sull'i-esimo e rimette la copia dove stava prima
+  function setActive(i) {
+    if (i === active) return;
+    const old = active;
+    active = i;
+    for (const { mesh, local } of copies) {
+      if (old >= 0) mesh.setMatrixAt(old, _m.multiplyMatrices(poses[old], local));
+      mesh.setMatrixAt(i, ZERO);
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+    nets.forEach((n, k) => { n.visible = k !== i; });
+    if (old >= 0) drapes.setMatrixAt(old, poses[old]);
+    const h = HOOPS[i];
+    hoop.x = h.x; hoop.z = h.z;
+    hoop.fx = h.fx; hoop.fz = h.fz;
+    updateHoopGeometry();
+    hoopGroup.position.set(h.x, 0, -h.z);
+    hoopGroup.rotation.set(0, -h.a, 0);
+    _netBallSeen = false;                        // la retina vera ha cambiato posto: la palla non l'ha attraversata
+  }
+
+  // mentre si mira: il canestro più vicino alla direzione del tiro
+  function aimedHoop() {
+    const dir = -((game.viewYaw || 0) + baseYaw() + (game.aimAz || 0));
+    let best = 0, bd = 9;
+    HOOPS.forEach((h, i) => {
+      const d = Math.atan2(h.x - BALL_START.x, h.z - BALL_START.z) - dir, k = Math.abs(Math.atan2(Math.sin(d), Math.cos(d)));
+      if (k < bd) { bd = k; best = i; }
+    });
+    return best;
+  }
+  // in volo: la palla è nello spazio di questo canestro (tabellone, ferro, palo)?
+  function near(h) {
+    const x = ball.x - h.x, z = ball.z - h.z, along = x * h.fx + z * h.fz, side = x * h.fz - z * h.fx;
+    if (along > BOARD_OFFS - 0.2 && along < BOARD_OFFS + 0.25) return Math.abs(side) < 1.12;   // tabellone
+    return Math.abs(side) < 0.55 && along > -0.6 && along < POLE_OFFS + 0.45;                   // ferro e palo
+  }
+
+  // il telo segue il bordo inferiore della retina vera, a cui è cucito
+  function swayDrape() {
+    let x = 0, y = 0, z = 0;
+    for (let n = NET_RINGS * NET_STRANDS; n < NET_NODES; n++) {
+      x += netP[n * 3] - netRest[n * 3]; y += netP[n * 3 + 1] - netRest[n * 3 + 1]; z += netP[n * 3 + 2] - netRest[n * 3 + 2];
+    }
+    _sway.makeTranslation(x / NET_STRANDS, y / NET_STRANDS, z / NET_STRANDS);
+    drapes.setMatrixAt(active, _m.multiplyMatrices(poses[active], _sway));
+    drapes.instanceMatrix.needsUpdate = true;
+  }
+
+  function build() {
+    if (world) return;
+    world = new T.Group();
+    world.name = "casinoWorld";
+    buildRoom();
+    buildHoops();
+    // conto fisso di 04d-light-rig: 1 emisferica, 1 direzionale con ombra
+    world.add(new T.HemisphereLight(0xffe6c4, 0x6a5240, 1.0));
+    const sun = new T.DirectionalLight(0xffe2b4, 1.1);
+    sun.position.set(-3, 16, 2);
+    sun.target.position.set(0, 0, -7);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024);
+    const sc = sun.shadow.camera;
+    sc.left = -12; sc.right = 12; sc.top = 10; sc.bottom = -10; sc.near = 1; sc.far = 30;
+    sun.shadow.bias = -0.0008;
+    sun.shadow.normalBias = 0.03;
+    world.add(sun, sun.target);
+    envTex = Remaster.roomEnvironment({ floor: 0x4a3d32, wall: 0x5a4838, ceil: 0x4a3a2c,
+      lamps: [{ dir: new T.Vector3(0, 0.8, -1), color: 0xffdca0, power: 0.5, size: 8 }] });
+  }
+
+  /* ---------- palla ---------- */
+  const BOUNCE = 0.5;
+  function hitBox([x0, x1, y0, y1, z0, z1]) {    // la palla esce dalla faccia più vicina e rimbalza
+    const r = ball.r;
+    if (ball.x < x0 - r || ball.x > x1 + r || ball.y < y0 - r || ball.y > y1 + r || ball.z < z0 - r || ball.z > z1 + r) return;
+    const faces = [["x", x0 - r, -1], ["x", x1 + r, 1], ["y", y1 + r, 1], ["z", z0 - r, -1], ["z", z1 + r, 1]];
+    const [k, at, s] = faces.reduce((a, b) => Math.abs(ball[b[0]] - b[1]) < Math.abs(ball[a[0]] - a[1]) ? b : a);
+    bounce(k, at, s);
+  }
+  function bounce(k, at, s) {
+    const v = "v" + k, vn = -ball[v] * s;
+    ball[k] = at;
+    if (vn > 0) ball[v] = s * vn * BOUNCE;
+    if (vn > 0.5) AudioFX.playBounce(Math.min(0.8, vn / 8));
+  }
+  function collideBall() {
+    // qui il canestro vero si sposta PRIMA che la fisica lo controlli (10-physics)
+    if (!ball.inNet && !near(HOOPS[active])) {
+      const i = HOOPS.findIndex(near);
+      if (i >= 0) setActive(i);
+    }
+    const r = ball.r, R = ROOM;
+    if (ball.x < -R.x + r) bounce("x", -R.x + r, 1);
+    if (ball.x > R.x - r) bounce("x", R.x - r, -1);
+    if (ball.z < R.zNear + r) bounce("z", R.zNear + r, 1);
+    if (ball.z > R.zFar - r) bounce("z", R.zFar - r, -1);
+    if (ball.y > R.h - r) bounce("y", R.h - r, -1);
+    for (const b of solids) hitBox(b);
+  }
+
+  /* ---------- ingresso, uscita, ciclo ---------- */
+  const CAM_VIEW = { x: 0, y: VIEW_LIFT, z: 0, lookX: 0, lookY: VIEW_LOOK_Y };   // visuale standard, ferma
+  function enter() {
+    build();
+    scene.add(world);
+    scene.background = new T.Color(0x4a3a2c);
+    scene.fog = new T.FogExp2(0x4a3a2c, 0.008);
+    prevEnv = scene.environment;
+    scene.environment = envTex;
+    camTargetCur.set(CAM_VIEW.lookX, CAM_VIEW.lookY, -4.8);
+    hoop.R = RIM_VIS_R;
+    hoop.y = RIM_LOCAL_H;
+    placeHoop();
+    hoopGroup.visible = true;
+    active = -1;
+    poses.forEach((p, i) => { for (const c of copies) c.mesh.setMatrixAt(i, _m.multiplyMatrices(p, c.local)); });
+    setActive(2);                                // quello di fronte
+    updateScoreboards();
+    level.goalMakes = 5;
+  }
+  function exit() {                              // posizione del canestro, sfondo e nebbia li rimette leaveLevel (14-levels)
+    hoopGroup.rotation.set(0, 0, 0);
+    scene.remove(world);
+    if (prevEnv) scene.environment = prevEnv;
+    prevEnv = null;
+  }
+  function update() {
+    if (ball.state === "ready") setActive(aimedHoop());
+    swayDrape();
+  }
+
+  const mod = { id: "casino", enter, exit, update, collideBall, camView: CAM_VIEW,
+                noShopPortal: () => true,        // bozza: il $ finirebbe addosso ai canestri di lato
+                infiniteShots: () => true,       // bozza: tiri infiniti per provarlo
+                get debug() { return { HOOPS, world, drapes, copies, nets, NET_END, active, setActive }; } };   // sola lettura (test headless)
+  registerLevel(mod);
+  return mod;
 })();
 
 yield;
