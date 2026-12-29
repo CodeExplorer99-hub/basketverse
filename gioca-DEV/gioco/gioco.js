@@ -212,7 +212,7 @@ const game = {
                     al giocatore (niente parabola), sempre direzionabile e con
                     la stessa barra di potenza. Vedi computeLaunch (09-input). */
   hasSlingshot: false, slingshotOn: false,
-  combatOn: false, combatK: 0, combatPull: 0,   // MODALITÀ COMBATTIMENTO (09d2): accesa dal giocatore / passaggio 0..1 delle mani / potenza del tiro in carica
+  combatOn: false, combatK: 0, combatPull: 0,   // MODALITÀ COMBATTIMENTO (09d2): accesa dal giocatore / passaggio 0..1 delle mani / quanto la mano ha portato indietro la palla 0..1
   hasMinigun: false, minigunOn: false,       // MINIGUN (08f): posseduta / imbracciata (tieni premuto sulle mani: canne in rotazione, dopo 2 s raffica che NON consuma tiri)
   hasTrunk: false, trunkOn: false,          // SOSTITUZIONE (tronco, 05n-trunk): posseduta (canestro rotante del negozio) / accesa (il prossimo tiro teletrasporta: 13b-substitution).
   hasStoneBall: false, stoneBallOn: false,  // PALLA DI PIETRA: posseduta (acquistata nello shop) / attiva (mentre è accesa la palla pesa di più). Effetto e HUD: passi successivi.
@@ -21040,8 +21040,8 @@ function updateBallHands() {
       if (ballJustLaunched) {
         // La palla è appena partita: scatta il catapulta
         const spd = Math.hypot(ball.vx, ball.vy, ball.vz);
-        // modalità combattimento: la palla va a metà potenza (09d2), il gesto segue la carica intera
-        _ha.chargePow = _haPow(Math.max(0, Math.min(1, ball.combat ? game.combatPull : (spd - 3.5) / 10.0)));
+        // modalità combattimento: potenza fissa (09d2), quindi gesto sempre pieno
+        _ha.chargePow = _haPow(Math.max(0, Math.min(1, ball.combat ? 1 : (spd - 3.5) / 10.0)));
         _ha.launchAz  = game.aimAz || 0;   // direzione del tiro → dirige il gesto
         _ha.phase = 'launch'; _ha.t = 0;
       } else if (!dragActive) {
@@ -21170,7 +21170,7 @@ yield;
      verso la spalla col polso piegato; al rilascio frusta in avanti, chiude il
      polso, scende di traverso davanti al corpo e torna indietro.
    - SINISTRA: braccio teso in avanti, palmo in giù, le dita indicano il
-     bersaglio sotto il mirino; caricando si allunga ancora, al rilascio si
+     bersaglio al centro della visuale; caricando si allunga ancora, al rilascio si
      raccoglie verso il fianco.
    Le posizioni sono nel sistema della visuale (combatPoint: x in metri, fy in
    frazione della mezza altezza dello schermo, d = distanza dagli occhi). La mano
@@ -21239,7 +21239,7 @@ function poseCombatHands() {
     _combatMix(P.end, P.rest, u, _cbR);
     _combatMix(P.tuck, P.aim, u, _cbL);
   } else {
-    const pow = _ha.phase === "charge" ? game.combatPull || 0 : 0, e = _haSS(pow);
+    const e = _haSS(game.combatPull);        // si carica da sola tenendo la palla (CombatMode.update, 09d2)
     _combatMix(P.rest, P.draw, e, _cbR);
     _combatMix(P.aim, P.aimed, e, _cbL);
     Object.assign(_cbRelR, _cbR);
@@ -29449,6 +29449,7 @@ const drag = {
   x: 0, y: 0,          // posizione corrente del cursore
   startX: 0, startY: 0, // punto in cui è iniziato il trascinamento (presa)
   gnx: 0, gny: 0,       // punto afferrato sulla palla, normalizzato (-1..1 dal centro)
+  look: false,          // il dito sulla palla gira la visuale (modalità combattimento, 09d2)
   arrow: "",            // freccia accesa di CRONO sotto il dito alla presa (08k6), "" = nessuna
   moveStartT: 0,        // timestamp dell'ULTIMO riarmo (frustata veloce) (0 = non ancora caricato)
   grabT: 0,             // timestamp della PRESA sulla palla (0 = nessuna presa in corso)
@@ -29671,6 +29672,8 @@ function onDown(e) {
     drag.moveStartT = 0;   // il timer parte solo con una frustata veloce, non ora
     drag.grabT = performance.now();   // avvia il lockout iniziale (vedi flickAmount)
     drag.samples = [{ t: drag.grabT, x: p.x, y: p.y }];   // reset dello storico velocità
+    drag.look = false;
+    if (combatActive()) combatLookBegin();   // modalità combattimento: da qui la visuale segue la palla (09d2)
     Haptics.ballGrab();   // tick aptico minimo alla presa (01c)
     e.preventDefault();
   }
@@ -29743,6 +29746,8 @@ function onMove(e) {
   if (peak >= FLICK_SPEED_ARM()) drag.moveStartT = now;
   drag.x = p.x; drag.y = p.y;
   // In tiro la camera è statica (sul PC): si tira dritto dove guarda già.
+  // In modalità combattimento invece gira insieme alla palla (09d2).
+  if (combatActive()) combatLookMove();
   e.preventDefault();
 }
 
@@ -30004,24 +30009,23 @@ function computeLaunch(flickOverride) {
     ? level.current.launchScale : 1;
 
   // ---- MAZZAFIONDA ACCESA: tiro DRITTO (niente gravità/arco) ----
-  // La MODALITÀ COMBATTIMENTO (09d2) tira allo stesso modo, a metà potenza e con metà dei suoi danni,
-  // ma più veloce a pari portata e con l'angolo che porta la palla sul punto del mirino (combatAim).
   // La DIREZIONE è quella del mirino, fisso al centro della visuale (09d-sling-aim):
   // si tira dove si guarda, il trascinamento della palla dà SOLO la potenza.
+  // La MODALITÀ COMBATTIMENTO (09d2) tira allo stesso modo con metà dei suoi danni, a potenza
+  // FISSA (basta lasciare la palla: il trascinamento gira la visuale), più veloce a pari portata
+  // e con l'angolo che porta la palla sul punto al centro della visuale (combatAim).
   // `straight` dice alla linea di mira di disegnarsi retta.
   const combat = combatActive();
   if (game.slingshotOn || combat) {
-    game.combatPull = 0;
     // la palla parte da dove la mano la tiene davvero, caricata indietro (08c2): niente salto al rilascio
     if (combat) { off.x += _cbPull.x; off.y += _cbPull.y; off.z -= _cbPull.z; }
     let sd = SlingAim.shotDir(ball.x + off.x, ball.y + off.y, ball.z + off.z);
     // Esposti al rig mazzafionda per orientare la fionda verso il tiro (08b).
     game.aimAz = sd.az; game.aimEl = sd.el;
-    if (len < 1) return { power: 0, vx: 0, vy: 0, vz: 0, ox: off.x, oy: off.y, oz: off.z };
+    if (len < 1 && !combat) return { power: 0, vx: 0, vy: 0, vz: 0, ox: off.x, oy: off.y, oz: off.z };
     const downRoomS = Math.max(1, window.innerHeight - drag.startY - 6);
-    const power = aimFromDrag(dx / MD, dy / (dy > 0 ? Math.min(MD, downRoomS) : MD)).power;
+    const power = combat ? 1 : aimFromDrag(dx / MD, dy / (dy > 0 ? Math.min(MD, downRoomS) : MD)).power;
     let sSpeed = (3.5 + power * (combat ? COMBAT_POWER : 1) * Stats.launchGain()) * LV;      // stessa potenza del tiro normale (scala con POTENZA)
-    game.combatPull = power;                                    // le mani caricano con la potenza vera (08c2)
     if (combat) {
       sd = combatAim(sd, sSpeed, ball.x + off.x, ball.y + off.y, ball.z + off.z, flickOverride === undefined);
       sSpeed *= COMBAT_SPEED;
@@ -30291,6 +30295,8 @@ yield;
      lentamente per dare l'effetto mira. Il tiro NON cambia: la direzione si
      calcola dalla visuale "a riposo" (shotViewYaw). Sul PC la camera resta
      ferma durante il tiro, come prima.
+   - MODALITÀ COMBATTIMENTO (PC e telefono, 09d2): col dito sulla palla la visuale
+     gira insieme a lei, come trascinando fuori.
    - SOLO TELEFONO: due dita insieme ai lati della palla aprono la ruota delle
      palle (09b2-two-finger-tap).
    ============================================================ */
@@ -30781,7 +30787,8 @@ yield;
    - Mirino a croce bianco, classico da FPS, fisso al centro dello schermo:
      non si aggancia mai a un punto del mondo. Giri lo sguardo, lui viene con te.
    - Il tiro parte dove guardi: trascinando la palla si carica SOLO la potenza.
-   - Visibile SOLO con la fionda e in MODALITÀ COMBATTIMENTO (09d2).
+   - Visibile SOLO con la fionda. La MODALITÀ COMBATTIMENTO (09d2) usa la stessa
+     mira al centro della visuale, ma senza mirino (2026-12-29, richiesta utente).
    Il punto mirato sta lungo l'asse della visuale a distanza canestro (3..25 m):
    la palla parte da sotto la camera e converge proprio lì.
    ============================================================ */
@@ -30888,7 +30895,7 @@ const SlingAim = (() => {
   }
 
   function update() {
-    const show = (game.slingshotOn || combatActive()) && !game.menuOpen && !game.gameOver &&
+    const show = game.slingshotOn && !game.menuOpen && !game.gameOver &&
                  !game.invOpen && !level.transitioning;
     el.style.display = show ? "block" : "none";
     if (!show) return;
@@ -30899,7 +30906,7 @@ const SlingAim = (() => {
     }
   }
 
-  return { shotDir, lookPoint, linePoint, update };
+  return { shotDir, lookPoint, linePoint, update, shown: () => el.style.display === "block" };
 })();
 
 /* ============================================================
@@ -30952,11 +30959,13 @@ yield;
    - le mani diventano quelle di un QUARTERBACK: la destra trattiene la palla
      indietro, la sinistra è tesa in avanti e prende la mira (08c2), con un
      passaggio morbido (game.combatK);
-   - si mira con la visuale e il mirino al centro, come con la mazzafionda
-     (09d): trascinare la palla carica solo la potenza;
-   - il tiro è quello della mazzafionda a METÀ POTENZA (COMBAT_POWER) e con gli
-     STESSI DANNI del tiro normale (la mazzafionda fa il doppio: ballPower, 05a), più veloce a pari portata (COMBAT_SPEED) e diretto
-     al punto sotto il mirino (combatAim): la mazzafionda resta più potente;
+   - tenendo la palla la mano si carica da sola e la VISUALE SEGUE IL DITO: spostando
+     la palla ci si gira con lei (combatLookMove); lasciandola si tira dove si guarda,
+     cioè al centro dello schermo. Niente mirino, niente barra (2026-12-29, richiesta utente);
+   - la POTENZA è sempre la stessa: quella della mazzafionda a barra piena per
+     COMBAT_POWER. STESSI DANNI del tiro normale (la mazzafionda fa il doppio:
+     ballPower, 05a), più veloce a pari portata (COMBAT_SPEED) e diretto al punto al
+     centro della visuale (combatAim): la mazzafionda resta più potente;
    - NON consuma tiri (spendShot, 01-config; scelta utente).
    Con un altro oggetto in mano (mazzafionda, minigun, balestra, cannone, spara
    arpioni, volo), nelle cutscene e nei tutorial la modalità resta in pausa e dopo
@@ -31026,19 +31035,39 @@ function combatRestPoint(p) {
   return p.lerp(_cbP, k);
 }
 
+/* ---- LA VISUALE SEGUE LA PALLA ----
+   (2026-12-29, richiesta utente.) Con la palla in mano il dito gira la visuale come
+   il trascinamento fuori dalla palla (aimCamera, 09-input_2: stesso verso, stessa
+   sensibilità). Dove la lasci resta: è già la base da cui parte il tiro.
+   L'ancora si rifà se la modalità riprende a presa già in corso (mazzafionda
+   scaduta): la visuale non salta di tutto il trascinamento fatto prima. */
+function combatLookBegin() {
+  drag.look = true;
+  drag.startX = drag.x; drag.startY = drag.y;
+  drag.camYaw0 = game.viewYaw || 0;
+  drag.camPitch0 = game.viewPitch || 0;
+}
+function combatLookMove() {
+  if (!drag.look) combatLookBegin();
+  aimCamera();
+  game.camBaseYaw = game.viewYaw;
+  game.camBasePitch = game.viewPitch;
+}
+
 /* ---- TIRO ----
    (2026-12-29, richiesta utente: "semplicemente il tiro della mazzafionda ma a
    metà potenza".) Stesso lancio e stesso volo della mazzafionda (computeLaunch,
-   09-input_2; stepPhysics, 10-physics): la barra piena vale COMBAT_POWER della
-   potenza della mazzafionda.
+   09-input_2; stepPhysics, 10-physics), a potenza FISSA: COMBAT_POWER di quella
+   della mazzafionda a barra piena, qualunque sia il trascinamento.
    VELOCITÀ (stesso giorno: "30% più veloce ma stessa portata"): velocità per
    COMBAT_SPEED e gravità per il suo quadrato = la STESSA traiettoria, percorsa
    prima. La gravità è costante lungo il volo, niente cali improvvisi.
    PORTATA (stesso giorno: "+20% e più orizzontale"): gravità divisa per il
    quadrato di COMBAT_REACH. A pari velocità il tiro in piano arriva COMBAT_REACH
    volte più lontano e a ogni distanza la palla cala (e si alza) il 30% in meno.
-   MIRINO (stesso giorno: "deve seguire il mirino"): se quello che sta sotto il
-   mirino è a portata, l'angolo compensa il calo e la palla arriva proprio lì. */
+   MIRA: se quello che sta al centro della visuale è a portata, l'angolo compensa
+   il calo e la palla arriva proprio lì (nei commenti qui sotto "mirino" = quel
+   punto: a schermo il mirino non c'è più). */
 const COMBAT_POWER = 0.5;
 const COMBAT_SPEED = 1.3;
 const COMBAT_REACH = 1.2;
@@ -31103,6 +31132,7 @@ function setCombat(on) {
 
 const CombatMode = (() => {
   const EASE_T = 0.35;                 // s del passaggio delle mani
+  const LOAD_T = 0.25;                 // s per portare indietro la palla quando la si prende
   const btn = document.getElementById("combatbtn");
   let state = "";
   if (btn) btn.querySelector("img").src = "ui/palla-sonica.png?h=5e80436a0f";
@@ -31139,6 +31169,9 @@ const CombatMode = (() => {
     const to = combatActive() ? 1 : 0, step = dt / EASE_T;
     // si ferma ESATTAMENTE su `to`: superandolo anche di poco le mani tremerebbero a ogni frame
     game.combatK = to ? Math.min(1, game.combatK + step) : Math.max(0, game.combatK - step);
+    // la mano si carica finché si tiene la palla (08c2): solo il gesto, la potenza non cambia
+    const load = drag.active && !game.camMove && ball.state === "ready" && combatActive();
+    game.combatPull = load ? Math.min(1, game.combatPull + dt / LOAD_T) : Math.max(0, game.combatPull - dt / LOAD_T);
     if (!btn) return;
     const st = (level.transitioning ? "off " : "") + (game.combatOn ? "on " : "") +
                (combatHandsBusy() || HubTutorial.active() || HubTutorial.quiet() ? "wait" : "");
@@ -32561,7 +32594,7 @@ function updateAimHelpers(t) {
     const l = computeLaunch(0);
     if (l.power > 0) {
       game.parabolaAim = !l.straight && flickAmount() > 0;
-      powerWrap.style.opacity = 1;
+      powerWrap.style.opacity = l.combat ? 0 : 1;   // modalità combattimento: potenza fissa, niente barra (09d2)
       const pct = l.power * 100;
       powerFill.style.height = pct.toFixed(1) + "%";
       const hue = 120 - l.power * 120;
@@ -32604,7 +32637,8 @@ function updateAimHelpers(t) {
       wx: ball.wx, wy: ball.wy, wz: ball.wz,
       straight: ball.straight, combat: ball.combat, t: game.shotTime, ramp: game.stoneGravityRamp,
     }, false);
-    placeReticle(res, t);
+    if (ball.combat) reticle.visible = false;   // modalità combattimento: nessun mirino, neanche sul punto d'arrivo
+    else placeReticle(res, t);
   } else {
     reticle.visible = false;
     if (!drag.active) { powerWrap.style.opacity = 0; aimDots.visible = false; }
@@ -41532,7 +41566,7 @@ const _aimHead = { x: 0, y: 0 };
 const _aimAx = new T.Vector3();
 function applyAimParallax(dt) {
   let tx = 0, ty = 0;
-  if (drag.active && ball.state === "ready" && !game.camMove) {
+  if (drag.active && ball.state === "ready" && !game.camMove && !combatActive()) {   // in combattimento la visuale segue già il dito (09d2)
     const md = MAX_DRAG();
     let nx = (drag.x - drag.startX) / md, ny = (drag.y - drag.startY) / md;
     const r = Math.hypot(nx, ny);
